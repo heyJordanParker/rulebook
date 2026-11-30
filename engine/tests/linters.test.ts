@@ -36,13 +36,13 @@ function rulebook(args: readonly string[], stdin?: string, path = process.env.PA
   const run = Bun.spawnSync([process.execPath, entry, ...args], {
     cwd: project,
     stdin: stdin === undefined ? 'ignore' : new Blob([stdin]),
-    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, 'config'), PATH: path },
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, 'config'), RULEBOOK_STATE_DIR: join(home, 'state'), PATH: path },
   })
   return { code: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() }
 }
 
 function edit(tool: string, input: Record<string, unknown>, path?: string) {
-  const run = rulebook(['edit'], JSON.stringify({ tool_name: tool, tool_input: input, cwd: project }), path, ASK)
+  const run = rulebook(['call'], JSON.stringify({ tool_name: tool, tool_input: input, cwd: project }), path, ASK)
   expect(run.stderr).toBe('')
   return JSON.parse(run.stdout) as { refuse?: string; note?: string; failures: string[]; findings: { rule: string; line: number; level: string; isExisting: boolean }[] }
 }

@@ -1,0 +1,43 @@
+# Claude Code mod
+
+The mod runs the `rulebook` program for each Claude Code event it checks, the way Claude Code's own hooks would, and answers what the program prints. Every check lives in the program, so a Claude Code session with the mod and a harness hooked with `rulebook init` get the same answers.
+
+| Claude Code event | What the mod runs |
+| --- | --- |
+| Session start, compaction, subagent start, and each read | Nothing. It shows the rules from its listing. |
+| A write, a shell command, or a call a message's `tools` match | `rulebook hook PreToolUse --harness claude` |
+| Each tool result | `rulebook hook PostToolUse --harness claude`, or `PostToolUseFailure` |
+| The main agent's turn end | `rulebook hook Stop --harness claude` |
+| The rules listing, once per session | `rulebook inspect rules` |
+
+A refusal refuses the call, an `ask` makes Claude Code ask you before the call runs, and a note reaches the agent beside the result. A rule or linter that did not run goes to the Log in cmod's Settings as a warning, with no toast. A program that fails, such as on a config that does not load, shows an error toast, and the call goes through unchecked. A turn end refused once ends the next time, and a rewrite that still breaks a rule shows as a warning toast.
+
+## Agents read the rules first
+
+Every agent reads each rule's description before it can break it. A rule whose `files` cover every file (`**`) or a message (a glob that starts with `@`, such as `@reply`) reaches the agent as its session starts, after each compaction, and as each subagent starts:
+
+```text
+- Don't write em dashes.
+```
+
+A rule for some files, and a rule with no `files`, which covers every Prompt, reaches the agent with its first read or write of a file it covers:
+
+```text
+Rules for docs/CLAUDE.md:
+- Don't state a Fact the code contradicts.
+```
+
+An agent reads each description once, until its context compacts. The mod loads the rules once per session with `rulebook inspect rules`, which lists the rules of each folder that holds a `rulebook.config.ts`, and again at the session's next check after a rulebook config or rule file it lists changes, so a session that sits idle runs nothing. The mod shows each file the rules of its nearest folder in that list, and the session start shows the rules of the session's own folder.
+
+## Other mods take part in each check
+
+The rulebook mod provides the cmod interface `rulebook/Rules` in each session. Another mod in the session lists the rules of a folder with `rules(folder)`, each with its `id`, `description`, `severity`, and `metadata`. Before the mod checks an agent's write, tool call, or reply, it asks each `beforeCheck` listener, and a listener answers rule settings the way a config's `rules` does. The mod sends the merged answers as the hook input's `rules`, and rulebook merges them over the configs, as a later config wins, for that one check. A commit and `rulebook check` ask nobody.
+
+```ts
+for (const rulebook of await providers('rulebook/Rules'))
+  rulebook.beforeCheck(({ task, rules }) => ({
+    rules: Object.fromEntries(rules.filter(({ metadata }) => metadata.mode !== undefined && metadata.mode !== modeOf(task)).map(({ id }) => [id, 'off'])),
+  }), { timeoutMs: 1000 })
+```
+
+Each check names its `path`, the `session`, and for a subagent its `task` and `agentType`, the `tool` it calls, and the `rules` of the path's folder. `types/index.d.ts` types the interface.

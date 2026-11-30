@@ -2,10 +2,10 @@ import { rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isRecord, isStrings } from './config.ts'
-import { isQuestion, projectOf, type Question } from './questions.ts'
+import { isQuestion, projectOf, QUESTIONS_ASKED, type Question } from './questions.ts'
 import type { Answered, Asked } from './worker.ts'
 
-const ENVIRONMENT = ['CLAUDE_CONFIG_DIR', 'HOME', 'JEV_BASE_URL', 'PATH', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME']
+const ENVIRONMENT = ['CLAUDE_CONFIG_DIR', 'HOME', 'JEV_BASE_URL', 'PATH', 'RULEBOOK_STATE_DIR', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME']
 const IDLE_MS = 15 * 60_000
 const WORKER = new URL(Bun.isStandaloneExecutable ? './src/worker.ts' : './worker.ts', import.meta.url)
 
@@ -20,9 +20,17 @@ type Project = {
   idle: Timer | undefined
 }
 
-export async function serve(): Promise<never> {
-  const socket = join(tmpdir(), `rulebook-${process.pid}.sock`)
+export type ServeOptions = { readonly socket?: string; readonly idleExitMs?: number }
+
+export async function serve({ socket = join(tmpdir(), `rulebook-${process.pid}.sock`), idleExitMs }: ServeOptions): Promise<never> {
+  if (idleExitMs !== undefined && !(Number.isInteger(idleExitMs) && idleExitMs > 0)) throw new Error('--idle-exit is a whole number of milliseconds.')
+  rmSync(socket, { force: true })
   const projects = new Map<string, Project>()
+  let exitTimer: Timer | undefined
+  const exitWhenIdle = (): void => {
+    clearTimeout(exitTimer)
+    if (idleExitMs !== undefined) exitTimer = setTimeout(() => process.kill(process.pid, 'SIGTERM'), idleExitMs)
+  }
   const failing = new Map<string, readonly string[]>()
   const shown = new Set<string>()
   let lastId = 0
@@ -91,7 +99,8 @@ export async function serve(): Promise<never> {
     idleTimeout: 0,
     async fetch(request: Request) {
       const question = new URL(request.url).pathname.slice(1)
-      if (request.method !== 'POST' || !isQuestion(question)) return new Response('The rulebook server answers POST /edit, /text, and /rules.', { status: 404 })
+      if (request.method !== 'POST' || !isQuestion(question)) return new Response(`The rulebook server answers POST ${QUESTIONS_ASKED.map((name) => `/${name}`).join(', ')}.`, { status: 404 })
+      exitWhenIdle()
       try {
         const body: unknown = await request.json()
         if (!isRecord(body)) throw new Error('The rulebook server reads {"input", "environment"}.')
@@ -113,6 +122,7 @@ export async function serve(): Promise<never> {
       process.exit(0)
     })
   }
+  exitWhenIdle()
   await Bun.write(Bun.stdout, `unix:${socket}\n`)
   return new Promise<never>(() => undefined)
 }

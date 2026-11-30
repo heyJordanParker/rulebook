@@ -35,12 +35,15 @@ export type Settings = {
 }
 
 const KEYS = new Set(['extends', 'plugins', 'files', 'tests', 'timeout', 'existingErrors', 'rules', 'linters', 'programs', 'messages'])
-const RULE_KEYS = new Set(['severity', 'runs', 'files', 'timeout', 'agent', 'model', 'effort', 'threshold'])
+const RULE_KEYS = new Set(['severity', 'runs', 'files', 'timeout', 'agent', 'model', 'effort', 'threshold', 'reason'])
 const MESSAGE_KEYS = new Set(['tools', 'folder'])
+export const COMMAND = '@command'
+export const FINISH = '@finish'
+
 const BUILT_IN: Pick<LoadedConfig, 'file' | 'plugins' | 'messages'> = {
   file: 'rulebook',
   plugins: {},
-  messages: { reply: { tools: [], folder: undefined }, command: { tools: ['Bash', 'shell_command', 'exec_command'], folder: undefined } },
+  messages: { reply: { tools: [], folder: undefined }, finish: { tools: [], folder: undefined }, command: { tools: ['Bash', 'shell_command', 'exec_command'], folder: undefined } },
 }
 
 export function globalConfigFile(): string {
@@ -215,14 +218,15 @@ function validOverride(file: string, id: string, override: unknown): void {
     throw new Error(`${file}: rules["${id}"] ${problem}`)
   }
   if (override === 'off' || isSeverity(override)) return
-  if (!isRecord(override)) return fail('is "error", "warn", "ask", "off", or an object of rule settings.')
+  if (!isRecord(override)) return fail('is "error", "warn", "ask", "shadow", "off", or an object of rule settings.')
   for (const key of Object.keys(override)) if (!RULE_KEYS.has(key)) fail(`sets "${key}", which no rule has. A rule's settings are ${[...RULE_KEYS].join(', ')}.`)
-  if (override.severity !== undefined && override.severity !== 'off' && !isSeverity(override.severity)) fail('severity is "error", "warn", "ask", or "off".')
+  if (override.severity !== undefined && override.severity !== 'off' && !isSeverity(override.severity)) fail('severity is "error", "warn", "ask", "shadow", or "off".')
   if (override.runs !== undefined && !isRuns(override.runs)) fail('runs is "always" or "manual".')
   if (override.files !== undefined && !isStrings(override.files)) fail('files is a list of globs.')
   if (override.timeout !== undefined && !isTimeout(override.timeout)) fail('timeout is a whole number of milliseconds above 0.')
   if (override.threshold !== undefined && !isThreshold(override.threshold)) fail('threshold is a probability above 0 and at most 1.')
   for (const key of ['agent', 'model', 'effort'] as const) if (override[key] !== undefined && typeof override[key] !== 'string') fail(`${key} is a string.`)
+  if (override.reason !== undefined && (typeof override.reason !== 'string' || override.reason.trim() === '' || override.reason.includes('\n'))) fail('reason is one line that says why the rule is weaker, for the person who reviews the change.')
 }
 
 export function isInside(folder: string, file: string): boolean {
@@ -243,7 +247,7 @@ export function isStrings(value: unknown): value is string[] {
 }
 
 export function isSeverity(value: unknown): value is Severity {
-  return value === 'error' || value === 'warn' || value === 'ask'
+  return value === 'error' || value === 'warn' || value === 'ask' || value === 'shadow'
 }
 
 export function isRuns(value: unknown): value is Runs {

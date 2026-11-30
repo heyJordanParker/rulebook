@@ -45,7 +45,7 @@ try {
       minify: true,
       naming: { asset: '[dir]/[name]-[hash].[ext]' },
       plugins: [embeddedParserPaths],
-      compile: { target: `bun-${machine}`, outfile: join(root, 'dist', `rulebook-${machine}`), autoloadDotenv: false, autoloadBunfig: false },
+      compile: { target: `bun-${machine}`, outfile: join(root, 'dist', `engine-${machine}`), autoloadDotenv: false, autoloadBunfig: false },
     })
   }
 } finally {

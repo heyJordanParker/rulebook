@@ -12,8 +12,9 @@ function findingLines(findings: readonly Reported[]): string {
   const lineWidth = Math.max(...findings.map(({ line }) => String(line).length))
   const levelWidth = Math.max(...findings.map(({ level }) => level.length))
   const ruleWidth = Math.max(...findings.map(({ rule }) => rule.length))
+  const indent = `  ${' '.repeat(lineWidth)}  `
   return findings
-    .map(({ line, level, rule, message, quote }) => `  ${String(line).padStart(lineWidth)}  ${level.padEnd(levelWidth)}  ${rule.padEnd(ruleWidth)}  ${message}${quote.trim() === '' ? '' : `\n  ${' '.repeat(lineWidth)}  > ${quote.trim()}`}`.trimEnd())
+    .map(({ line, level, rule, message, quote, fix }) => `  ${String(line).padStart(lineWidth)}  ${level.padEnd(levelWidth)}  ${rule.padEnd(ruleWidth)}  ${message}${quote.trim() === '' ? '' : `\n${indent}> ${quote.trim()}`}${fix === undefined ? '' : `\n${indent}fix: ${fix}`}`.trimEnd())
     .join('\n')
 }
 
@@ -23,7 +24,7 @@ function failureLines(report: FileReport): readonly string[] {
 
 export function editAnswer(report: FileReport | undefined): EditAnswer {
   if (report === undefined) return { failures: [], findings: [] }
-  const { findings } = report
+  const findings = report.findings.filter(({ level }) => level !== 'shadow')
   const written = findings.filter(({ isExisting }) => !isExisting)
   const errors = written.filter(({ level }) => level !== 'warning')
   const warnings = written.filter(({ level }) => level === 'warning')
@@ -32,23 +33,24 @@ export function editAnswer(report: FileReport | undefined): EditAnswer {
   const blocks = [
     ...(errors.length === 0 ? [] : [findingLines(errors)]),
     ...(warnings.length === 0 ? [] : [errors.length > 0 ? `Warnings:\n${findingLines(warnings)}` : findingLines(warnings)]),
-    ...existingLine(report, written.length > 0),
+    ...existingLine(findings, report.path, written.length > 0),
     ...(failures.length === 0 ? [] : [failures.join('\n')]),
   ]
-  if (isRefused) return { refuse: [refusal(report.path), ...blocks].join('\n\n'), failures, findings }
-  if (findings.some(({ level }) => level === 'ask')) return { ask: [`${subject(report.path)} needs your approval:`, ...blocks].join('\n\n'), failures, findings }
-  if (findings.length > 0) return { note: [`${subject(report.path)} allowed with warnings:`, ...blocks].join('\n\n'), failures, findings }
-  if (failures.length > 0) return { note: [`${subject(report.path)} allowed, but not every rule checked it:`, ...blocks].join('\n\n'), failures, findings }
-  return { failures, findings }
+  const all = report.findings
+  if (isRefused) return { refuse: [refusal(report.path), ...blocks].join('\n\n'), failures, findings: all }
+  if (findings.some(({ level }) => level === 'ask')) return { ask: [`${subject(report.path)} needs your approval:`, ...blocks].join('\n\n'), failures, findings: all }
+  if (findings.length > 0) return { note: [`${subject(report.path)} allowed with warnings:`, ...blocks].join('\n\n'), failures, findings: all }
+  if (failures.length > 0) return { note: [`${subject(report.path)} allowed, but not every rule checked it:`, ...blocks].join('\n\n'), failures, findings: all }
+  return { failures, findings: all }
 }
 
-function existingLine(report: FileReport, isMore: boolean): readonly string[] {
-  const existing = report.findings.filter(({ isExisting }) => isExisting)
+function existingLine(findings: readonly Reported[], path: string, isMore: boolean): readonly string[] {
+  const existing = findings.filter(({ isExisting }) => isExisting)
   if (existing.length === 0) return []
   const errors = existing.filter(({ level }) => level === 'error').length
   const noun = errors === existing.length ? 'error' : errors === 0 ? 'warning' : 'finding'
   const isOne = existing.length === 1
-  return [`${existing.length}${isMore ? ' more' : ''} ${noun}${isOne ? '' : 's'} in this file ${isOne ? 'was' : 'were'} there before this edit. \`rulebook check ${report.path}\` lists ${isOne ? 'it' : 'them'}.`]
+  return [`${existing.length}${isMore ? ' more' : ''} ${noun}${isOne ? '' : 's'} in this file ${isOne ? 'was' : 'were'} there before this edit. \`rulebook check ${path}\` lists ${isOne ? 'it' : 'them'}.`]
 }
 
 function refusal(path: string): string {
@@ -77,8 +79,10 @@ export function textReport(reports: readonly FileReport[], unloaded: readonly st
   const flagged = reports.filter(({ findings }) => findings.length > 0)
   const all = reports.flatMap(({ findings }) => findings)
   const errors = all.filter(({ level }) => level === 'error').length
+  const shadows = all.filter(({ level }) => level === 'shadow').length
+  const warnings = all.length - errors - shadows
   const failures = [...unloaded, ...reports.flatMap(failureLines)]
   const blocks = flagged.map((report) => `${report.path}\n${findingLines(report.findings)}`)
-  const counts = `${errors} ${errors === 1 ? 'error' : 'errors'}, ${all.length - errors} ${all.length - errors === 1 ? 'warning' : 'warnings'} in ${reports.length} ${reports.length === 1 ? 'file' : 'files'}`
+  const counts = `${errors} ${errors === 1 ? 'error' : 'errors'}, ${warnings} ${warnings === 1 ? 'warning' : 'warnings'}${shadows === 0 ? '' : `, ${shadows} shadow`} in ${reports.length} ${reports.length === 1 ? 'file' : 'files'}`
   return [...blocks, ...(failures.length === 0 ? [] : [failures.join('\n')]), counts].join('\n\n')
 }

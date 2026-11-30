@@ -50,7 +50,7 @@ beforeEach(async () => {
   write(join(home, 'config', 'rulebook', 'rulebook.config.ts'), "export default { plugins: { global: './rules' }, files: ['**/Claude.md'] }\n")
   write(join(home, 'config', 'rulebook', 'rules', 'block-em-dashes.ts'), EM_DASH_RULE)
   write(join(home, 'config', 'rulebook', 'rules', 'block-hedging.ts'), HEDGING_RULE)
-  environment = { ...(process.env as Record<string, string>), HOME: home, XDG_CONFIG_HOME: join(home, 'config') }
+  environment = { ...(process.env as Record<string, string>), HOME: home, XDG_CONFIG_HOME: join(home, 'config'), RULEBOOK_STATE_DIR: join(home, 'state') }
   delete environment.CLAUDE_CONFIG_DIR
   delete environment.XDG_DATA_HOME
   server = await served()
@@ -117,7 +117,7 @@ test("the rulebook server answers edit, text, and rules with the same JSON a fre
     written(join(project, 'notes.md'), `Run it ${EM_DASH} now.\n`),
     { tool_name: 'Edit', tool_input: { file_path: file, old_string: 'Second line.', new_string: 'Second line, now edited.' }, cwd: project },
   ]
-  for (const edit of edits) expect(await ask('edit', edit)).toEqual({ status: 200, answer: rulebook(['edit'], JSON.stringify(edit), project, ASK) })
+  for (const edit of edits) expect(await ask('call', edit)).toEqual({ status: 200, answer: rulebook(['call'], JSON.stringify(edit), project, ASK) })
   for (const [name, text] of [['@reply', `It probably works.\nRun it ${EM_DASH} now.`], ['@inbox', 'Shipped.']]) {
     expect(await ask('text', { name, text, cwd: project })).toEqual({ status: 200, answer: rulebook(['text'], JSON.stringify({ name, text, cwd: project }), project, ASK) })
   }
@@ -127,11 +127,11 @@ test("the rulebook server answers edit, text, and rules with the same JSON a fre
 test('a rule file edited on disk takes effect on the next request, and a new rulebook config on the walk does too', async () => {
   const rule = join(home, 'config', 'rulebook', 'rules', 'block-em-dashes.ts')
   const claudeMd = join(project, 'docs', 'Claude.md')
-  expect(await ask('edit', written(claudeMd, `Run it ${EM_DASH} now.\n`))).toMatchObject({ answer: { findings: [{ rule: 'global/block-em-dashes', message: 'Split the sentence at the em dash.' }] } })
+  expect(await ask('call', written(claudeMd, `Run it ${EM_DASH} now.\n`))).toMatchObject({ answer: { findings: [{ rule: 'global/block-em-dashes', message: 'Split the sentence at the em dash.' }] } })
   write(rule, EM_DASH_RULE.replace('Split the sentence at the em dash.', 'Write two sentences.'))
-  expect(await ask('edit', written(claudeMd, `Run it ${EM_DASH} now.\n`))).toMatchObject({ answer: { findings: [{ rule: 'global/block-em-dashes', message: 'Write two sentences.' }] } })
+  expect(await ask('call', written(claudeMd, `Run it ${EM_DASH} now.\n`))).toMatchObject({ answer: { findings: [{ rule: 'global/block-em-dashes', message: 'Write two sentences.' }] } })
   write(join(project, 'docs', 'rulebook.config.ts'), "export default { rules: { 'global/block-em-dashes': 'off' } }\n")
-  expect(await ask('edit', written(claudeMd, `Run it ${EM_DASH} now.\n`))).toEqual({ status: 200, answer: { failures: [], findings: [] } })
+  expect(await ask('call', written(claudeMd, `Run it ${EM_DASH} now.\n`))).toEqual({ status: 200, answer: { failures: [], findings: [] } })
 })
 
 test('a rule that fails to load is listed by one rules answer across every session and project, until a load finds it fixed, and is listed again when it breaks again', async () => {
@@ -160,7 +160,7 @@ test.if(process.platform === 'darwin')("the rulebook server's physical footprint
   const idle: number[] = []
   for (let edit = 1; edit <= 500; edit += 1) {
     write(rule, EM_DASH_RULE.replace('Split the sentence at the em dash.', `Split the sentence at the em dash, edit ${edit}.`))
-    expect(await ask('edit', written(join(project, 'Claude.md'), `Run it ${EM_DASH} now.\n`))).toMatchObject({ answer: { findings: [{ message: `Split the sentence at the em dash, edit ${edit}.` }] } })
+    expect(await ask('call', written(join(project, 'Claude.md'), `Run it ${EM_DASH} now.\n`))).toMatchObject({ answer: { findings: [{ message: `Split the sentence at the em dash, edit ${edit}.` }] } })
     if (edit === 100 || edit === 500) idle.push(await idleFootprintKilobytes(server.pid))
   }
   const [settled = 0, later = 0] = idle
@@ -176,7 +176,7 @@ test('two projects with different configs, checked through one server, each get 
   write(join(project, 'rules', 'block-npm-run.ts'), NPM_RUN_RULE)
   write(join(other, 'rulebook.config.ts'), "export default { rules: { 'global/block-em-dashes': 'off' } }\n")
   const text = `It probably works.\nRun npm run ${EM_DASH} now.\n`
-  const rulesOf = async (cwd: string) => ((await ask('edit', written(join(cwd, 'Claude.md'), text, cwd))).answer as { findings: { rule: string }[] }).findings.map(({ rule }) => rule)
+  const rulesOf = async (cwd: string) => ((await ask('call', written(join(cwd, 'Claude.md'), text, cwd))).answer as { findings: { rule: string }[] }).findings.map(({ rule }) => rule)
   expect(await rulesOf(project)).toEqual(['app/block-npm-run', 'global/block-em-dashes'])
   expect(await rulesOf(other)).toEqual(['global/block-hedging'])
   expect(await rulesOf(project)).toEqual(['app/block-npm-run', 'global/block-em-dashes'])
@@ -186,7 +186,7 @@ test('an edited stylelint.config.mjs takes effect on the next request, though th
   write(join(project, 'rulebook.config.ts'), "export default { linters: ['stylelint'] }\n")
   const config = write(join(project, 'stylelint.config.mjs'), "export default { rules: { 'color-no-invalid-hex': true } }\n")
   const css = written(join(project, 'src', 'app.css'), 'a {\n  color: #ggg;\n}\nb {}\n')
-  const rulesOf = async () => ((await ask('edit', css)).answer as { findings: { rule: string }[] }).findings.map(({ rule }) => rule)
+  const rulesOf = async () => ((await ask('call', css)).answer as { findings: { rule: string }[] }).findings.map(({ rule }) => rule)
   expect(await rulesOf()).toEqual(['stylelint/color-no-invalid-hex'])
   write(config, "export default { rules: { 'block-no-empty': true } }\n")
   expect(await rulesOf()).toEqual(['stylelint/block-no-empty'])
@@ -194,9 +194,9 @@ test('an edited stylelint.config.mjs takes effect on the next request, though th
 
 test('a broken config fails the answer with its reason, and the fixed config answers on the next request', async () => {
   const config = write(join(project, 'rulebook.config.ts'), "export default { lint: true }\n")
-  expect(await ask('edit', written(join(project, 'Claude.md'), 'A fact.\n'))).toEqual({ status: 500, answer: `${config}: "lint" is not a rulebook config key. The keys are extends, plugins, files, tests, timeout, existingErrors, rules, linters, programs, messages.` })
+  expect(await ask('call', written(join(project, 'Claude.md'), 'A fact.\n'))).toEqual({ status: 500, answer: `${config}: "lint" is not a rulebook config key. The keys are extends, plugins, files, tests, timeout, existingErrors, rules, linters, programs, messages.` })
   write(config, 'export default {}\n')
-  expect(await ask('edit', written(join(project, 'Claude.md'), 'A fact.\n'))).toEqual({ status: 200, answer: { failures: [], findings: [] } })
+  expect(await ask('call', written(join(project, 'Claude.md'), 'A fact.\n'))).toEqual({ status: 200, answer: { failures: [], findings: [] } })
 })
 
 test("an agentic rule of a session on a profile runs claude with the profile's CLAUDE_CONFIG_DIR, and one of a session without a profile runs it without one", async () => {
@@ -207,9 +207,9 @@ test("an agentic rule of a session on a profile runs claude with the profile's C
   write(join(home, 'config', 'rulebook', 'rules', 'require-true-facts.md'), "---\ndescription: Don't state a Fact the code contradicts.\n---\n\nReport each Fact the code contradicts.\n")
   environment.PATH = `${dirname(claude)}:${environment.PATH}`
   const edit = written(join(project, 'Claude.md'), 'A fact.\n')
-  const onProfile = await fetch('http://localhost/edit', { unix: server.socket, method: 'POST', body: JSON.stringify({ input: edit, environment: { ...environment, CLAUDE_CONFIG_DIR: profile } }) })
+  const onProfile = await fetch('http://localhost/call', { unix: server.socket, method: 'POST', body: JSON.stringify({ input: edit, environment: { ...environment, CLAUDE_CONFIG_DIR: profile } }) })
   expect(await onProfile.json()).toEqual({ failures: [], findings: [] })
-  expect(await ask('edit', edit)).toEqual({ status: 200, answer: { failures: [], findings: [] } })
+  expect(await ask('call', edit)).toEqual({ status: 200, answer: { failures: [], findings: [] } })
   expect((await Bun.file(seen).text()).trim().split('\n')).toEqual([profile, 'none'])
 })
 
@@ -247,7 +247,7 @@ function jevRule(frontmatter: string): void {
 test('a rule with model: jev asks Jev whether each line that holds text follows the rule, and a line under the threshold refuses the edit', async () => {
   const requests = fakeJev()
   jevRule('model: jev')
-  expect(await ask('edit', written(join(project, 'Claude.md'), 'Each Slice is a commit.\n\nRun the tests.\n'))).toEqual({ status: 200, answer: expect.objectContaining({ refuse: 'Edit to Claude.md refused. Fix every error, then edit again.\n\n  1  error  global/block-domain-words  Name code with code words, never Domain.md words.\n     > Each Slice is a commit.' }) })
+  expect(await ask('call', written(join(project, 'Claude.md'), 'Each Slice is a commit.\n\nRun the tests.\n'))).toEqual({ status: 200, answer: expect.objectContaining({ refuse: 'Edit to Claude.md refused. Fix every error, then edit again.\n\n  1  error  global/block-domain-words  Name code with code words, never Domain.md words.\n     > Each Slice is a commit.' }) })
   expect(requests).toHaveLength(1)
   const [{ authorization, body }] = requests as [JevRequest]
   expect(authorization).toBe('Bearer stored-key')
@@ -262,19 +262,19 @@ test('a line Jev gives 0.8 passes at the default threshold of 0.7, and fails a r
   fakeJev()
   const edit = written(join(project, 'Claude.md'), 'Each step maybe runs.\n')
   jevRule('model: jev')
-  expect(await ask('edit', edit)).toEqual({ status: 200, answer: { failures: [], findings: [] } })
+  expect(await ask('call', edit)).toEqual({ status: 200, answer: { failures: [], findings: [] } })
   jevRule('model: jev\nthreshold: 0.9')
-  expect(await ask('edit', edit)).toMatchObject({ status: 200, answer: { refuse: expect.stringContaining('1  error  global/block-domain-words') } })
+  expect(await ask('call', edit)).toMatchObject({ status: 200, answer: { refuse: expect.stringContaining('1  error  global/block-domain-words') } })
   jevRule('model: jev')
   write(join(project, 'rulebook.config.ts'), "export default { rules: { 'global/block-domain-words': { threshold: 0.9 } } }\n")
-  expect(await ask('edit', edit)).toMatchObject({ status: 200, answer: { refuse: expect.stringContaining('1  error  global/block-domain-words') } })
+  expect(await ask('call', edit)).toMatchObject({ status: 200, answer: { refuse: expect.stringContaining('1  error  global/block-domain-words') } })
 })
 
 test("a config that sets model: 'jev' runs a Claude rule on Jev, whatever agent the rule names", async () => {
   const requests = fakeJev()
   jevRule('model: haiku\nagent: explorer')
   write(join(project, 'rulebook.config.ts'), "export default { rules: { 'global/block-domain-words': { model: 'jev' } } }\n")
-  expect(await ask('edit', written(join(project, 'Claude.md'), 'Each Slice is a commit.\n'))).toMatchObject({ status: 200, answer: { refuse: expect.stringContaining('1  error  global/block-domain-words') } })
+  expect(await ask('call', written(join(project, 'Claude.md'), 'Each Slice is a commit.\n'))).toMatchObject({ status: 200, answer: { refuse: expect.stringContaining('1  error  global/block-domain-words') } })
   expect(requests.map(({ body }) => body.model)).toEqual(['jev-latest'])
 })
 
@@ -282,7 +282,7 @@ test('a file too long for one Jev request asks Jev in windows of whole lines, ea
   const requests = fakeJev()
   jevRule('model: jev')
   const lines = Array.from({ length: 3_000 }, (_, index) => (index === 2_990 ? 'Each Slice is a commit.' : `Step ${index + 1} writes its log.`))
-  const { answer } = await ask('edit', written(join(project, 'Claude.md'), `${lines.join('\n')}\n`))
+  const { answer } = await ask('call', written(join(project, 'Claude.md'), `${lines.join('\n')}\n`))
   expect((answer as { findings: { line: number }[] }).findings.map(({ line }) => line)).toEqual([2_991])
   expect(requests.length).toBeGreaterThan(1)
   expect(requests.flatMap(({ body }) => Object.keys(body.questions).map((name) => Number(name.slice('line_'.length)))).toSorted((a, b) => a - b)).toEqual(lines.map((_, index) => index + 1))
@@ -295,7 +295,7 @@ test('a Jev answer that fails with a page that is not JSON lands the edit with a
   fakeCmod()
   write(join(home, 'jev-key'), 'stored-key')
   jevRule('model: jev')
-  expect(await ask('edit', written(join(project, 'Claude.md'), 'Each Slice is a commit.\n'))).toEqual({ status: 200, answer: { failures: ['global/block-domain-words did not run on Claude.md: Jev answered 502: <html>502 Bad Gateway</html>'], findings: [], note: expect.any(String) } })
+  expect(await ask('call', written(join(project, 'Claude.md'), 'Each Slice is a commit.\n'))).toEqual({ status: 200, answer: { failures: ['global/block-domain-words did not run on Claude.md: Jev answered 502: <html>502 Bad Gateway</html>'], findings: [], note: expect.any(String) } })
 })
 
 test("a Jev rule reads its key from rulebook's cmod secret, and the first check after the key is stored runs without a restart", async () => {
@@ -303,9 +303,9 @@ test("a Jev rule reads its key from rulebook's cmod secret, and the first check 
   rmSync(join(home, 'jev-key'))
   jevRule('model: jev')
   const edit = written(join(project, 'Claude.md'), 'Each Slice is a commit.\n')
-  expect(await ask('edit', edit)).toMatchObject({ answer: { failures: ['global/block-domain-words did not run on Claude.md: global/block-domain-words runs on Jev, and rulebook has no Jev key. Store your TypeSafe API key with `cmod secret store rulebook jev`, which reads it on stdin.'] } })
+  expect(await ask('call', edit)).toMatchObject({ answer: { failures: ['global/block-domain-words did not run on Claude.md: global/block-domain-words runs on Jev, and rulebook has no Jev key. Store your TypeSafe API key with `cmod secret store rulebook jev`, which reads it on stdin.'] } })
   write(join(home, 'jev-key'), 'stored-key')
-  expect(await ask('edit', edit)).toMatchObject({ answer: { refuse: expect.stringContaining('1  error  global/block-domain-words') } })
+  expect(await ask('call', edit)).toMatchObject({ answer: { refuse: expect.stringContaining('1  error  global/block-domain-words') } })
   expect(requests.map(({ authorization }) => authorization)).toEqual(['Bearer stored-key'])
 })
 
@@ -318,22 +318,22 @@ test('edits to an existing file list the project files once per worker, and a Cl
   server = await served()
   const notes = write(join(project, 'docs', 'notes.md'), 'A note.\n')
   const edited = { tool_name: 'Edit', tool_input: { file_path: notes, old_string: 'A note.', new_string: `A note ${EM_DASH} edited.` }, cwd: project }
-  expect(await ask('edit', edited)).toEqual({ status: 200, answer: { failures: [], findings: [] } })
-  expect(await ask('edit', edited)).toEqual({ status: 200, answer: { failures: [], findings: [] } })
+  expect(await ask('call', edited)).toEqual({ status: 200, answer: { failures: [], findings: [] } })
+  expect(await ask('call', edited)).toEqual({ status: 200, answer: { failures: [], findings: [] } })
   expect((await Bun.file(log).text()).trim().split('\n').filter((call) => call.startsWith('ls-files'))).toHaveLength(1)
 
-  expect(await ask('edit', written(join(project, 'docs', 'Claude.md'), '@notes.md\n'))).toEqual({ status: 200, answer: { failures: [], findings: [] } })
+  expect(await ask('call', written(join(project, 'docs', 'Claude.md'), '@notes.md\n'))).toEqual({ status: 200, answer: { failures: [], findings: [] } })
   write(join(project, 'docs', 'Claude.md'), '@notes.md\n')
-  expect(await ask('edit', edited)).toMatchObject({ status: 200, answer: { refuse: expect.stringContaining('Edit to docs/notes.md refused.') } })
+  expect(await ask('call', edited)).toMatchObject({ status: 200, answer: { refuse: expect.stringContaining('Edit to docs/notes.md refused.') } })
 })
 
 test("a Claude.md that a checked write creates brings its imports in, even when another session's check runs before the write lands", async () => {
   const notes = write(join(project, 'docs', 'notes.md'), 'A note.\n')
   const edited = { tool_name: 'Edit', tool_input: { file_path: notes, old_string: 'A note.', new_string: `A note ${EM_DASH} edited.` }, cwd: project }
-  expect(await ask('edit', written(join(project, 'docs', 'Claude.md'), '@notes.md\n'))).toEqual({ status: 200, answer: { failures: [], findings: [] } })
-  expect(await ask('edit', edited)).toEqual({ status: 200, answer: { failures: [], findings: [] } })
+  expect(await ask('call', written(join(project, 'docs', 'Claude.md'), '@notes.md\n'))).toEqual({ status: 200, answer: { failures: [], findings: [] } })
+  expect(await ask('call', edited)).toEqual({ status: 200, answer: { failures: [], findings: [] } })
   write(join(project, 'docs', 'Claude.md'), '@notes.md\n')
-  expect(await ask('edit', edited)).toMatchObject({ status: 200, answer: { refuse: expect.stringContaining('Edit to docs/notes.md refused.') } })
+  expect(await ask('call', edited)).toMatchObject({ status: 200, answer: { refuse: expect.stringContaining('Edit to docs/notes.md refused.') } })
 })
 
 test('a config that fails on a missing plugin folder, a missing extends file, or an extends file that does not parse answers on the next request once that path is fixed', async () => {
@@ -351,14 +351,14 @@ test('a config that fails on a missing plugin folder, a missing extends file, or
     write(join(folder, 'rulebook.config.ts'), config)
     if (broken !== undefined) write(join(folder, broken[0]), broken[1])
     const edit = written(join(folder, 'Claude.md'), `Run npm run ${EM_DASH} now.\n`, folder)
-    expect({ name, status: (await ask('edit', edit)).status }).toEqual({ name, status: 500 })
+    expect({ name, status: (await ask('call', edit)).status }).toEqual({ name, status: 500 })
     write(join(folder, fixed[0]), fixed[1])
-    const { status, answer } = await ask('edit', edit)
+    const { status, answer } = await ask('call', edit)
     expect({ name, status, rules: (answer as { findings?: { rule: string }[] }).findings?.map(({ rule }) => rule) }).toEqual({ name, status: 200, rules: [...rules] })
   }
 })
 
 test('a question that sends no environment fails, and never runs in the environment of the server', async () => {
-  const response = await fetch('http://localhost/edit', { unix: server.socket, method: 'POST', body: JSON.stringify({ input: written(join(project, 'Claude.md'), 'A fact.\n') }) })
+  const response = await fetch('http://localhost/call', { unix: server.socket, method: 'POST', body: JSON.stringify({ input: written(join(project, 'Claude.md'), 'A fact.\n') }) })
   expect({ status: response.status, text: await response.text() }).toEqual({ status: 500, text: 'The rulebook server reads {"input", "environment"}.' })
 })

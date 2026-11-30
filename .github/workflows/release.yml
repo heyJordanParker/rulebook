@@ -16,8 +16,8 @@ env:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: macos-latest
+    timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -29,8 +29,10 @@ jobs:
         id: version
         run: |
           version=$(node -p "require('./.claude-plugin/plugin.json').version")
-          own=$(node -p "require('./cli/package.json').version")
-          [ "$own" = "$version" ] || { echo "cli/package.json is $own but .claude-plugin/plugin.json is $version"; exit 1; }
+          engine=$(node -p "require('./engine/package.json').version")
+          [ "$engine" = "$version" ] || { echo "engine/package.json is $engine but .claude-plugin/plugin.json is $version"; exit 1; }
+          program=$(sed -n 's/^version = "\(.*\)"$/\1/p' cli/Cargo.toml | head -1)
+          [ "$program" = "$version" ] || { echo "cli/Cargo.toml is $program but .claude-plugin/plugin.json is $version"; exit 1; }
           if npm view "@cmodjs/rulebook@$version" version > /dev/null 2>&1; then echo "npm=done" >> "$GITHUB_OUTPUT"; fi
           if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then echo "release=done" >> "$GITHUB_OUTPUT"; fi
           git fetch --quiet origin main
@@ -52,6 +54,15 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-unknown-linux-gnu,x86_64-unknown-linux-gnu
+
+      - name: Install zig and cargo-zigbuild, which build the Linux programs
+        run: |
+          brew install zig
+          cargo install --locked cargo-zigbuild
+
       - name: Install Claude Code and cmod, which check and publish the mod
         run: |
           curl -fsSL https://claude.ai/install.sh | bash -s latest
@@ -61,7 +72,8 @@ jobs:
       - name: Check the mod and test rulebook
         run: |
           bun install --frozen-lockfile
-          bun install --cwd cli --frozen-lockfile
+          bun install --cwd engine --frozen-lockfile
+          cargo test --locked --manifest-path cli/Cargo.toml
           cmod check .
 
       - name: Release the mod and the rulebook programs on GitHub
@@ -71,7 +83,18 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           cmod publish
 
+      - name: Point Formula/rulebook.rb at the release, so brew install rulebook installs it
+        if: steps.version.outputs.release != 'done' && steps.version.outputs.later != 'true'
+        run: |
+          version=$(node -p "require('./.claude-plugin/plugin.json').version")
+          gh release download "v$version" --pattern SHA256SUMS --dir "$RUNNER_TEMP"
+          scripts/update-formula.sh "$version" "$RUNNER_TEMP/SHA256SUMS"
+          git add Formula/rulebook.rb
+          git diff --cached --quiet && exit 0
+          git commit --message "chore: brew install rulebook installs v$version"
+          git push origin HEAD:main
+
       - name: Publish @cmodjs/rulebook to npm
         if: steps.version.outputs.npm != 'done' && steps.version.outputs.later != 'true'
-        working-directory: cli
+        working-directory: engine
         run: npm publish --provenance

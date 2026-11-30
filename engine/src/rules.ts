@@ -1,16 +1,17 @@
 import { existsSync, mkdirSync, renameSync } from 'node:fs'
 import { basename, extname, join, resolve } from 'node:path'
 import type { NapiConfig, SgNode } from '@ast-grep/napi'
-import type { ParsedShell } from '@cmodjs/core/shell.js'
+import { parseShell, type ParsedShell } from '@cmodjs/core/shell.js'
+import picomatch from 'picomatch/posix'
 import type { Call, Command, Context, Node, Rule, RuleSettings, Runs, Severity, Shell, SourceCode, Visitors } from './api.ts'
-import { COMMAND, importsRule, noSuppressionsRule } from './check.ts'
+import { brokenLinksRule, duplicateInstructionsRule, importsRule, noSelfApprovalRule, noSuppressionsRule, staleReferencesRule, toolchainContradictionsRule, uncheckedClaimsRule } from './builtins.ts'
 import type { Import } from './claude-md.ts'
-import { isRecord, isRuns, isSeverity, isStrings, isThreshold, isTimeout, rootRelative, type Settings } from './config.ts'
+import { COMMAND, FINISH, isRecord, isRuns, isSeverity, isStrings, isThreshold, isTimeout, rootRelative, type Settings } from './config.ts'
 import { isJev } from './jev.ts'
 import { cacheFolder } from './linters.ts'
 import { importDefault } from './modules.ts'
 
-export type Level = 'error' | 'warning' | 'ask'
+export type Level = 'error' | 'warning' | 'ask' | 'shadow'
 
 export type Finding = { readonly line: number; readonly message?: string; readonly isWhole?: true }
 
@@ -28,6 +29,7 @@ type Common = {
   readonly source: string
   readonly description: string
   readonly message: string | undefined
+  readonly fix: string | undefined
   readonly level: Level | 'off'
   readonly runs: Runs
   readonly files: readonly string[] | undefined
@@ -36,8 +38,11 @@ type Common = {
 
 type Doc = { readonly file: string; readonly imports: readonly Import[] }
 
+export type Examples = { readonly valid: readonly string[]; readonly invalid: readonly string[]; readonly as: 'command' | 'line' | 'path' | 'code' | 'trace' }
+
 export type StaticRule = Common & {
   readonly kind: 'static'
+  readonly examples?: Examples
   check(file: CheckedFile, doc: Doc | undefined): readonly Finding[] | Promise<readonly Finding[]>
 }
 
@@ -58,11 +63,12 @@ export type LoadedRule = StaticRule | AgenticRule
 export type Rules = { readonly rules: readonly LoadedRule[]; readonly failures: readonly string[] }
 
 const RULE_FILES = new Bun.Glob('**/*.{ts,md,yml}')
-const COMMON_KEYS = ['description', 'message', 'files', 'severity', 'runs', 'metadata']
+const COMMON_KEYS = ['description', 'message', 'fix', 'files', 'severity', 'runs', 'metadata']
 const SCRIPT_KEYS = new Set([...COMMON_KEYS, 'create'])
 const FRONTMATTER_KEYS = new Set([...COMMON_KEYS, 'timeout', 'threshold', 'agent', 'model', 'effort', 'allowed-tools', 'disallowed-tools'])
 const CLAUDE_KEYS = ['agent', 'effort', 'allowed-tools', 'disallowed-tools'] as const
-const PATTERN_KEYS = new Set([...COMMON_KEYS, 'language', 'rule'])
+const PATTERN_KEYS = new Set([...COMMON_KEYS, 'language', 'rule', 'command', 'regex', 'finish', 'valid', 'invalid'])
+const PATTERN_CHECKS = ['rule', 'command', 'regex', 'finish'] as const
 const LANGUAGES = ['typescript', 'tsx', 'javascript', 'html', 'css', 'php', 'python', 'bash', 'lua', 'json', 'yaml', 'toml', 'markdown', 'rust']
 const EXTENSIONS: Readonly<Record<string, string>> = {
   ts: 'typescript', mts: 'typescript', cts: 'typescript', tsx: 'tsx', js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
@@ -83,7 +89,7 @@ export function loadRules(settings: Settings): Promise<Rules> {
 }
 
 async function rulesOf(settings: Settings): Promise<Rules> {
-  const rules: LoadedRule[] = [importsRule(settings), noSuppressionsRule]
+  const rules: LoadedRule[] = [importsRule(settings), noSuppressionsRule, noSelfApprovalRule, brokenLinksRule, staleReferencesRule, toolchainContradictionsRule, duplicateInstructionsRule, uncheckedClaimsRule]
   const failures: string[] = []
   const ids = new Set(rules.map(({ id }) => id))
   for (const config of settings.configs) {
@@ -265,10 +271,30 @@ async function patternRule(id: string, source: string): Promise<StaticRule> {
   const rule = yamlOf(source, await Bun.file(source).text())
   if (!isRecord(rule)) return fail('the rule is not a map of keys.')
   for (const key of Object.keys(rule)) if (!PATTERN_KEYS.has(key)) fail(`rulebook does not read the key "${key}". It reads ${[...PATTERN_KEYS].join(', ')}.`)
+  const checks = PATTERN_CHECKS.filter((key) => rule[key] !== undefined)
+  if (checks.length > 1) fail(`a pattern rule holds one of ${PATTERN_CHECKS.join(', ')}, and this one holds ${checks.join(' and ')}.`)
+  const common = commonOf(id, source, rule)
+  const examples = (as: Examples['as']): Examples => ({ valid: examplesOf(source, rule, 'valid'), invalid: examplesOf(source, rule, 'invalid'), as })
+  if (rule.language !== undefined && checks[0] !== 'rule') fail('language names the language of an ast-grep rule, so it needs rule.')
+  if (checks[0] === 'command') {
+    const patterns = commandPatternsOf(source, rule.command)
+    return { ...common, files: common.files ?? [COMMAND], examples: examples('command'), kind: 'static', check: ({ shell, lines }) => (shell === undefined ? [] : commandsOf(shell, lines).filter(({ argv }) => isCommandOf(patterns, argv)).map(({ lineNumber }) => ({ line: lineNumber }))) }
+  }
+  if (checks[0] === 'regex') {
+    const regex = regexOf(source, rule.regex)
+    return { ...common, examples: examples('line'), kind: 'static', check: ({ lines }) => lines.flatMap((text, index) => (regex.test(text) ? [{ line: index + 1 }] : [])) }
+  }
+  if (checks[0] === 'finish') {
+    const finish = finishOf(source, rule.finish)
+    return { ...common, files: common.files ?? [FINISH], examples: examples('trace'), kind: 'static', check: ({ lines }) => staleEdits(finish, lines) }
+  }
+  if (checks[0] === undefined) {
+    if (common.files === undefined) fail('a pattern rule with no rule, command, regex, or finish refuses every agent write to the files it covers, so it needs files.')
+    return { ...common, examples: examples('path'), kind: 'static', check: ({ call }) => (call === undefined ? [] : [{ line: 1, isWhole: true }]) }
+  }
   const { language } = rule
   if (typeof language !== 'string' || !LANGUAGES.includes(language)) return fail(`language is one of ${LANGUAGES.join(', ')}.`)
   if (!isRecord(rule.rule)) fail('rule is an ast-grep rule, such as { pattern: "console.log($$$ARGS)" }.')
-  const common = commonOf(id, source, rule)
   const matcher = { rule: rule.rule } as NapiConfig
   const { parse } = await (astGrep ??= loadAstGrep())
   try {
@@ -276,7 +302,92 @@ async function patternRule(id: string, source: string): Promise<StaticRule> {
   } catch (error) {
     fail(`ast-grep refuses the rule: ${error instanceof Error ? error.message : String(error)}`)
   }
-  return { ...common, kind: 'static', check: ({ text }) => parse(language, text).root().findAll(matcher).map((node) => ({ line: node.range().start.line + 1 })) }
+  return { ...common, examples: examples('code'), kind: 'static', check: ({ text }) => parse(language, text).root().findAll(matcher).map((node) => ({ line: node.range().start.line + 1 })) }
+}
+
+function examplesOf(source: string, rule: Readonly<Record<string, unknown>>, key: 'valid' | 'invalid'): readonly string[] {
+  const listed = rule[key]
+  if (listed === undefined) return []
+  if (!isStrings(listed)) throw new Error(`${source}: ${key} is a list of examples the rule must ${key === 'valid' ? 'leave alone' : 'flag'}.`)
+  return listed
+}
+
+type CommandPatterns = { readonly wanted: readonly (readonly string[])[]; readonly unwanted: readonly (readonly string[])[] }
+
+function commandPatternsOf(source: string, command: unknown): CommandPatterns {
+  const listed = typeof command === 'string' ? [command] : command
+  if (!isStrings(listed) || listed.length === 0) throw new Error(`${source}: command is a command pattern or a list of them, such as ['git stash', '!git stash list'].`)
+  const argvOf = (pattern: string): readonly string[] => {
+    const [first] = parseShell(pattern).commands
+    if (first === undefined) throw new Error(`${source}: the command pattern '${pattern}' names no program.`)
+    return first.argv
+  }
+  const wanted = listed.filter((pattern) => !pattern.startsWith('!')).map(argvOf)
+  if (wanted.length === 0) throw new Error(`${source}: command needs a pattern without "!" for its "!" patterns to leave commands out of.`)
+  return { wanted, unwanted: listed.filter((pattern) => pattern.startsWith('!')).map((pattern) => argvOf(pattern.slice(1))) }
+}
+
+function isCommandOf({ wanted, unwanted }: CommandPatterns, argv: readonly string[]): boolean {
+  return wanted.some((pattern) => commandMatches(pattern, argv)) && !unwanted.some((pattern) => commandMatches(pattern, argv))
+}
+
+function commandMatches(pattern: readonly string[], argv: readonly string[]): boolean {
+  if (basename(argv[0] ?? '') !== basename(pattern[0] ?? '')) return false
+  const wanted = splitArguments(pattern.slice(1))
+  const actual = splitArguments(argv.slice(1))
+  let next = 0
+  for (const word of actual.words) if (word === wanted.words[next]) next += 1
+  return next === wanted.words.length && wanted.flags.every((flag) => actual.flags.includes(flag))
+}
+
+function splitArguments(args: readonly string[]): { readonly flags: readonly string[]; readonly words: readonly string[] } {
+  const end = args.indexOf('--')
+  const flags: string[] = []
+  const words: string[] = []
+  args.forEach((arg, index) => {
+    if ((end < 0 || index < end) && arg.startsWith('-') && arg !== '-') flags.push(arg, arg.replace(/=.*$/s, ''))
+    else if (index !== end) words.push(arg)
+  })
+  return { flags, words }
+}
+
+function regexOf(source: string, regex: unknown): RegExp {
+  if (typeof regex !== 'string' || regex === '') throw new Error(`${source}: regex is a regular expression each line is tested against, such as '\\bTODO\\b'.`)
+  try {
+    return new RegExp(regex)
+  } catch (error) {
+    throw new Error(`${source}: regex is not a regular expression: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+type Finish = { readonly run: readonly (readonly string[])[]; readonly after: readonly RegExp[] }
+
+function finishOf(source: string, finish: unknown): Finish {
+  const fail = (problem: string): never => {
+    throw new Error(`${source}: ${problem}`)
+  }
+  if (!isRecord(finish)) return fail("finish is { run, after }: the command that must pass after the agent's last edit, and the files whose edits make it run again.")
+  for (const key of Object.keys(finish)) if (key !== 'run' && key !== 'after') fail(`finish reads run and after, not "${key}".`)
+  const run = typeof finish.run === 'string' ? [finish.run] : finish.run
+  if (!isStrings(run) || run.length === 0) fail("finish.run is the command that must pass after the agent's last edit, such as 'bun test', or a list of them.")
+  const after = finish.after === undefined ? ['**'] : finish.after
+  if (!isStrings(after) || after.length === 0) fail('finish.after is the list of globs whose edits make the command run again, such as ["src/**"].')
+  return {
+    run: (run as readonly string[]).map((command) => parseShell(command).commands[0]?.argv ?? fail(`finish.run '${command}' names no program.`)),
+    after: (after as readonly string[]).map((glob) => picomatch.makeRe(glob, { dot: true, posix: true })),
+  }
+}
+
+function staleEdits({ run, after }: Finish, lines: readonly string[]): readonly Finding[] {
+  let lastPass = -1
+  let lastEdit = -1
+  lines.forEach((line, index) => {
+    const [verb, ...rest] = line.split(' ')
+    const subject = rest.join(' ')
+    if (verb === 'edit' && after.some((glob) => glob.test(subject))) lastEdit = index
+    if (verb === 'run' && parseShell(subject).commands.some(({ argv }) => run.some((pattern) => commandMatches(pattern, argv)))) lastPass = index
+  })
+  return lastEdit > lastPass ? [{ line: lastEdit + 1 }] : []
 }
 
 async function loadAstGrep(): Promise<typeof import('@ast-grep/napi')> {
@@ -317,10 +428,11 @@ function commonOf(id: string, source: string, keys: Readonly<Record<string, unkn
   const fail = (problem: string): never => {
     throw new Error(`${source}: ${problem}`)
   }
-  const { description, message, severity, runs, metadata = {} } = keys
+  const { description, message, fix, severity, runs, metadata = {} } = keys
   if (typeof description !== 'string' || description.trim() === '' || description.trim().includes('\n')) return fail('a rule needs a description: the Rule in one line of plain words, such as "Don\'t write em dashes."')
   if (message !== undefined && (typeof message !== 'string' || message.trim() === '')) fail('message is the text of each finding, a string. Leave it out to show the description.')
-  if (severity !== undefined && !isSeverity(severity)) fail('severity is "error", "warn", or "ask".')
+  if (fix !== undefined && (typeof fix !== 'string' || fix.trim() === '' || fix.trim().includes('\n'))) fail('fix is one line that says what to do instead, such as "Run bun install."')
+  if (severity !== undefined && !isSeverity(severity)) fail('severity is "error", "warn", "ask", or "shadow".')
   if (runs !== undefined && !isRuns(runs)) fail('runs is "always" or "manual".')
   if (!isRecord(metadata)) return fail('metadata is a map of keys, such as { mode: "propose" }, that rulebook passes on and never reads.')
   return {
@@ -328,6 +440,7 @@ function commonOf(id: string, source: string, keys: Readonly<Record<string, unkn
     source,
     description: description.trim(),
     message: typeof message === 'string' ? message.trim() : undefined,
+    fix: typeof fix === 'string' ? fix.trim() : undefined,
     level: levelOf((severity as Severity | undefined) ?? 'error'),
     runs: (runs as Runs | undefined) ?? 'always',
     files: filesOf(source, keys.files),

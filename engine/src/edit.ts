@@ -44,6 +44,11 @@ export async function checkEdit(call: Call, root: string, severities: Readonly<R
   return editAnswer(report)
 }
 
+export function editedFile(call: Call): string | undefined {
+  const path = editedPath(call)
+  return path === undefined ? undefined : realFile(path, call.cwd)
+}
+
 function editedPath({ tool, input }: Call): string | undefined {
   const path = input.file_path ?? input.notebook_path
   if (typeof path === 'string') return path

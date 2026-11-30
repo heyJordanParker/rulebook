@@ -1,14 +1,14 @@
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { relative } from 'node:path'
 import { diffArrays } from 'diff'
 import picomatch from 'picomatch/posix'
 import { parseShell } from '@cmodjs/core/shell.js'
-import type { Call, LinterName } from './api.ts'
+import type { Call } from './api.ts'
 import { runAgentic } from './agent.ts'
-import { importedFile, isClaudeMd, readClaudeMd } from './claude-md.ts'
-import { isInside, type Settings } from './config.ts'
+import { isClaudeMd, readClaudeMd } from './claude-md.ts'
+import { COMMAND, FINISH, isInside, type Settings } from './config.ts'
 import { isJev, runJev } from './jev.ts'
-import { coveringLinters, LINTERS, lintFolder, lintText, projectLinters, type Covering, type ProjectLinter } from './linters.ts'
+import { coveringLinters, lintFolder, lintText, projectLinters, type Covering, type ProjectLinter } from './linters.ts'
 import { seconds } from './lsp.ts'
 import { levelOf, type CheckedFile, type Finding, type Level, type LoadedRule, type StaticRule } from './rules.ts'
 
@@ -19,6 +19,7 @@ export type Reported = {
   readonly line: number
   readonly level: Level
   readonly message: string
+  readonly fix?: string
   readonly quote: string
   readonly isExisting: boolean
 }
@@ -39,7 +40,6 @@ type CheckOptions = {
   readonly skip?: readonly string[]
 }
 
-export const COMMAND = '@command'
 const EXPECT = /^\s*<!--\s*rulebook-expect\s+(\S+)\s*-->\s*$/
 const MAX_EDIT_LENGTH = 1_000
 
@@ -126,7 +126,7 @@ export async function checkFile(settings: Settings, rules: readonly LoadedRule[]
   const lints = await linting
   const failures = [...runs.flatMap((run) => ('failure' in run ? [{ rule: run.rule.id, reason: run.failure }] : [])), ...lints.flatMap((lint) => lint.failures)]
   const levelOfRule = ({ level }: LoadedRule): Level => (level === 'off' || (level === 'ask' && options.call === undefined) ? 'error' : level)
-  const found = [...runs.flatMap((run) => ('found' in run ? run.found.map(({ line, message, isWhole }) => ({ line, message: message ?? run.rule.message ?? run.rule.description, rule: run.rule.id, level: levelOfRule(run.rule), ...(isWhole === true ? { isWhole } : {}) })) : [])), ...lints.flatMap((lint) => lint.flags)]
+  const found = [...runs.flatMap((run) => ('found' in run ? run.found.map(({ line, message, isWhole }) => ({ line, message: message ?? run.rule.message ?? run.rule.description, rule: run.rule.id, level: levelOfRule(run.rule), ...(run.rule.fix === undefined ? {} : { fix: run.rule.fix }), ...(isWhole === true ? { isWhole } : {}) })) : [])), ...lints.flatMap((lint) => lint.flags)]
   const unscoped = new Set(rules.filter((rule) => !inScope(rule, options)).map(({ id }) => id))
   const flagged: readonly Flag[] = ruleTest ? ruleTestFindings(found, expectations.filter(({ rule }) => !unscoped.has(rule)), written.findLastIndex((line) => line.trim() !== '') + 1) : [...found, ...expectations.map((expectation) => ({ rule: 'rulebook/expect-comments', line: expectation.line, level: 'error' as const, message: 'A rulebook-expect comment works only in a rule test. Remove it.' }))]
 
@@ -137,7 +137,7 @@ export async function checkFile(settings: Settings, rules: readonly LoadedRule[]
       .map(({ isWhole, ...finding }) => {
         const quote = written[finding.line - 1] ?? ''
         const isExisting = wrote !== undefined && isWhole !== true && !wrote.has(finding.line)
-        return { ...finding, quote, isExisting, level: isExisting && finding.level !== 'warning' ? levelOf(settings.existingErrors) : finding.level }
+        return { ...finding, quote, isExisting, level: isExisting && finding.level !== 'warning' && finding.level !== 'shadow' ? levelOf(settings.existingErrors) : finding.level }
       })
       .sort((a, b) => a.line - b.line || a.rule.localeCompare(b.rule)),
   }
@@ -255,51 +255,46 @@ function unmatchedLines(before: readonly string[], after: readonly string[]): nu
   return before.length + after.length - 2 * paired
 }
 
-export function importsRule(settings: Settings): StaticRule {
-  return {
-    id: 'rulebook/imports',
-    source: 'rulebook',
-    kind: 'static',
-    description: 'Import only files that exist.',
-    message: undefined,
-    level: 'off',
-    runs: 'always',
-    files: undefined,
-    metadata: {},
-    check: (_, doc) => (doc === undefined ? [] : doc.imports.flatMap(({ path, line }) => {
-      const target = importedFile(doc.file, path)
-      if (target === undefined || statSync(target, { throwIfNoEntry: false })?.isFile() === true) return []
-      return [{ line, message: `The import names ${displayPath(settings, target)}, which is not a file. Fix the path or remove the import.` }]
-    })),
+export async function exampleReports(settings: Settings, rules: readonly LoadedRule[], only?: ReadonlySet<string>): Promise<readonly FileReport[]> {
+  const reports: FileReport[] = []
+  const commandRules = rules.filter((rule) => rule.kind === 'static' && rule.level !== 'off' && covers(rule, COMMAND, false))
+  for (const rule of rules) {
+    if (rule.kind !== 'static' || rule.examples === undefined || (only !== undefined && !only.has(rule.source))) continue
+    const { examples } = rule
+    if (examples.valid.length === 0 && examples.invalid.length === 0) continue
+    const source = readFileSync(rule.source, 'utf8').split('\n')
+    const lineOf = (key: 'valid' | 'invalid', example: string): number => {
+      const start = Math.max(0, source.findIndex((line) => line.startsWith(`${key}:`)))
+      const found = source.findIndex((line, index) => index >= start && line.includes(example.split('\n')[0] ?? example))
+      return (found === -1 ? start : found) + 1
+    }
+    const findings: Reported[] = []
+    const flag = (key: 'valid' | 'invalid', example: string, message: string): void => {
+      const line = lineOf(key, example)
+      findings.push({ rule: 'rulebook/examples', line, level: 'error', message, quote: source[line - 1] ?? '', isExisting: false })
+    }
+    for (const example of examples.invalid) {
+      if ((await rule.check(exampleFile(settings, examples.as, example), undefined)).length === 0) flag('invalid', example, `${rule.id} does not flag this invalid example. Widen the rule, or move the example to valid.`)
+    }
+    for (const example of examples.valid) {
+      const file = exampleFile(settings, examples.as, example)
+      if ((await rule.check(file, undefined)).length > 0) flag('valid', example, `${rule.id} flags this valid example. Narrow the rule, or move the example to invalid.`)
+      if (examples.as !== 'command') continue
+      for (const other of commandRules) {
+        if (other.id !== rule.id && other.kind === 'static' && (await other.check(file, undefined)).length > 0) flag('valid', example, `${other.id} refuses this valid example of ${rule.id}, so the two rules contradict each other. Narrow one of them.`)
+      }
+    }
+    reports.push({ path: displayPath(settings, rule.source), findings, failures: [] })
   }
+  return reports
 }
 
-const SUPPRESSIONS: Readonly<Record<LinterName, RegExp>> = {
-  mago: /(?:\/\/|#|\*)\s*@mago-(?:expect|ignore)\b/,
-  oxlint: /(?:\/\/|\/\*)\s*(?:oxlint|eslint)-disable\b/,
-  biome: /(?:\/\/|\/\*)\s*biome-ignore(?:-all|-start)?(?![\w-])/,
-  stylelint: /(?:\/\/|\/\*)\s*stylelint-disable\b/,
-  ruff: /#\s*(?:(?:ruff|flake8):\s*)?noqa\b|#\s*ruff:\s*(?:ignore|disable|file-ignore)\[/i,
-  selene: /--#?\s*selene:\s*allow\(/,
-  shellcheck: /#\s*shellcheck\s.*\bdisable=/,
-  pint: /(?:\/\/|\*)\s*@php-cs-fixer-ignore\b/,
-  tsc: /(?:\/\/|\/\*)\s*@ts-(?:expect-error|ignore|nocheck)\b/,
-}
-
-export const noSuppressionsRule: StaticRule = {
-  id: 'rulebook/no-suppressions',
-  source: 'rulebook',
-  kind: 'static',
-  description: 'Fix the code instead of suppressing the rule.',
-  message: undefined,
-  level: 'off',
-  runs: 'always',
-  files: [`**/*.{${[...new Set(Object.values(LINTERS).flatMap(({ extensions }) => extensions.map((extension) => extension.slice(1))))].join(',')}}`, '**/!(*.*)'],
-  metadata: {},
-  check: ({ lines }) => lines.flatMap((text, index) => {
-    const linter = Object.entries(SUPPRESSIONS).find(([, suppression]) => suppression.test(text))?.[0]
-    return linter === undefined ? [] : [{ line: index + 1, message: `This comment suppresses ${linter}. Fix the code ${linter} flags, and remove the comment.` }]
-  }),
+export function exampleFile(settings: Settings, as: NonNullable<StaticRule['examples']>['as'], example: string): CheckedFile {
+  const root = settings.root
+  if (as === 'command') return { root, path: COMMAND, text: example, lines: example.split('\n'), shell: parseShell(example) }
+  if (as === 'path') return { root, path: example, text: '', lines: [''], call: { tool: 'Write', input: { file_path: example }, cwd: root } }
+  const text = as === 'trace' ? example.split(' -> ').join('\n') : example
+  return { root, path: as === 'trace' ? FINISH : '.', text, lines: text.split('\n') }
 }
 
 type Flag = Omit<Reported, 'isExisting' | 'quote'> & { readonly isWhole?: true }

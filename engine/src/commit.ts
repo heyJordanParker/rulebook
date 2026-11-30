@@ -2,11 +2,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { constants, tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import type { LinterName } from './api.ts'
-import { checkFile, isSkipped, lintProject, type FileReport, type Reported } from './check.ts'
-import { isInside, loadSettings } from './config.ts'
+import { checkFile, exampleFile, isSkipped, lintProject, type FileReport, type Reported } from './check.ts'
+import { CONFIG_FILE, isInside, loadSettings, type Settings } from './config.ts'
 import { filesBySettings, loadImportedFiles } from './files.ts'
 import { isLinterInput, LINTERS, projectLinters } from './linters.ts'
-import { loadRules } from './rules.ts'
+import { loadRules, severityOf, type LoadedRule } from './rules.ts'
 
 export type CommitReport = { readonly reports: readonly FileReport[]; readonly failures: readonly string[] }
 
@@ -85,11 +85,7 @@ async function addedErrors(root: string, linters: ReadonlySet<LinterName>, renam
 }
 
 async function lintTree(root: string, tree: string, copy: string, linters: ReadonlySet<LinterName>, ignored: readonly string[]): Promise<readonly FileReport[]> {
-  mkdirSync(copy)
-  const archive = Bun.spawn(['git', 'archive', tree], { cwd: root, env: process.env, stdout: 'pipe', stderr: 'pipe' })
-  const extract = Bun.spawn(['tar', '-x', '-C', copy], { env: process.env, stdin: archive.stdout, stdout: 'ignore', stderr: 'pipe' })
-  const [archived, extracted, archiveError, extractError] = await Promise.all([archive.exited, extract.exited, new Response(archive.stderr).text(), new Response(extract.stderr).text()])
-  if (archived !== 0 || extracted !== 0) throw new Error(`git archive ${tree} | tar -x failed: ${`${archiveError}${extractError}`.trim()}`)
+  await extractTree(root, tree, copy)
   const paths = await gitPaths(root, ['ls-tree', '-r', '-z', '--name-only', tree])
   const included = paths.flatMap((path) => [...linters].flatMap((name) => {
     const { configs, includes } = LINTERS[name]
@@ -106,6 +102,56 @@ async function lintTree(root: string, tree: string, copy: string, linters: Reado
   const reports = await lintProject(new Map([...groups].map(([settings, files]) => [{ ...settings, root: copy, linters: settings.linters.filter((name) => linters.has(name)) }, files.map((file) => join(copy, relative(root, file)))])), [])
   const bare = (text: string): string => text.replaceAll(`${copy}/`, '')
   return reports.map(({ path, findings, failures }) => ({ path, findings: findings.map((finding) => ({ ...finding, message: bare(finding.message) })), failures: failures.map((failure) => ({ ...failure, reason: bare(failure.reason) })) }))
+}
+
+async function extractTree(root: string, tree: string, copy: string): Promise<void> {
+  mkdirSync(copy)
+  const archive = Bun.spawn(['git', 'archive', tree], { cwd: root, env: process.env, stdout: 'pipe', stderr: 'pipe' })
+  const extract = Bun.spawn(['tar', '-x', '-C', copy], { env: process.env, stdin: archive.stdout, stdout: 'ignore', stderr: 'pipe' })
+  const [archived, extracted, archiveError, extractError] = await Promise.all([archive.exited, extract.exited, new Response(archive.stderr).text(), new Response(extract.stderr).text()])
+  if (archived !== 0 || extracted !== 0) throw new Error(`git archive ${tree} | tar -x failed: ${`${archiveError}${extractError}`.trim()}`)
+}
+
+const STRENGTH: Readonly<Record<LoadedRule['level'], number>> = { off: 0, shadow: 1, warning: 2, ask: 3, error: 4 }
+
+export async function weakenings(root: string, base: string): Promise<FileReport> {
+  const copies = realpathSync(mkdtempSync(join(tmpdir(), 'rulebook-base-')))
+  try {
+    const commit = (await git(root, ['merge-base', base, 'HEAD'])).trim()
+    const before = join(copies, 'base')
+    await extractTree(root, commit, before)
+    const folders = new Set(['', ...(await gitPaths(root, ['ls-tree', '-r', '-z', '--name-only', commit])), ...(await gitPaths(root, ['ls-files', '-z']))].flatMap((path) => (basename(path) === CONFIG_FILE ? [dirname(path) === '.' ? '' : dirname(path)] : [])))
+    const findings: Reported[] = []
+    const flag = (rule: string, what: string, settings: Settings): void => {
+      const reason = settings.rules[rule]?.reason
+      findings.push({ rule: 'rulebook/no-weakening', line: 1, level: reason === undefined ? 'error' : 'warning', quote: '', isExisting: false, message: reason === undefined ? `${rule} ${what}. Give the change a reason in the config's rules["${rule}"].reason, or undo it.` : `${rule} ${what}, because ${reason}` })
+    }
+    for (const folder of [...folders].sort()) {
+      const was = await loadSettings(join(before, folder), before)
+      const now = await loadSettings(join(root, folder), root)
+      const head = new Map((await loadRules(now)).rules.map((rule) => [rule.id, rule]))
+      for (const rule of (await loadRules(was)).rules) {
+        if (rule.level === 'off') continue
+        const after = head.get(rule.id)
+        if (after === undefined) {
+          flag(rule.id, `was deleted${folder === '' ? '' : ` from ${folder}`}`, now)
+          continue
+        }
+        if (STRENGTH[after.level] < STRENGTH[rule.level]) flag(rule.id, `went from ${severityOf(rule.level)} to ${after.level === 'off' ? 'off' : severityOf(after.level)}`, now)
+        if (rule.runs === 'always' && after.runs === 'manual') flag(rule.id, 'went from runs: always to runs: manual', now)
+        const files = new Set(after.files ?? now.files)
+        const dropped = (rule.files ?? was.files).filter((glob) => !files.has(glob))
+        if (dropped.length > 0) flag(rule.id, `no longer covers ${dropped.join(', ')}`, now)
+        if (rule.kind !== 'static' || after.kind !== 'static' || rule.examples === undefined) continue
+        for (const example of rule.examples.invalid) {
+          if ((await after.check(exampleFile(now, rule.examples.as, example), undefined)).length === 0) flag(rule.id, `no longer flags the invalid example ${JSON.stringify(example)} it flagged at ${base}`, now)
+        }
+      }
+    }
+    return { path: CONFIG_FILE, findings, failures: [] }
+  } finally {
+    rmSync(copies, { recursive: true, force: true })
+  }
 }
 
 function withAddedErrors(reports: readonly FileReport[], added: readonly FileReport[]): readonly FileReport[] {

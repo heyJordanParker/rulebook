@@ -1,4 +1,4 @@
-export type RuleSeverity = 'error' | 'warn' | 'ask'
+export type RuleSeverity = 'error' | 'warn' | 'ask' | 'shadow'
 
 export type ListedRule = {
   readonly id: string

@@ -1,6 +1,6 @@
 import type { SgNode } from '@ast-grep/napi'
 
-export type Severity = 'error' | 'warn' | 'ask'
+export type Severity = 'error' | 'warn' | 'ask' | 'shadow'
 
 export type Runs = 'always' | 'manual'
 
@@ -65,6 +65,7 @@ export type Visitors = {
 export type Rule = {
   readonly description: string
   readonly message?: string
+  readonly fix?: string
   readonly files?: readonly string[]
   readonly severity?: Severity
   readonly runs?: Runs
@@ -81,6 +82,7 @@ export type RuleSettings = {
   readonly model?: string
   readonly effort?: string
   readonly threshold?: number
+  readonly reason?: string
 }
 
 export type LinterName = 'mago' | 'oxlint' | 'biome' | 'stylelint' | 'ruff' | 'selene' | 'shellcheck' | 'pint' | 'tsc'
@@ -107,6 +109,16 @@ export function defineConfig(config: Config): Config {
 }
 
 export const recommended = defineConfig({
-  files: ['**/{CLAUDE,Claude}.md', '**/{CLAUDE,Claude}.local.md', '**/AGENTS.md', '**/.claude/{rules,agents,commands,skills}/**/*.md'],
-  rules: { 'rulebook/imports': 'error' },
+  files: [
+    '**/{CLAUDE,Claude}.md',
+    '**/{CLAUDE,Claude}.local.md',
+    '**/{AGENTS,AGENT,AGENTS.override,GEMINI}.md',
+    '**/.{claude,agents,amp,windsurf,gemini}/{rules,agents,commands,skills}/**/*.md',
+    '**/.cursor/rules/**/*.{md,mdc}',
+    '**/.clinerules/**/*.md',
+    '.github/copilot-instructions.md',
+    '.github/instructions/**/*.instructions.md',
+    '{.cursorrules,.windsurfrules,.clinerules}',
+  ],
+  rules: { 'rulebook/imports': 'error', 'rulebook/broken-links': 'warn', 'rulebook/stale-references': 'warn', 'rulebook/toolchain-contradictions': 'warn', 'rulebook/duplicate-instructions': 'warn' },
 })

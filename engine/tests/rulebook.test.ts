@@ -99,13 +99,13 @@ function rulebook(args: readonly string[], stdin?: string, claude = fakeClaude('
   const run = Bun.spawnSync([process.execPath, entry, ...args], {
     cwd,
     stdin: stdin === undefined ? 'ignore' : new Blob([stdin]),
-    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, 'config'), PATH: `${dirname(claude)}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: undefined, ...env },
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, 'config'), RULEBOOK_STATE_DIR: join(home, 'state'), PATH: `${dirname(claude)}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: undefined, ...env },
   })
   return { code: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() }
 }
 
 function edit(tool: string, input: Record<string, unknown>, claude?: string) {
-  const run = rulebook(['edit'], JSON.stringify({ tool_name: tool, tool_input: input, cwd: project }), claude, project, {}, ASK)
+  const run = rulebook(['call'], JSON.stringify({ tool_name: tool, tool_input: input, cwd: project }), claude, project, {}, ASK)
   expect(run.stderr).toBe('')
   return JSON.parse(run.stdout) as { refuse?: string; note?: string; failures: string[]; findings: unknown[] }
 }
@@ -421,7 +421,7 @@ test('a rule in a subfolder carries the folder in its name, and a config or rule
   write(join(project, 'rulebook.config.ts'), `export default { rules: { 'global/block-x': 'off' } }\n`)
   const run = rulebook(['check', '--stdin-file-path=Claude.md'], 'Run x.\n')
   expect(run.code).toBe(2)
-  expect(run.stderr).toContain('A rulebook config sets the rule "global/block-x", which no plugin holds. The rules are rulebook/imports, rulebook/no-suppressions, global/block-em-dashes, global/block-hedging, global/writing/block-x.')
+  expect(run.stderr).toContain('A rulebook config sets the rule "global/block-x", which no plugin holds. The rules are rulebook/imports, rulebook/no-suppressions, rulebook/no-self-approval, rulebook/broken-links, rulebook/stale-references, rulebook/toolchain-contradictions, rulebook/duplicate-instructions, rulebook/unchecked-claims, global/block-em-dashes, global/block-hedging, global/writing/block-x.')
 })
 
 test('a rule of any kind without a description checks nothing, every other rule still checks, and the rules listing and a full run name it once', () => {
@@ -469,13 +469,19 @@ test('rulebook inspect rules lists, for the project folder, each rule that is on
     folders: [{
       path: '',
       rules: [
-        { id: 'rulebook/imports', description: 'Import only files that exist.', severity: 'error', metadata: {}, isEverywhere: false, files: Array(5).fill(listed) },
-        { id: 'global/block-em-dashes', description: "Don't write em dashes.", severity: 'warn', metadata: {}, isEverywhere: false, files: Array(5).fill(listed) },
+        { id: 'rulebook/imports', description: 'Import only files that exist.', severity: 'error', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
+        { id: 'rulebook/no-self-approval', description: 'Only a person approves a refused call.', severity: 'error', metadata: {}, isEverywhere: true, files: [listed] },
+        { id: 'rulebook/broken-links', description: 'Link only files that exist.', severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
+        { id: 'rulebook/stale-references', description: 'Name only files, scripts, and make targets that exist.', severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
+        { id: 'rulebook/toolchain-contradictions', description: "Name the package manager this project's lockfile names.", severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
+        { id: 'rulebook/duplicate-instructions', description: 'Write each instruction in one Prompt.', severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
+        { id: 'global/block-em-dashes', description: "Don't write em dashes.", severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
         { id: 'app/block-npm-run', description: 'Run just, never npm run.', severity: 'ask', metadata: { mode: 'build' }, isEverywhere: true, files: [listed, listed] },
       ],
     }],
     messages: [
       { name: '@reply', tools: [] },
+      { name: '@finish', tools: [] },
       { name: '@command', tools: [listed, listed, listed] },
       { name: '@inbox', tools: [listed] },
     ],
@@ -713,7 +719,7 @@ test('rulebook check --skip skips a rule, every rule of a plugin, and every agen
 test('rulebook names its commands and refuses one it does not have', () => {
   expect(rulebook([]).stdout).toContain('rulebook check --staged')
   expect(rulebook(['lint'])).toEqual({ code: 2, stdout: '', stderr: 'rulebook: lint is not a rulebook command. `rulebook --help` lists them.\n' })
-  expect(rulebook(['check', '--staged', 'Claude.md'])).toEqual({ code: 2, stdout: '', stderr: 'rulebook: rulebook check takes files, --staged, or --stdin-file-path, one at a time.\n' })
+  expect(rulebook(['check', '--staged', 'Claude.md'])).toEqual({ code: 2, stdout: '', stderr: 'rulebook: rulebook check takes files, --staged, --stdin-file-path, or --ci, one at a time.\n' })
 })
 
 test("a turned-on plugin's rulebook.config.ts registers no message until a config extends it", () => {
@@ -721,10 +727,10 @@ test("a turned-on plugin's rulebook.config.ts registers no message until a confi
   write(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'inbox@market': [{ scope: 'user', installPath: join(home, 'cache', 'inbox@market') }] } }))
   write(join(home, 'cache', 'inbox@market', 'rulebook.config.ts'), `export default { messages: { inbox: { tools: ['mcp__inbox__*'] } } }\n`)
   const messages = () => (JSON.parse(rulebook(['inspect', 'rules']).stdout) as { messages: { name: string }[] }).messages.map(({ name }) => name)
-  expect(messages()).toEqual(['@reply', '@command'])
+  expect(messages()).toEqual(['@reply', '@finish', '@command'])
 
   write(join(project, 'rulebook.config.ts'), `export default { extends: ['~/cache/inbox@market/rulebook.config.ts'] }\n`)
-  expect(messages()).toEqual(['@reply', '@command', '@inbox'])
+  expect(messages()).toEqual(['@reply', '@finish', '@command', '@inbox'])
 })
 
 test("CLAUDE_CONFIG_DIR moves Claude Code's config folder: a file in its rules/ reads as a user rules file", () => {
@@ -995,28 +1001,30 @@ test("rulebook check --staged runs a linter when the commit changes only the lin
   expect(readFileSync(log, 'utf8').split('\n').filter((line) => line !== '').sort()).toEqual(['analyze', 'lint'])
 })
 
-function claudeHook(payload: Record<string, unknown>) {
-  const run = Bun.spawnSync([process.execPath, MAIN, 'claude-hook'], { cwd: project, stdin: new Blob([JSON.stringify({ hook_event_name: 'PreToolUse', cwd: project, ...payload })]), env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, 'config') } })
-  return { code: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() }
+function toolCall(payload: Record<string, unknown>) {
+  const run = rulebook(['call'], JSON.stringify({ hook_event_name: 'PreToolUse', cwd: project, ...payload }), undefined, project, {}, ASK)
+  expect(run.stderr).toBe('')
+  return JSON.parse(run.stdout) as { refuse?: string; ask?: string; note?: string; failures: string[]; findings: unknown[] } | null
 }
 
-test('rulebook claude-hook checks each shell command as @command, so a rule sees every program the line runs, however a wrapper or a codex shell carries it', () => {
+test('the call question checks each shell command as @command, so a rule sees every program the line runs, however a wrapper or a codex shell carries it', () => {
   write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
   write(join(project, 'rules', 'block-npx.ts'), "export default { description: 'Run the project scripts, never npx.', files: ['@command'], create: (context) => ({ Command: (command) => { if (command.program === 'npx') context.report({ node: command }) } }) }\n")
-  const refusal = (line: string) => ({ code: 2, stdout: '', stderr: `Command refused. Fix every error, then send it again.\n\n  1  error  app/block-npx  Run the project scripts, never npx.\n     > ${line}\n` })
-  expect(claudeHook({ tool_name: 'Bash', tool_input: { command: 'npx tsc', description: 'Type-check' } })).toEqual(refusal('npx tsc'))
-  expect(claudeHook({ tool_name: 'Bash', tool_input: { command: 'sudo env CI=1 /usr/local/bin/npx tsc' } })).toEqual(refusal('sudo env CI=1 /usr/local/bin/npx tsc'))
-  expect(claudeHook({ tool_name: 'Bash', tool_input: { command: 'bash -c "npx tsc"' } })).toEqual(refusal('bash -c "npx tsc"'))
-  expect(claudeHook({ tool_name: 'shell_command', tool_input: { command: ['/bin/zsh', '-lc', 'npx tsc'] } })).toEqual(refusal('npx tsc'))
-  expect(claudeHook({ tool_name: 'Bash', tool_input: { command: 'bun run check', description: 'npx would be slower' } })).toEqual({ code: 0, stdout: '', stderr: '' })
-  expect(claudeHook({ tool_name: 'Bash', tool_input: { command: 'git commit -m "drop npx"' } })).toEqual({ code: 0, stdout: '', stderr: '' })
+  const refusal = (line: string) => `Command refused. Fix every error, then send it again.\n\n  1  error  app/block-npx  Run the project scripts, never npx.\n     > ${line}`
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'npx tsc', description: 'Type-check' } })?.refuse).toBe(refusal('npx tsc'))
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'sudo env CI=1 /usr/local/bin/npx tsc' } })?.refuse).toBe(refusal('sudo env CI=1 /usr/local/bin/npx tsc'))
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'bash -c "npx tsc"' } })?.refuse).toBe(refusal('bash -c "npx tsc"'))
+  expect(toolCall({ tool_name: 'shell_command', tool_input: { command: ['/bin/zsh', '-lc', 'npx tsc'] } })?.refuse).toBe(refusal('npx tsc'))
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'bun run check', description: 'npx would be slower' } })).toEqual(NOTHING)
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'git commit -m "drop npx"' } })).toEqual(NOTHING)
+  expect(toolCall({ tool_name: 'Read', tool_input: { file_path: 'x' } })).toBeNull()
 })
 
 test('a Command names the command that runs it, so a rule tells an rm the shell runs from one sudo, xargs, or find runs', () => {
   write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
   write(join(project, 'rules', 'block-run-rm.ts'), "export default { description: 'Run rm yourself.', files: ['@command'], create: (context) => ({ Command: (command) => { if (command.program === 'rm' && command.runner !== undefined) context.report({ node: command }) } }) }\n")
-  for (const line of ['sudo rm x', 'ls | xargs rm', 'find build -exec rm {} \\;', 'sudo bash -c "rm x"']) expect(claudeHook({ tool_name: 'Bash', tool_input: { command: line } }).code).toBe(2)
-  for (const line of ['rm x', 'echo $(rm x)', '(rm x)', 'cd build && rm x']) expect(claudeHook({ tool_name: 'Bash', tool_input: { command: line } })).toEqual({ code: 0, stdout: '', stderr: '' })
+  for (const line of ['sudo rm x', 'ls | xargs rm', 'find build -exec rm {} \\;', 'sudo bash -c "rm x"']) expect(toolCall({ tool_name: 'Bash', tool_input: { command: line } })?.refuse).toContain('app/block-run-rm')
+  for (const line of ['rm x', 'echo $(rm x)', '(rm x)', 'cd build && rm x']) expect(toolCall({ tool_name: 'Bash', tool_input: { command: line } })).toEqual(NOTHING)
 })
 
 test('a rule reads who makes the call, and a finding on the root of the file refuses an edit whatever lines it writes', () => {
@@ -1024,12 +1032,12 @@ test('a rule reads who makes the call, and a finding on the root of the file ref
   write(join(project, 'rules', 'block-reviewer-writes.ts'), "export default { description: 'A reviewer never writes.', files: ['**', '@command'], create: (context) => { if (context.call?.agentType === 'reviewer' && context.call.agentId !== undefined) context.report({ node: context.sourceCode.ast }); return {} } }\n")
   const file = write(join(project, 'notes.md'), 'One.\nTwo.\n')
   const reviewer = { session_id: 'session', agent_type: 'reviewer', agent_id: 'agent-1' }
-  expect(claudeHook({ tool_name: 'Edit', tool_input: { file_path: file, old_string: 'Two.', new_string: 'Three.' }, ...reviewer }).code).toBe(2)
-  expect(claudeHook({ tool_name: 'NotebookEdit', tool_input: { notebook_path: join(project, 'book.ipynb'), new_source: 'x = 1' }, ...reviewer }).code).toBe(2)
-  expect(claudeHook({ tool_name: 'Edit', tool_input: { file_path: file, old_string: 'Four.', new_string: 'Five.' }, ...reviewer })).toEqual({ code: 2, stdout: '', stderr: 'Edit to notes.md refused. Fix every error, then edit again.\n\n  1  error  app/block-reviewer-writes  A reviewer never writes.\n' })
-  expect(claudeHook({ tool_name: 'Edit', tool_input: { file_path: join(project, 'missing.md'), old_string: 'One.', new_string: 'Two.' }, ...reviewer }).code).toBe(2)
-  expect(claudeHook({ tool_name: 'Bash', tool_input: { command: 'ls' }, ...reviewer }).code).toBe(2)
-  expect(claudeHook({ tool_name: 'Edit', tool_input: { file_path: file, old_string: 'Two.', new_string: 'Three.' }, session_id: 'session', agent_type: 'reviewer' })).toEqual({ code: 0, stdout: '', stderr: '' })
+  expect(toolCall({ tool_name: 'Edit', tool_input: { file_path: file, old_string: 'Two.', new_string: 'Three.' }, ...reviewer })?.refuse).toContain('app/block-reviewer-writes')
+  expect(toolCall({ tool_name: 'NotebookEdit', tool_input: { notebook_path: join(project, 'book.ipynb'), new_source: 'x = 1' }, ...reviewer })?.refuse).toContain('app/block-reviewer-writes')
+  expect(toolCall({ tool_name: 'Edit', tool_input: { file_path: file, old_string: 'Four.', new_string: 'Five.' }, ...reviewer })?.refuse).toBe('Edit to notes.md refused. Fix every error, then edit again.\n\n  1  error  app/block-reviewer-writes  A reviewer never writes.')
+  expect(toolCall({ tool_name: 'Edit', tool_input: { file_path: join(project, 'missing.md'), old_string: 'One.', new_string: 'Two.' }, ...reviewer })?.refuse).toContain('app/block-reviewer-writes')
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'ls' }, ...reviewer })?.refuse).toContain('app/block-reviewer-writes')
+  expect(toolCall({ tool_name: 'Edit', tool_input: { file_path: file, old_string: 'Two.', new_string: 'Three.' }, session_id: 'session', agent_type: 'reviewer' })).toEqual(NOTHING)
 })
 
 const LONG_RULE = "export default { description: 'Keep a note under 20 characters.', files: ['**/*.md'], create: ({ sourceCode, previous, report }) => { const { length } = sourceCode.text; if (length >= 20 && length > (previous?.text.length ?? 0)) report({ node: sourceCode.ast }); return {} } }\n"
@@ -1065,12 +1073,10 @@ test('a rulebook-expect comment on the last line of a rule test expects a flag o
   expect(rulebook(['check', '--skip=agentic', ruleTest]).stdout).toContain('This rulebook-expect comment expects global/block-long-notes to flag line 2, and it does not.')
 })
 
-test('rulebook claude-hook refuses an Edit a rule flags and answers a warning as context for the agent', () => {
+test('the call question answers a warning on a Write as a note for the agent', () => {
   const dash = String.fromCharCode(0x2014)
   write(join(project, 'rulebook.config.ts'), "export default { rules: { 'global/block-em-dashes': 'warn' } }\n")
-  const run = Bun.spawnSync([process.execPath, MAIN, 'claude-hook'], { cwd: project, stdin: new Blob([JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: join(project, 'Claude.md'), content: `Run it ${dash} now.\n` }, cwd: project })]), env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, 'config') } })
-  expect(run.exitCode).toBe(0)
-  expect(JSON.parse(run.stdout.toString())).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: expect.stringContaining('1  warning  global/block-em-dashes') } })
+  expect(toolCall({ tool_name: 'Write', tool_input: { file_path: join(project, 'Claude.md'), content: `Run it ${dash} now.\n` } })?.note).toContain('1  warning  global/block-em-dashes')
 })
 
 test('a script rule reads the project root, so it can read any project file', () => {
@@ -1129,7 +1135,7 @@ test("existingErrors: 'error' refuses a commit for an error a staged file alread
 
 test('a script rule with a key rulebook does not read fails to load and names the key', () => {
   const rule = write(join(home, 'config', 'rulebook', 'rules', 'block-x.ts'), `export default { description: "Don't write x.", severty: 'warn', create: () => ({}) }\n`)
-  expect(rulebook(['check', '--skip=agentic'])).toEqual({ code: 1, stdout: `${rule}: rulebook does not read the key "severty". It reads description, message, files, severity, runs, metadata, create. The rule global/block-x checks nothing until it loads.\n\n0 errors, 0 warnings in 0 files\n`, stderr: '' })
+  expect(rulebook(['check', '--skip=agentic'])).toEqual({ code: 1, stdout: `${rule}: rulebook does not read the key "severty". It reads description, message, fix, files, severity, runs, metadata, create. The rule global/block-x checks nothing until it loads.\n\n0 errors, 0 warnings in 0 files\n`, stderr: '' })
 })
 
 test('a rule in each of the three kinds carries metadata that rulebook lists and never reads, and metadata that is not a map fails the rule', () => {
@@ -1146,8 +1152,8 @@ test("an ask rule asks the person before an agent's call, and counts as an error
   write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
   write(join(project, 'rules', 'ask-before-pushing.ts'), "export default { description: 'Ask before pushing.', files: ['@command', '@reply', 'docs/**'], severity: 'ask', create: (context) => { context.sourceCode.lines.forEach((text, index) => { if (text.includes('git push')) context.report({ loc: { start: { line: index + 1, column: 0 } } }) }); return {} } }\n")
   const ask = 'Command needs your approval:\n\n  1  ask  app/ask-before-pushing  Ask before pushing.\n     > git push'
-  expect(claudeHook({ tool_name: 'Bash', tool_input: { command: 'git push' } })).toEqual({ code: 0, stdout: `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: ask } })}\n`, stderr: '' })
-  expect(claudeHook({ tool_name: 'Bash', tool_input: { command: 'git status' } })).toEqual({ code: 0, stdout: '', stderr: '' })
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'git push' } })?.ask).toBe(ask)
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'git status' } })).toEqual(NOTHING)
   expect(edit('Write', { file_path: join(project, 'docs', 'deploy.md'), content: 'Run git push.\n' })).toMatchObject({ ask: 'Edit to docs/deploy.md needs your approval:\n\n  1  ask  app/ask-before-pushing  Ask before pushing.\n     > Run git push.' })
   expect(rulebook(['check', '--stdin-file-path=@reply'], 'Then git push.\n')).toEqual({ code: 1, stdout: 'Reply refused. Fix every error, then write the whole reply again.\n\n  1  error  app/ask-before-pushing  Ask before pushing.\n     > Then git push.\n', stderr: '' })
   write(join(project, 'docs', 'deploy.md'), 'Run git push.\n')
@@ -1156,14 +1162,14 @@ test("an ask rule asks the person before an agent's call, and counts as an error
 
 test("the rules a question names override every config for that one check, as a later config would, and leave the next check alone", () => {
   const dash = String.fromCharCode(0x2014)
-  const ask = (rules: Record<string, string>) => JSON.parse(rulebook(['edit'], JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(project, 'Claude.md'), content: `Run it ${dash} probably.\n` }, cwd: project, rules }), undefined, project, {}, ASK).stdout) as { refuse?: string; ask?: string; note?: string; failures: string[]; findings: unknown[] }
+  const ask = (rules: Record<string, string>) => JSON.parse(rulebook(['call'], JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(project, 'Claude.md'), content: `Run it ${dash} probably.\n` }, cwd: project, rules }), undefined, project, {}, ASK).stdout) as { refuse?: string; ask?: string; note?: string; failures: string[]; findings: unknown[] }
   expect(ask({ 'global/block-em-dashes': 'off', 'global/block-hedging': 'off' })).toEqual(NOTHING)
   expect(ask({ 'global/block-em-dashes': 'warn' }).note).toContain('1  warning  global/block-em-dashes')
   expect(ask({ 'global/block-em-dashes': 'off', 'global/block-hedging': 'ask' }).ask).toContain('1  ask  global/block-hedging')
   expect(ask({ 'app/not-a-rule': 'off' }).refuse).toContain('1  error  global/block-em-dashes')
   expect(ask({}).refuse).toContain('1  error  global/block-em-dashes')
-  const bad = rulebook(['edit'], JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(project, 'Claude.md'), content: 'x\n' }, cwd: project, rules: { 'global/block-em-dashes': 'never' } }), undefined, project, {}, ASK)
-  expect(bad.stderr).toContain(`"rules" maps each rule name to "error", "warn", "ask", or "off", as a config's rules do.`)
+  const bad = rulebook(['call'], JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(project, 'Claude.md'), content: 'x\n' }, cwd: project, rules: { 'global/block-em-dashes': 'never' } }), undefined, project, {}, ASK)
+  expect(bad.stderr).toContain(`"rules" maps each rule name to "error", "warn", "ask", "shadow", or "off", as a config's rules do.`)
 })
 
 test('a rule whose visitor names no node kind of any language fails to run and names what a visitor names', () => {
@@ -1200,4 +1206,162 @@ test("a rule's node kind visitors run on each language's tree, so one rule finds
     "src/pay.ts\n  2  error  app/block-sleep  Don't sleep.\n     > await Bun.sleep(500)",
     '4 errors, 0 warnings in 5 files\n',
   ].join('\n\n'))
+})
+
+function patternProject(name: string, yaml: string): string {
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
+  return write(join(project, 'rules', `${name}.yml`), yaml)
+}
+
+test('a command rule refuses each command its patterns match, words in order and flags anywhere, and leaves out each "!" pattern', () => {
+  patternProject('block-git-stash', "description: Commit or branch instead of stashing.\ncommand: ['git stash', '!git stash list']\n")
+  for (const line of ['git stash', 'git stash push -m x', 'cd a && /usr/bin/git stash', 'sudo git stash pop']) expect(toolCall({ tool_name: 'Bash', tool_input: { command: line } })?.refuse).toContain('app/block-git-stash')
+  for (const line of ['git stash list', 'git status', 'echo git stash']) expect(toolCall({ tool_name: 'Bash', tool_input: { command: line } })).toEqual(NOTHING)
+})
+
+test('a regex rule flags each line its regular expression matches', () => {
+  patternProject('block-todo', "description: Don't leave TODO.\nfiles: ['**/Claude.md']\nregex: '\\bTODO\\b'\n")
+  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: 'One.\nTODO two.\nTODOS three.\n' }).refuse).toContain('  2  error  app/block-todo')
+})
+
+test('a pattern rule with only files refuses every agent write to them, and a full run leaves the files alone', () => {
+  patternProject('block-generated', "description: Change the generator, never its output.\nfiles: ['generated/**']\n")
+  write(join(project, 'generated', 'api.ts'), 'export const a = 1\n')
+  expect(toolCall({ tool_name: 'Write', tool_input: { file_path: join(project, 'generated', 'api.ts'), content: 'x\n' } })?.refuse).toContain('app/block-generated')
+  expect(toolCall({ tool_name: 'Write', tool_input: { file_path: join(project, 'src', 'api.ts'), content: 'x\n' } })).toEqual(NOTHING)
+  expect(rulebook(['check', '--skip=agentic']).stdout).not.toContain('app/block-generated')
+})
+
+test('a full run proves each pattern rule against its valid and invalid examples, and names a valid command another rule refuses', () => {
+  const rule = patternProject('block-git-stash', "description: Commit or branch instead of stashing.\ncommand: ['git stash', '!git stash list']\nvalid: ['git stash list', 'git status']\ninvalid: ['git stash pop']\n")
+  expect(rulebook(['check', '--skip=agentic', rule])).toEqual({ code: 0, stdout: '0 errors, 0 warnings in 1 file\n', stderr: '' })
+  write(rule, "description: Commit or branch instead of stashing.\ncommand: ['git stash', '!git stash list']\nvalid: ['git stash list', 'git stash drop']\ninvalid: ['git status']\n")
+  const run = rulebook(['check', '--skip=agentic'])
+  expect(run.code).toBe(1)
+  expect(run.stdout).toContain('app/block-git-stash flags this valid example. Narrow the rule, or move the example to invalid.')
+  expect(run.stdout).toContain('app/block-git-stash does not flag this invalid example. Widen the rule, or move the example to valid.')
+  write(join(project, 'rules', 'block-git.yml'), "description: Never run git.\ncommand: git\n")
+  write(rule, "description: Commit or branch instead of stashing.\ncommand: ['git stash', '!git stash list']\nvalid: ['git stash list']\n")
+  expect(rulebook(['check', '--skip=agentic', rule]).stdout).toContain('app/block-git refuses this valid example of app/block-git-stash, so the two rules contradict each other.')
+})
+
+test('a shadow rule refuses nothing, and logs what it would have refused', () => {
+  write(join(project, 'rulebook.config.ts'), "export default { rules: { 'global/block-em-dashes': 'shadow' } }\n")
+  const answer = rulebook(['call'], JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(project, 'Claude.md'), content: 'Run it — now.\n' }, cwd: project, session_id: 's1' }), undefined, project, {}, ASK)
+  const parsed = JSON.parse(answer.stdout) as { refuse?: string; findings: { level: string }[] }
+  expect([parsed.refuse, parsed.findings.map(({ level }) => level)]).toEqual([undefined, ['shadow']])
+  const events = readFileSync(join(home, 'state', 'events.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { kind: string; subject: string; rules: string[] })
+  expect(events.map(({ kind, subject, rules }) => ({ kind, subject, rules }))).toEqual([{ kind: 'shadow', subject: 'Claude.md', rules: ['global/block-em-dashes'] }])
+  write(join(project, 'Claude.md'), `Run it ${String.fromCharCode(0x2014)} now.\n`)
+  expect(rulebook(['check', '--skip=agentic']).stdout).toContain('0 errors, 0 warnings, 1 shadow in 1 file')
+})
+
+test("a rule's fix shows under each finding", () => {
+  patternProject('block-todo', "description: Don't leave TODO.\nfix: Open an issue and link it instead.\nfiles: ['**/Claude.md']\nregex: TODO\n")
+  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: 'TODO here.\n' }).refuse).toBe('Edit to Claude.md refused. Fix every error, then edit again.\n\n  1  error  app/block-todo  Don\'t leave TODO.\n     > TODO here.\n     fix: Open an issue and link it instead.')
+})
+
+test('the same refusal again in one session says which attempt it is, and a different refusal starts over', () => {
+  const send = (content: string) => toolCall({ tool_name: 'Write', tool_input: { file_path: join(project, 'Claude.md'), content }, session_id: 's1' })?.refuse ?? ''
+  expect(send('Run it — now.\n')).toStartWith('Edit to Claude.md refused.')
+  expect(send('Run it — now.\n')).toStartWith('Refused again (attempt 2) for the same errors.')
+  expect(send('Run it — now.\n')).toStartWith('Refused again (attempt 3) for the same errors.')
+  expect(send('Go — there.\n')).toStartWith('Edit to Claude.md refused.')
+})
+
+test('an approval lets one refused call through once, and the next one is refused', () => {
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
+  write(join(project, 'rules', 'block-git-push.yml'), "description: Ask before pushing.\ncommand: git push\n")
+  write(join(home, 'state', 'approvals', '1.json'), JSON.stringify({ subject: 'git push', expires: Date.now() + 60_000 }))
+  write(join(home, 'state', 'approvals', '2.json'), JSON.stringify({ subject: 'git push --force', expires: Date.now() - 1 }))
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'git push' } })?.note).toBe('git push was allowed once, because a person ran `rulebook approve` for it.')
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'git push' } })?.refuse).toContain('app/block-git-push')
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'git push --force' } })?.refuse).toContain('app/block-git-push')
+  expect(existsSync(join(home, 'state', 'approvals', '2.json'))).toBe(false)
+})
+
+test('an agent never approves its own call', () => {
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'rulebook approve "git push"' } })?.refuse).toContain('rulebook/no-self-approval')
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'rulebook status' } })).toEqual(NOTHING)
+})
+
+test('a finish rule refuses the end of a turn whose last edit came after the last passing run, and a failed run never counts', () => {
+  patternProject('require-tests', "description: Run the tests after the last edit.\nfinish: { run: 'bun test', after: ['src/**'] }\nvalid: ['edit src/a.ts -> run bun test']\ninvalid: ['run bun test -> edit src/a.ts']\n")
+  const session = { session_id: 's1' }
+  const record = (tool_name: string, tool_input: Record<string, unknown>, success = true, output = '') => rulebook(['record'], JSON.stringify({ tool_name, tool_input, cwd: project, success, output, ...session }), undefined, project, {}, ASK)
+  const finish = () => JSON.parse(rulebook(['finish'], JSON.stringify({ cwd: project, ...session }), undefined, project, {}, ASK).stdout) as { refuse?: string }
+  expect(finish().refuse).toBeUndefined()
+  record('Write', { file_path: join(project, 'notes.md'), content: 'x\n' })
+  expect(finish().refuse).toBeUndefined()
+  record('Write', { file_path: join(project, 'src', 'a.ts'), content: 'x\n' })
+  expect(finish().refuse).toContain('app/require-tests')
+  record('Bash', { command: 'bun test' }, false)
+  expect(finish().refuse).toContain('app/require-tests')
+  record('Bash', { command: 'bun test | tail -5' }, true, '3 pass\n1 fail\n1 failed')
+  expect(finish().refuse).toContain('app/require-tests')
+  record('Bash', { command: 'bun test' })
+  expect(finish().refuse).toBeUndefined()
+  expect(rulebook(['check', '--skip=agentic', join(project, 'rules', 'require-tests.yml')]).code).toBe(0)
+})
+
+test('recommended warns on a link, a path, a script, or a package manager the project does not have', () => {
+  write(join(project, 'package.json'), JSON.stringify({ scripts: { test: 'bun test' } }))
+  write(join(project, 'bun.lock'), '')
+  write(join(project, 'docs', 'guide.md'), '# Guide\n')
+  write(join(project, 'tools', 'package.json'), JSON.stringify({ scripts: { build: 'bun build.ts' } }))
+  write(join(project, 'tools', 'src', 'main.ts'), '')
+  const note = edit('Write', { file_path: join(project, 'Claude.md'), content: ['See [the guide](docs/guide.md) and [setup](docs/setup.md).', 'Read `docs/guide.md` and `docs/old.md`.', 'Run `bun run test`, then `bun run lint`.', 'Install with `npm install`.', 'For example `docs/new.md` holds it.', 'In `tools/`, `bun run build` compiles `src/main.ts`.'].join('\n') }).note ?? ''
+  expect(note.split('\n').filter((line) => /^\s+\d+\s+warning/.test(line)).map((line) => line.trim().replace(/\s+/g, ' '))).toEqual([
+    '1 warning rulebook/broken-links The link names docs/setup.md, which does not exist. Fix the path or remove the link.',
+    '2 warning rulebook/stale-references `docs/old.md` does not exist. Fix the name, or remove the reference.',
+    '3 warning rulebook/stale-references `bun run lint` runs the script lint, which package.json does not hold.',
+    "4 warning rulebook/toolchain-contradictions This line runs npm, and this project's lockfile belongs to bun. Run bun instead.",
+  ])
+})
+
+test('check --ci fails on each rule weaker than at the base commit, and passes one whose config gives the reason', () => {
+  const git = (...args: string[]) => expect(Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: project }).exitCode).toBe(0)
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
+  write(join(project, 'rules', 'block-git-stash.yml'), "description: Commit instead of stashing.\ncommand: git stash\ninvalid: ['git stash pop']\n")
+  write(join(project, 'rules', 'block-todo.yml'), "description: Don't leave TODO.\nfiles: ['**/*.md']\nregex: TODO\n")
+  git('add', '-A')
+  git('commit', '-q', '-m', 'base')
+  git('branch', 'base')
+  expect(rulebook(['check', '--skip=agentic', '--ci=base']).code).toBe(0)
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' }, rules: { 'app/block-todo': { severity: 'warn', files: ['docs/**/*.md'] } } }\n")
+  write(join(project, 'rules', 'block-git-stash.yml'), "description: Commit instead of stashing.\ncommand: git stash list\n")
+  git('commit', '-q', '-am', 'weaken')
+  const run = rulebook(['check', '--skip=agentic', '--ci=base'])
+  expect(run.code).toBe(1)
+  expect(run.stdout.split('\n').filter((line) => line.includes('rulebook/no-weakening')).map((line) => line.trim().replace(/\s+/g, ' '))).toEqual([
+    'error rulebook/no-weakening app/block-git-stash no longer flags the invalid example "git stash pop" it flagged at base. Give the change a reason in the config\'s rules["app/block-git-stash"].reason, or undo it.',
+    'error rulebook/no-weakening app/block-todo went from error to warn. Give the change a reason in the config\'s rules["app/block-todo"].reason, or undo it.',
+    'error rulebook/no-weakening app/block-todo no longer covers **/*.md. Give the change a reason in the config\'s rules["app/block-todo"].reason, or undo it.',
+  ].map((line) => `1 ${line}`))
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' }, rules: { 'app/block-todo': { severity: 'warn', files: ['docs/**/*.md'], reason: 'notes keep TODO lists' }, 'app/block-git-stash': { reason: 'stash pop is how we resume' } } }\n")
+  expect(rulebook(['check', '--skip=agentic', '--ci=base']).code).toBe(0)
+})
+
+test('recommended warns on a paragraph a Prompt repeats, in itself or from a Claude.md every agent there already reads', () => {
+  const paragraph = 'Run the whole test suite before you report a change as done, and paste the summary line it prints.'
+  write(join(project, 'Claude.md'), `# Facts\n\n${paragraph}\n`)
+  write(join(project, 'rulebook.config.ts'), "export default { files: ['**/*.md'] }\n")
+  const note = edit('Write', { file_path: join(project, 'docs', 'Claude.md'), content: `${paragraph}\n\nShort line.\n\n${paragraph}\n` }).note ?? ''
+  expect(note.split('\n').filter((line) => /^\s+\d+\s+warning/.test(line)).map((line) => line.trim().replace(/\s+/g, ' '))).toEqual([
+    '1 warning rulebook/duplicate-instructions This paragraph repeats Claude.md:3, which every agent here already reads. Keep one of them.',
+    '5 warning rulebook/duplicate-instructions This paragraph repeats line 1. Keep one of them.',
+    '5 warning rulebook/duplicate-instructions This paragraph repeats Claude.md:3, which every agent here already reads. Keep one of them.',
+  ])
+})
+
+test('unchecked-claims, once a config turns it on, flags each absolute instruction outside code, quotes, and headings', () => {
+  write(join(project, 'rulebook.config.ts'), "export default { rules: { 'rulebook/unchecked-claims': 'warn' } }\n")
+  const note = edit('Write', { file_path: join(project, 'Claude.md'), content: '# Never mind\n\nNever run `git stash`.\nRun `never-ending` jobs.\nHe said "always".\nYou must commit.\n' }).note ?? ''
+  expect(note.split('\n').filter((line) => /^\s+\d+\s+warning/.test(line)).map((line) => line.trim().split(/\s+/).slice(0, 3).join(' '))).toEqual(['3 warning rulebook/unchecked-claims', '6 warning rulebook/unchecked-claims'])
+})
+
+test('a Skill names paths of the project it runs in, and a link with a placeholder names no file, so neither warns', () => {
+  write(join(project, 'docs', 'guide.md'), '# Guide\n')
+  expect(edit('Write', { file_path: join(project, '.claude', 'skills', 'ship', 'SKILL.md'), content: 'Write `docs/release.md` first.\n' })).toEqual(NOTHING)
+  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: 'Link each note as [name](topics/<topic>/<file>).\n' })).toEqual(NOTHING)
 })
