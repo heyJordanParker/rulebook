@@ -1,18 +1,9 @@
-import { defineMod, fs, http, longestMs, messageOf, process, provide, Reply, sessions, type Mod, type Subscription } from '../node_modules/@cmodjs/core/mod.js'
-import { program } from '../node_modules/@cmodjs/core/jobs/program.js'
+import { defineMod, fs, longestMs, messageOf, process, provide, Reply, sessions, type ListenerTime, type Mod, type Subscription } from '../node_modules/@cmodjs/core/mod.js'
 import { slashCommand } from '../node_modules/@cmodjs/core/jobs/slash-command.js'
 import { isAbsolute, relative } from '../node_modules/@cmodjs/core/path.js'
 import type { ListedRule as PublicRule, RulebookCheck, RuleSeverity } from '../types/index.js'
 import { resultsView } from './views/results.js'
-import { initialState, type Finding, type RulebookState, type Report } from './state.js'
-
-type EditAnswer = {
-  readonly refuse?: string
-  readonly ask?: string
-  readonly note?: string
-  readonly failures: readonly string[]
-  readonly findings: readonly Finding[]
-}
+import { initialState, type RulebookState, type Report } from './state.js'
 
 type Severities = Readonly<Record<string, RuleSeverity | 'off'>>
 
@@ -37,6 +28,21 @@ type ListedMessage = Listing['messages'][number] & { readonly isSentBy: (tool: s
 
 type Listed = Omit<Listing, 'folders' | 'messages'> & { readonly folders: readonly ListedFolder[]; readonly messages: readonly ListedMessage[] }
 
+type Event = 'PreToolUse' | 'PostToolUse' | 'PostToolUseFailure' | 'Stop'
+
+type Printed = {
+  readonly hookSpecificOutput?: {
+    readonly permissionDecision?: 'deny' | 'ask'
+    readonly permissionDecisionReason?: string
+    readonly additionalContext?: string
+  }
+  readonly decision?: 'block'
+  readonly reason?: string
+  readonly systemMessage?: string
+}
+
+const MARGIN_MS = 1_000
+
 export const rulebook = defineMod({
   name: 'rulebook',
   state: initialState,
@@ -44,26 +50,6 @@ export const rulebook = defineMod({
   setup(mod) {
     const results = mod.views.add(resultsView)
     const everyAgent = sessions.current.goal
-    const server = mod.use(program({ command: ['rulebook', '__run_server'], singleInstance: true }))
-
-    let environment: Promise<string> | undefined
-    const asked = async <Answer,>(question: string, input: object, signal?: AbortSignal): Promise<Answer> => {
-      environment ??= environmentOf().catch((error: unknown) => {
-        environment = undefined
-        throw error
-      })
-      const body = `{"input":${JSON.stringify(input)},"environment":${await environment}}`
-      const sent = async () => {
-        const { url, socketPath } = await server.ready()
-        return http.fetch(`${url}/${question}`, { method: 'POST', body, ...(socketPath === undefined ? {} : { socketPath }), ...(signal === undefined ? {} : { signal }) })
-      }
-      const response = await sent().catch((error: unknown) => {
-        if (signal?.aborted === true) throw error
-        return sent()
-      })
-      if (!response.ok) throw new Error(`rulebook ${question} failed: ${response.text}`)
-      return JSON.parse(response.text) as Answer
-    }
 
     let project: string | undefined
     let listing: Promise<Listed> | undefined
@@ -82,7 +68,7 @@ export const rulebook = defineMod({
     }
     const load = (): Promise<Listed> => {
       project = sessions.current.project
-      const loading = asked<Listing>('rules', { cwd: project }).then(listedOf)
+      const loading = inspected(project).then(listedOf)
       listing = loading
       void loading.then((loaded) => {
         sources = loaded.sources
@@ -106,15 +92,6 @@ export const rulebook = defineMod({
       return Object.assign({}, ...answers.flatMap((answer) => (isRecord(answer) && isRecord(answer.rules) ? [answer.rules] : [])))
     }
 
-    const asks = new Map<string, string>()
-    const relayed = (answer: EditAnswer, callId?: string): { readonly refuse: string } | { readonly note: string } | undefined => {
-      for (const failure of answer.failures) mod.log(failure, { level: 'warning' })
-      if (answer.refuse !== undefined) return { refuse: answer.refuse }
-      if (answer.ask !== undefined && callId !== undefined) asks.set(callId, answer.ask)
-      if (answer.note !== undefined) return { note: answer.note }
-      return undefined
-    }
-
     const show = async (agent: string, files: readonly string[], isNewContext: boolean): Promise<{ readonly note: string } | undefined> => {
       const { root, folders } = await listed()
       const shown = new Set(isNewContext ? [] : mod.state.memory.shown[agent])
@@ -134,28 +111,30 @@ export const rulebook = defineMod({
       return note === '' ? undefined : { note }
     }
 
+    const asks = new Map<string, string>()
+
     everyAgent.beforeSessionStart((start) => show(start.task ?? start.session, [], true))
     everyAgent.beforePrompt({ task: /./ }, (prompt) => show(prompt.task ?? prompt.session, [], false))
     everyAgent.beforeToolResult((result) => {
       asks.delete(result.callId)
       return show(result.task ?? result.session, [...result.files.read, ...result.files.changed], false)
     })
+    everyAgent.onToolResult(async (result, time) => {
+      const outcome = result.isError === true ? { error: result.output } : { tool_response: result.output }
+      await hook(result.isError === true ? 'PostToolUseFailure' : 'PostToolUse', time, { ...calledBy(result), tool_name: result.name, tool_input: result.input, ...outcome })
+    })
 
     everyAgent.beforeToolCall(
-      { name: /^(Edit|Write|MultiEdit|NotebookEdit)$/ },
-      async (call, { signal }) => {
-        const rules = await severitiesFor(checkOf(call, editedPath(call.input) ?? sessions.current.project))
-        return relayed(await asked<EditAnswer>('edit', { tool_name: call.name, tool_input: call.input, cwd: call.cwd, ...whoCalls(call), rules }, signal), call.callId)
-      },
-      { timeoutMs: longestMs },
-    )
-
-    everyAgent.beforeToolCall(
-      async (call, { signal }) => {
-        const message = (await listed()).messages.find(({ isSentBy }) => isSentBy(call.name))
-        if (message === undefined) return undefined
-        const rules = await severitiesFor(checkOf(call, message.name))
-        return relayed(await asked<EditAnswer>('text', { name: message.name, input: call.input, cwd: call.cwd, tool_name: call.name, ...whoCalls(call), rules }, signal), call.callId)
+      async (call, time) => {
+        const path = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(call.name) ? (editedPath(call.input) ?? sessions.current.project) : (await listed()).messages.find(({ isSentBy }) => isSentBy(call.name))?.name
+        if (path === undefined) return undefined
+        const rules = await severitiesFor(checkOf(call, path))
+        const printed = await hook('PreToolUse', time, { ...calledBy(call), tool_name: call.name, tool_input: call.input, rules })
+        if (printed?.systemMessage !== undefined) mod.log(printed.systemMessage, { level: 'warning' })
+        const output = printed?.hookSpecificOutput
+        if (output?.permissionDecision === 'deny') return { refuse: output.permissionDecisionReason ?? '' }
+        if (output?.permissionDecision === 'ask' && call.callId !== undefined) asks.set(call.callId, output.permissionDecisionReason ?? '')
+        return output?.additionalContext === undefined ? undefined : { note: output.additionalContext }
       },
       { timeoutMs: longestMs },
     )
@@ -168,18 +147,16 @@ export const rulebook = defineMod({
     })
 
     sessions.current.beforeTurnEnd(
-      async (turn, { signal }) => {
+      async (turn, time) => {
         const reply = (await turn.messages()).findLast((message) => message.type === Reply)
-        if (reply === undefined) return undefined
-        const rules = await severitiesFor({ path: '@reply', session: sessions.current.id })
-        const answer = await asked<EditAnswer>('text', { name: '@reply', text: reply.text, cwd: sessions.current.cwd, rules }, signal)
-        const relay = relayed(answer)
-        if (answer.refuse !== undefined && mod.state.memory.refusedTurn !== turn.prompt.id) {
-          mod.state.memory.refusedTurn = turn.prompt.id
-          return relay
-        }
-        if (answer.findings.length > 0) mod.toast.warning(answer.findings.map(({ line, rule, message }) => `Reply line ${line}: ${message} (${rule})`).join('\n'))
-        return undefined
+        const session = sessions.current.id
+        const rules = { ...(await severitiesFor({ path: '@reply', session })), ...(await severitiesFor({ path: '@finish', session })) }
+        const again = mod.state.memory.refusedTurn === turn.prompt.id
+        const printed = await hook('Stop', time, { session_id: session, cwd: sessions.current.cwd, stop_hook_active: again, rules, ...(reply === undefined ? {} : { last_assistant_message: reply.text }) })
+        if (printed?.systemMessage !== undefined) mod.toast.warning(printed.systemMessage)
+        if (printed?.decision !== 'block') return undefined
+        mod.state.memory.refusedTurn = turn.prompt.id
+        return { refuse: printed.reason ?? '' }
       },
       { timeoutMs: longestMs },
     )
@@ -200,6 +177,19 @@ export const rulebook = defineMod({
   },
 })
 
+async function hook(event: Event, { deadline }: ListenerTime, input: { readonly cwd: string } & Readonly<Record<string, unknown>>): Promise<Printed | undefined> {
+  const timeoutMs = Math.max(deadline - Date.now(), MARGIN_MS)
+  const ran = await process.run(['rulebook', 'hook', event, '--harness', 'claude'], { cwd: input.cwd, stdin: JSON.stringify(input), timeoutMs })
+  if (ran.exitCode !== 0) throw new Error(`rulebook hook ${event} exited ${ran.exitCode}: ${ran.stderr.trim()}`)
+  return ran.stdout.trim() === '' ? undefined : (JSON.parse(ran.stdout) as Printed)
+}
+
+async function inspected(cwd: string): Promise<Listing> {
+  const ran = await process.run(['rulebook', 'inspect', 'rules'], { cwd, timeoutMs: longestMs })
+  if (ran.exitCode !== 0) throw new Error(`rulebook inspect rules exited ${ran.exitCode}: ${ran.stderr.trim()}`)
+  return JSON.parse(ran.stdout) as Listing
+}
+
 async function checkProject(mod: Mod<RulebookState>, files: readonly string[]): Promise<void> {
   try {
     const checked = await process.run(['rulebook', 'check', '--reporter=json', ...files], { cwd: sessions.current.cwd, timeoutMs: longestMs })
@@ -209,12 +199,6 @@ async function checkProject(mod: Mod<RulebookState>, files: readonly string[]): 
   } catch (error) {
     mod.state.memory.run = { status: 'failed', error: messageOf(error) }
   }
-}
-
-async function environmentOf(): Promise<string> {
-  const printed = await process.run(['env', '-0'])
-  if (printed.exitCode !== 0) throw new Error(`env -0 exited ${printed.exitCode}: ${printed.stderr.trim()}`)
-  return JSON.stringify(Object.fromEntries(printed.stdout.split('\0').filter((line) => line.includes('=')).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])))
 }
 
 function listedOf({ root, sources, folders, messages, failures }: Listing): Listed {
@@ -227,8 +211,8 @@ function listedOf({ root, sources, folders, messages, failures }: Listing): List
   }
 }
 
-function whoCalls(call: { readonly session: string; readonly agentType?: string; readonly task?: string }): Readonly<Record<string, string>> {
-  return { session_id: call.session, ...(call.agentType === undefined ? {} : { agent_type: call.agentType }), ...(call.task === undefined ? {} : { agent_id: call.task }) }
+function calledBy(call: { readonly session: string; readonly cwd: string; readonly agentType?: string; readonly task?: string }): { readonly cwd: string } & Readonly<Record<string, string>> {
+  return { session_id: call.session, cwd: call.cwd, ...(call.agentType === undefined ? {} : { agent_type: call.agentType }), ...(call.task === undefined ? {} : { agent_id: call.task }) }
 }
 
 function checkOf(call: { readonly name: string; readonly session: string; readonly agentType?: string; readonly task?: string }, path: string): Omit<RulebookCheck, 'rules'> {

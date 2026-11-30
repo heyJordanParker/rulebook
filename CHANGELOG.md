@@ -2,6 +2,36 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.12.0]
+
+### Added
+- `rulebook` is now a Rust program, and the TypeScript engine runs inside it as one warm server every session and harness shares. A hook answers in about 10 ms, where `rulebook claude-hook` took 800 to 970 ms, because each call started a fresh Bun and loaded every config and rule.
+- `rulebook hook <event> --harness <name>` answers the hooks of Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, Windsurf, Amp, OpenCode, and Antigravity, each in its own output form. When rulebook cannot check a call, the call goes through and the harness shows why, and `RULEBOOK=0` turns every hook off for one process.
+- `rulebook init` writes a `rulebook.config.ts` and each harness's hooks, `--git-hook` adds `rulebook check --staged` to the pre-commit hook, and `--ci` writes a GitHub workflow. `rulebook uninstall` removes only what `init` wrote.
+- `rulebook status` shows the engine, the hooks, and how often each rule fired. `rulebook log` lists each refusal, ask, warning, shadow finding, and approval. `rulebook doctor` checks the engine, the config, the rules, and every hook. `rulebook completions <shell>` prints a completion script.
+- `rulebook approve <command or path>` lets one refused call through once, within 10 minutes by default, without turning its rule off. The built-in rule `rulebook/no-self-approval` refuses an agent that runs it.
+- The same refusal again in one session says which attempt it is, so an agent stops sending the same call.
+- A rule's `severity` can be `shadow`. A shadow finding refuses nothing and is logged, so you see what a rule would refuse before you turn it on.
+- A rule's `fix` shows under each of its findings, such as `fix: Open an issue and link it instead.`
+- A `.yml` rule holds one of four checks besides `rule`. `command` matches shell commands as cmod's command patterns do, with `!` to leave a command out. `regex` flags each line it matches. `finish` refuses the end of a turn whose last edit came after the last passing run of a command, such as `bun test`, which a new message, `@finish`, carries. A rule with only `files` refuses every agent write to them.
+- A `.yml` rule lists `valid` and `invalid` examples, and `rulebook check` fails a rule that flags a valid example or misses an invalid one, and a valid command another rule refuses.
+- `rulebook check --ci=<base>` fails on each rule weaker than at `<base>`: deleted, turned down or off, made manual, covering fewer files, or no longer flagging an invalid example. A config's `rules["<id>"].reason` says why, and the change passes as a warning.
+- `recommended` turns on four Prompt rules as warnings: `rulebook/broken-links`, `rulebook/stale-references` for paths, scripts, and make targets that do not exist, `rulebook/toolchain-contradictions` for a package manager the lockfile contradicts, and `rulebook/duplicate-instructions` for a paragraph a Claude.md above already says. `rulebook/unchecked-claims` flags each absolute instruction no rule checks, once a config turns it on.
+- `recommended` covers the guidance files of every harness: `AGENTS.md`, `GEMINI.md`, `.cursor/rules`, `.clinerules`, `.windsurfrules`, `.github/copilot-instructions.md`, and the `rules`, `agents`, `commands`, and `skills` folders of `.claude`, `.agents`, `.amp`, `.windsurf`, and `.gemini`.
+- `brew install heyJordanParker/rulebook/rulebook` installs the program without cmod. Each release points `Formula/rulebook.rb` at its builds.
+- `docs/` documents installation, configuration, rules, commands, the Claude Code mod, how the server works, and releasing, and the README links every page.
+
+### Changed
+- `rulebook claude-hook` is gone. Claude Code and Codex run `rulebook hook PreToolUse --harness claude` or `--harness codex`, which `rulebook init` writes.
+- The engine lives in `engine/` and is still the npm package `@cmodjs/rulebook`. `cli/` holds the Rust program.
+- The Claude Code mod runs `rulebook hook` for each event it checks, the way Claude Code's own hooks do, so a session with the mod and one hooked by `rulebook init` get the same answers. Claude Code gets a refusal as `permissionDecision: deny`, a rule that did not run as a `systemMessage`, and a turn-end refusal as `decision: block`.
+- A turn end refused once still checks the rewrite, and a rewrite that still breaks a rule ends the turn with the refusal shown to you.
+
+### Fixed
+- A rebuilt `rulebook` never asks a server an older engine runs. The server's socket names the engine's build, where before a server from an earlier build of the same version answered without the newest questions.
+- `rulebook approve`, `log`, and `status` read the state the engine writes. They ask the engine, where before the program and the server could each pick a different state folder.
+- A `rulebook/examples` finding for an invalid example points at its line under `invalid:`, where before it pointed at the same text under `valid:`.
+
 ## [0.11.0]
 
 ### Changed
