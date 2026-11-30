@@ -23,6 +23,12 @@ jobs:
         with:
           components: clippy
 
+      - name: Install the linters the tests run, which the macOS runner lacks
+        run: |
+          brew install ruff shellcheck php composer
+          composer global require --quiet laravel/pint
+          echo "$(composer global config bin-dir --absolute --quiet)" >> "$GITHUB_PATH"
+
       - name: Install the mod and the engine
         run: |
           bun install --frozen-lockfile
