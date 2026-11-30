@@ -22,8 +22,8 @@ Run every check before you open a pull request:
 bun install && bun install --cwd engine
 bun run --cwd engine check
 bun test
-cargo clippy --manifest-path cli/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path cli/Cargo.toml
+(cd cli && cargo clippy --all-targets -- -D warnings)
+(cd cli && cargo test)
 ```
 
 `cmod link` builds the program for this machine and loads the checkout in every Claude Code session. `RULEBOOK_ENGINE=$PWD/engine/src/main.ts cli/.target/debug/rulebook check` runs a debug program on the checkout's engine. [Releasing](docs/releasing.md) publishes a version.

@@ -42,5 +42,5 @@ jobs:
 
       - name: Lint and test the rulebook program
         run: |
-          cargo clippy --locked --manifest-path cli/Cargo.toml --all-targets -- -D warnings
-          cargo test --locked --manifest-path cli/Cargo.toml
+          (cd cli && cargo clippy --locked --all-targets -- -D warnings)
+          (cd cli && cargo test --locked)
