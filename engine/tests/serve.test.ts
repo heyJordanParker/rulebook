@@ -100,8 +100,7 @@ function written(file: string, content: string, cwd = project) {
   return { tool_name: 'Write', tool_input: { file_path: file, content }, cwd }
 }
 
-async function idleFootprintKilobytes(pid: number): Promise<number> {
-  await Bun.sleep(3000)
+function footprintKilobytes(pid: number): number {
   const { symbols } = dlopen('/usr/lib/libproc.dylib', { proc_pid_rusage: { args: ['i32', 'i32', 'ptr'], returns: 'i32' } })
   const usage = new BigUint64Array(12)
   expect(symbols.proc_pid_rusage(pid, 0, ptr(usage))).toBe(0)
@@ -155,17 +154,17 @@ test('a rule that fails to load is listed by one rules answer across every sessi
   expect((rulebook(['inspect', 'rules'], '') as { failures: readonly string[] }).failures).toEqual([broken])
 })
 
-test.if(process.platform === 'darwin')("the rulebook server's physical footprint stops growing: idle after edit 500 of a rule file, each edit followed by a request and a worker replacement, it stays under 1.5 times its idle footprint after edit 100", async () => {
+test.if(process.platform === 'darwin')("the rulebook server frees each worker it replaces: 400 rule file edits, each followed by a request and a worker replacement, add under 100 MB to its physical footprint", async () => {
   const rule = join(home, 'config', 'rulebook', 'rules', 'block-em-dashes.ts')
-  const idle: number[] = []
+  const footprints: number[] = []
   for (let edit = 1; edit <= 500; edit += 1) {
     write(rule, EM_DASH_RULE.replace('Split the sentence at the em dash.', `Split the sentence at the em dash, edit ${edit}.`))
     expect(await ask('call', written(join(project, 'Claude.md'), `Run it ${EM_DASH} now.\n`))).toMatchObject({ answer: { findings: [{ message: `Split the sentence at the em dash, edit ${edit}.` }] } })
-    if (edit === 100 || edit === 500) idle.push(await idleFootprintKilobytes(server.pid))
+    if (edit === 100 || edit === 500) footprints.push(footprintKilobytes(server.pid))
   }
-  const [settled = 0, later = 0] = idle
-  console.log(`idle physical footprint of the rulebook server: ${Math.round(settled)} KB after edit 100, ${Math.round(later)} KB after edit 500`)
-  expect(later).toBeLessThan(settled * 1.5)
+  const [settled = 0, later = 0] = footprints
+  console.log(`physical footprint of the rulebook server: ${Math.round(settled)} KB after edit 100, ${Math.round(later)} KB after edit 500`)
+  expect(later - settled).toBeLessThan(100 * 1024)
 })
 
 test('two projects with different configs, checked through one server, each get only their own rules', async () => {

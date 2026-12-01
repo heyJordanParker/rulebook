@@ -18,6 +18,8 @@ const DETACHED_IDLE_EXIT_MS: u64 = 30 * 60_000;
 const START_LIMIT: Duration = Duration::from_secs(30);
 const ANSWER_LIMIT: Duration = Duration::from_secs(600);
 
+const SERVER_ENVIRONMENT: [&str; 9] = ["HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "SHELL", "TMPDIR", "USER"];
+
 #[cfg(embedded_engine)]
 const EMBEDDED: Option<(&[u8], &str)> = Some((include_bytes!(env!("RULEBOOK_ENGINE_FILE")), env!("RULEBOOK_ENGINE_HASH")));
 
@@ -108,6 +110,9 @@ pub fn serve(detached: bool) -> Result<ExitCode> {
     keep_across_exec(&lock)?;
     let mut command = command()?;
     command.arg("__run_server").arg("--socket").arg(&socket);
+    for (name, _) in env::vars_os().filter(|(name, _)| !is_server_environment(name)) {
+        command.env_remove(name);
+    }
     if detached {
         let idle = env::var("RULEBOOK_IDLE_EXIT_MS").ok().filter(|value| value.parse::<u64>().is_ok_and(|ms| ms > 0)).unwrap_or_else(|| DETACHED_IDLE_EXIT_MS.to_string());
         command.arg("--idle-exit").arg(idle);
@@ -160,6 +165,11 @@ fn start_detached() -> Result<()> {
     let mut address = String::new();
     BufReader::new(stdout).read_line(&mut address).context("read the rulebook engine's address")?;
     Ok(())
+}
+
+fn is_server_environment(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    SERVER_ENVIRONMENT.contains(&name.as_ref()) || name.starts_with("RULEBOOK_") || name.starts_with("XDG_")
 }
 
 fn try_lock(file: &File) -> bool {

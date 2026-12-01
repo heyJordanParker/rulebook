@@ -9,6 +9,7 @@ The `rulebook` program is how every harness, git hook, CI run, and the Claude Co
 - `rulebook __run_server` holds `engine-<version>-<engine>.lock` and execs the engine on `$TMPDIR/rulebook-<uid>/engine-<version>-<engine>.sock`. `<engine>` is `engine::identity`: the embedded engine's hash, or a hash of the `RULEBOOK_ENGINE` folder's file names and times, because a rebuilt program asked an older server that lacked its questions.
 - A detached server exits after 30 idle minutes, or `RULEBOOK_IDLE_EXIT_MS`.
 - `ask` sends the program's whole environment with each question, and the server keeps only its `ENVIRONMENT` names.
+- `serve` starts the engine with only `SERVER_ENVIRONMENT` and the `RULEBOOK_` and `XDG_` names, as sudo's `env_reset` does, because each worker inherits the server's environment and the first caller's `CLAUDE_CODE_SESSION_ID` reached every session's checks.
 - `src/hook/` answers one harness event. `events.rs` turns each harness's payload into a Claude Code tool call or a stop, `harness.rs` turns each answer into that harness's output, and `mod.rs` asks the engine between them.
 - A hook's input may carry `rules`, rule severities that the mod sends from `rulebook/Rules`.
 - A hook fails open, because a broken setup must never block an Agent. Claude Code gets exit 1 with the reason on stderr, which it shows as a hook error, and every other harness a message in its own form.

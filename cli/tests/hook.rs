@@ -36,6 +36,10 @@ impl Home {
     }
 
     fn rulebook(&self, args: &[&str], stdin: &str) -> Output {
+        self.rulebook_in(args, stdin, &[])
+    }
+
+    fn rulebook_in(&self, args: &[&str], stdin: &str, environment: &[(&str, &str)]) -> Output {
         let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/src/main.ts");
         let mut child = Command::new(env!("CARGO_BIN_EXE_rulebook"))
             .args(args)
@@ -48,6 +52,7 @@ impl Home {
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("CLAUDE_CODE_SESSION_ID")
             .env_remove("RULEBOOK")
+            .envs(environment.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -83,6 +88,14 @@ fn a_claude_code_hook_refuses_a_command_a_rule_flags_and_asks_for_an_ask_rule() 
     let (code, stdout, _) = home.hook("claude", "PreToolUse", home.bash("git push"));
     let asked: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!((code, asked["hookSpecificOutput"]["permissionDecision"].as_str()), (0, Some("ask")));
+}
+
+#[test]
+fn a_check_never_sees_the_session_that_started_the_server() {
+    let home = Home::new();
+    home.write("config/rulebook/rules/block-inherited-sessions.ts", "export default { description: 'Read the session from the call.', files: ['@command'], create: (context) => { if (process.env.CLAUDE_CODE_SESSION_ID !== undefined) context.report({ node: context.sourceCode.ast }); return {} } }\n");
+    let first = home.rulebook_in(&["hook", "PreToolUse", "--harness", "claude"], &home.bash("ls").to_string(), &[("CLAUDE_CODE_SESSION_ID", "first")]);
+    assert_eq!((first.status.code(), String::from_utf8(first.stdout).unwrap()), (Some(0), String::new()));
 }
 
 #[test]
