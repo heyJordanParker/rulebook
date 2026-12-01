@@ -2,6 +2,12 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.12.1]
+
+### Fixed
+- Each session's checks read its own session. The shared server kept the environment of the session that started it, so a rule that read `CLAUDE_CODE_SESSION_ID` judged every session by that first one, such as letting a commit through because another session typed `/commit`. The server now starts with only `HOME`, `PATH`, `TMPDIR`, the locale and login names, and the `RULEBOOK_` and `XDG_` names.
+- The server finds the Jev key under the caller's `XDG_DATA_HOME`.
+
 ## [0.12.0]
 
 ### Added

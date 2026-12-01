@@ -8424,7 +8424,7 @@ function splitWords(args) {
 function oneLine(error) {
   return messageOf(error).replace(/\s*\n\s*/g, " ");
 }
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-24Aq2i/release/src/views/results.tsx
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-wZ41el/release/src/views/results.tsx
 var resultsView = {
   id: "results",
   title: "rulebook",
@@ -8473,10 +8473,10 @@ function Results({ reports, failures }) {
   }, `  ${failure.rule} did not run: ${failure.reason}`)))));
 }
 
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-24Aq2i/release/src/state.ts
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-wZ41el/release/src/state.ts
 var initialState = { memory: { run: { status: "idle" }, shown: {}, refusedTurn: undefined } };
 
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-24Aq2i/release/src/mod.tsx
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-wZ41el/release/src/mod.tsx
 var MARGIN_MS = 1000;
 var rulebook = defineMod({
   name: "rulebook",
@@ -8669,7 +8669,7 @@ function displayPath(root, file) {
   return path.startsWith("..") || ye(path) ? file : path;
 }
 
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-24Aq2i/release/hooks/register.ts
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-wZ41el/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, rulebook, options);
   registerPermissionCheck(addHook);
