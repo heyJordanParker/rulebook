@@ -1,16 +1,18 @@
 # Claude Code mod
 
-The mod runs the `rulebook` program for each Claude Code event it checks, the way Claude Code's own hooks would, and answers what the program prints. Every check lives in the program, so a Claude Code session with the mod and a harness hooked with `rulebook init` get the same answers.
+The mod asks the same rulebook server that `rulebook hook` asks, over its Unix socket, so a Claude Code session with the mod and a harness hooked with `rulebook init` get the same answers. It starts no program per call: cmod runs one `rulebook __run_server` for every session, and each call costs the server's answer alone.
 
-| Claude Code event | What the mod runs |
+| Claude Code event | What the mod asks the server |
 | --- | --- |
 | Session start, compaction, subagent start, and each read | Nothing. It shows the rules from its listing. |
-| A write, a shell command, or a call a message's `tools` match | `rulebook hook PreToolUse --harness claude` |
-| Each tool result | `rulebook hook PostToolUse --harness claude`, or `PostToolUseFailure` |
-| The main agent's turn end | `rulebook hook Stop --harness claude` |
-| The rules listing, once per session | `rulebook inspect rules` |
+| A write, a shell command, or a call a message's `tools` match | `call`, the question `rulebook hook PreToolUse` asks |
+| Each tool result | `record`, with whether the call passed and its output |
+| The main agent's turn end | `stop`, with the turn's last reply |
+| The rules listing, once per session | `rules`, the question `rulebook inspect rules` asks |
 
-A refusal refuses the call, an `ask` makes Claude Code ask you before the call runs, and a note reaches the agent beside the result. A rule or linter that did not run goes to the Log in cmod's Settings as a warning, with no toast. A program that fails, such as on a config that does not load, shows an error toast, and the call goes through unchecked. A turn end refused once ends the next time, and a rewrite that still breaks a rule shows as a warning toast.
+`RULEBOOK=0` in the session's environment turns every check off, as it turns off `rulebook hook`.
+
+A refusal refuses the call, an `ask` makes Claude Code ask you before the call runs, and a note reaches the agent beside the result. A rule or linter that did not run goes to the Log in cmod's Settings as a warning, with no toast. A check that fails, such as on a config that does not load, shows an error toast, and the call goes through unchecked. A turn end refused once ends the next time, and a rewrite that still breaks a rule shows as a warning toast.
 
 ## Agents read the rules first
 
@@ -27,7 +29,7 @@ Rules for docs/CLAUDE.md:
 - Don't state a Fact the code contradicts.
 ```
 
-An agent reads each description once, until its context compacts. The mod loads the rules once per session with `rulebook inspect rules`, which lists the rules of each folder that holds a `rulebook.config.ts`, and again at the session's next check after a rulebook config or rule file it lists changes, so a session that sits idle runs nothing. The mod shows each file the rules of its nearest folder in that list, and the session start shows the rules of the session's own folder.
+An agent reads each description once, until its context compacts. The mod loads the rules once per session with the `rules` question, which lists the rules of each folder that holds a `rulebook.config.ts`, and again at the session's next check after a rulebook config or rule file it lists changes, so a session that sits idle runs nothing. The mod shows each file the rules of its nearest folder in that list, and the session start shows the rules of the session's own folder.
 
 ## Other mods take part in each check
 

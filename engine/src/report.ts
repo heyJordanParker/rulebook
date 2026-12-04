@@ -8,6 +8,13 @@ export type EditAnswer = {
   readonly findings: readonly Reported[]
 }
 
+export type CheckOutput = { readonly output: string; readonly exitCode: number }
+
+export function checkOutput(reports: readonly FileReport[], failures: readonly string[], isJson: boolean): CheckOutput {
+  const isFailed = failures.length > 0 || reports.some((report) => report.failures.length > 0 || report.findings.some(({ level }) => level === 'error'))
+  return { output: isJson ? JSON.stringify({ reports, failures }) : textReport(reports, failures), exitCode: isFailed ? 1 : 0 }
+}
+
 function findingLines(findings: readonly Reported[]): string {
   const lineWidth = Math.max(...findings.map(({ line }) => String(line).length))
   const levelWidth = Math.max(...findings.map(({ level }) => level.length))

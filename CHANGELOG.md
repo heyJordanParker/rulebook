@@ -2,6 +2,16 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.13.0]
+
+### Changed
+- The Claude Code mod asks the shared rulebook server directly, instead of starting `rulebook hook` for each tool call and turn end. A check costs 4 ms less CPU and answers 4 to 7 ms sooner, and `rulebook hook` answers every other harness as before.
+- A turn end asks the engine one `stop` question, which checks the reply and then the finish, in place of the `text` and `finish` questions.
+- `rulebook check` of files, `--stdin-file-path`, and `--command` ask the shared server, which keeps the project's rules loaded. A one-file check answers in 18 ms where a fresh engine took about 200 ms, and a command or message check, such as each inbox item, in under 10 ms where it took 80 to 120 ms. A full check, `--staged`, and `--ci` still start a fresh engine, so a run over the whole project never slows the checks of an agent's writes.
+
+### Fixed
+- A `Command`'s `folder` is the absolute folder the command runs in, from the tool call's folder, with `~` and `$HOME` read as the home folder. It was the folder as the line wrote it, `''` for the folder the line starts in, so a rule that resolved it read the folder of whichever process ran the check: the project in `rulebook check`, and another folder in the shared server, which let a Python heredoc write through a rule that refused it on the command line.
+
 ## [0.12.1]
 
 ### Fixed

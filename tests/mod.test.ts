@@ -5,11 +5,14 @@ import { rulebook } from '../src/mod.js'
 import type { RulebookCheck, RuleSeverity } from '../types/index.js'
 
 type Tested = ReturnType<typeof testMod>
-type Ran = { readonly exitCode: number; readonly stdout: string; readonly stderr: string }
-type Answer = Ran | Readonly<Record<string, unknown>> | ((input: Readonly<Record<string, unknown>>) => Ran | Readonly<Record<string, unknown>> | undefined) | undefined
-type Answers = Readonly<Record<string, Answer>>
+type Spawn = NonNullable<Tested['fakes']['process']['spawn']>
+type Input = Readonly<Record<string, unknown>>
+type Answers = Readonly<Record<string, unknown>>
 
 const EM_DASH = String.fromCharCode(0x2014)
+const SOCKET = '/tmp/rulebook-501/engine.sock'
+const ENVIRONMENT = { CLAUDE_CONFIG_DIR: '/home/.claude/profiles/copywriter', PATH: '/usr/bin:/bin' }
+const NOTHING = { failures: [], findings: [] }
 const LISTED = {
   '**': { source: String.raw`(?!@)^(?:(?!(?:^|\/)\.{1,2}(?:\/|$))(?:(?:(?!(?:^|\/)\.{1,2}(?:\/|$)).)*?))$`, flags: '' },
   '@reply': { source: String.raw`(?=@)^(?:^(?:\@reply)$)$`, flags: '' },
@@ -24,30 +27,35 @@ const LISTING = { root: '/work', sources: ['/home/.config/rulebook/rulebook.conf
 const FILES = { '/work/Claude.md': 'A fact.\n', '/work/packages/claude/Claude.md': 'A fact.\n', '/work/notes.md': 'A note.\n' }
 const REFUSAL = (first: string) => `Refused. Fix every error, then send it again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > ${first}`
 
-function printed(stdout: string, exitCode = 0, stderr = ''): Ran & { readonly isStdoutTruncated: false; readonly isStderrTruncated: false } {
-  return { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false }
+class Failed {
+  constructor(readonly text: string) {}
 }
 
-function isRan(answer: unknown): answer is Ran {
-  return typeof answer === 'object' && answer !== null && 'exitCode' in answer
+function printed(stdout: string, exitCode = 0) {
+  return { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
 }
 
-function denied(reason: string) {
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }
+function addressed(first: string): Spawn {
+  return () => {
+    async function* read() {
+      yield { stream: 'stdout' as const, text: `${first}\n` }
+      await new Promise(() => undefined)
+      return { code: 0, signal: null }
+    }
+    return Object.assign(read(), { result: new Promise(() => undefined) }) as unknown as ReturnType<Spawn>
+  }
 }
 
 function served(tested: Tested, answers: () => Answers): void {
-  tested.fakes.process.run = async (command, options) => {
-    if (command.join(' ') === 'rulebook inspect rules') {
-      const listing = answers().rules
-      return isRan(listing) ? printed(listing.stdout, listing.exitCode, listing.stderr) : printed(JSON.stringify(listing))
-    }
-    if (command[1] !== 'hook') return printed('', 1, `${command.join(' ')} is not faked`)
-    const input = JSON.parse(String(options?.stdin ?? '{}')) as Readonly<Record<string, unknown>>
-    const answer = answers()[String(command[2])]
-    const given = typeof answer === 'function' ? answer(input) : answer
-    if (isRan(given)) return printed(given.stdout, given.exitCode, given.stderr)
-    return printed(given === undefined ? '' : JSON.stringify(given))
+  tested.fakes.process.spawn = addressed(`unix:${SOCKET}`)
+  tested.fakes.process.run = async (command) => printed(Object.entries(ENVIRONMENT).map(([name, value]) => `${name}=${value}\0`).join(''), command.join(' ') === 'env -0' ? 0 : 1)
+  tested.fakes.http.fetch = async (url, init) => {
+    const question = url.slice('http://localhost/'.length)
+    const { input } = JSON.parse(String(init?.body)) as { readonly input: Input }
+    const given = answers()[question] ?? { call: NOTHING, record: {}, stop: NOTHING }[question]
+    const answer = typeof given === 'function' ? (given as (input: Input) => unknown)(input) : given
+    if (answer instanceof Failed) return { status: 500, ok: false, headers: {}, text: answer.text }
+    return { status: 200, ok: true, headers: {}, text: JSON.stringify(answer) }
   }
 }
 
@@ -73,22 +81,20 @@ async function answering(answers: Answers, answer: (check: RulebookCheck) => unk
   return tested
 }
 
-function refusing(answer: (reason: string) => Readonly<Record<string, unknown>>) {
-  return (input: Readonly<Record<string, unknown>>) => {
-    const tool = input.tool_input as { readonly title?: string; readonly content?: string } | undefined
-    const first = String(input.last_assistant_message ?? tool?.title ?? tool?.content ?? '').split('\n')[0] ?? ''
-    return first.includes(EM_DASH) ? answer(REFUSAL(first)) : undefined
-  }
+function refusing(input: Input) {
+  const tool = input.tool_input as { readonly title?: string } | undefined
+  const first = String(input.reply ?? tool?.title ?? '').split('\n')[0] ?? ''
+  return first.includes(EM_DASH) ? { refuse: REFUSAL(first), ...NOTHING } : NOTHING
 }
 
-function asked(tested: Tested, event?: string) {
+function asked(tested: Tested, question: string) {
   return tested.calls
-    .filter(({ call, args }) => call === 'process.run' && (args[0] as readonly string[])[1] === 'hook' && (event === undefined || (args[0] as readonly string[])[2] === event))
-    .map(({ args }) => ({ argv: args[0] as readonly string[], input: JSON.parse(String((args[1] as { readonly stdin?: string }).stdin)) as Readonly<Record<string, unknown>>, cwd: (args[1] as { readonly cwd?: string }).cwd }))
+    .filter(({ call, args }) => call === 'http.fetch' && String(args[0]) === `http://localhost/${question}`)
+    .map(({ args }) => ({ ...(JSON.parse(String((args[1] as { readonly body?: string }).body)) as { readonly input: Input; readonly environment: Input }), socketPath: (args[1] as { readonly socketPath?: string }).socketPath }))
 }
 
 function inspections(tested: Tested): number {
-  return tested.calls.filter(({ call, args }) => call === 'process.run' && (args[0] as readonly string[]).join(' ') === 'rulebook inspect rules').length
+  return asked(tested, 'rules').length
 }
 
 async function read(tested: Tested, file: string, task?: string) {
@@ -97,18 +103,27 @@ async function read(tested: Tested, file: string, task?: string) {
   return tested.raise.beforeToolResult({ callId, output: 'A fact.\n' }, { task })
 }
 
-test('the rules for every file and for messages reach the agent as its session starts, and again after each compaction, from one rulebook inspect rules run', async () => {
+test('the rules for every file and for messages reach the agent as its session starts, and again after each compaction, from one rules question', async () => {
   const tested = serving({ rules: LISTING }, { projectRoot: '/work' })
   expect(await tested.raise.beforeSessionStart({ source: 'startup' })).toEqual({ note: "- Don't write em dashes." })
   expect(await tested.raise.beforeSessionStart({ source: 'compact' })).toEqual({ note: "- Don't write em dashes." })
   expect(inspections(tested)).toBe(1)
 })
 
-test("an agent's write runs rulebook hook PreToolUse for Claude Code with the call on stdin, as Claude Code's own hook does, and starts no server", async () => {
+test("an agent's write asks the call question of the one rulebook server, over the socket it prints, with the session's environment, and starts no program per call", async () => {
   const tested = serving({ rules: LISTING }, { projectRoot: '/work' })
   await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'x' } })
-  expect(asked(tested)).toEqual([{ argv: ['rulebook', 'hook', 'PreToolUse', '--harness', 'claude'], input: { session_id: 'test-session', cwd: '/work', tool_name: 'Write', tool_input: { file_path: '/work/Claude.md', content: 'x' }, rules: {} }, cwd: '/work' }])
-  expect(tested.calls.filter(({ call }) => call === 'process.spawn')).toEqual([])
+  await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'y' } })
+  expect(asked(tested, 'call')).toEqual(['x', 'y'].map((content) => ({ input: { session_id: 'test-session', cwd: '/work', tool_name: 'Write', tool_input: { file_path: '/work/Claude.md', content }, rules: {} }, environment: ENVIRONMENT, socketPath: SOCKET })))
+  expect(tested.calls.filter(({ call }) => call === 'process.spawn').map(({ args }) => (args[0] as { readonly argv: readonly string[] }).argv ?? args[0])).toEqual([['/test/home/.local/share/cmod/programs/cmod', 'program', 'rulebook', '--no-wait', '--', 'rulebook', '__run_server']])
+  expect(tested.calls.filter(({ call }) => call === 'process.run').map(({ args }) => args[0])).toEqual([['env', '-0']])
+})
+
+test('RULEBOOK=0 in the session environment turns every check off, as it turns off the rulebook hook', async () => {
+  const tested = serving({ rules: LISTING, call: { refuse: 'Refused.', ...NOTHING } }, { projectRoot: '/work' })
+  tested.fakes.process.run = async () => printed('RULEBOOK=0\0PATH=/usr/bin\0')
+  expect(await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'x' } })).toBeUndefined()
+  expect(asked(tested, 'call')).toEqual([])
 })
 
 test('a rule for some files reaches the agent with its first read of a file it covers, once per context', async () => {
@@ -164,7 +179,7 @@ test('the rules load again at the next check after a rulebook config or rule fil
 
 test('a refusal from rulebook refuses the edit with its text', async () => {
   const refusal = REFUSAL(`Run it ${EM_DASH} now.`)
-  const tested = serving({ rules: LISTING, PreToolUse: denied(refusal) }, { projectRoot: '/work' })
+  const tested = serving({ rules: LISTING, call: { refuse: refusal, ...NOTHING } }, { projectRoot: '/work' })
   expect(await tested.raise.beforeToolCall({ name: 'Edit', input: { file_path: '/work/Claude.md', old_string: 'a', new_string: `Run it ${EM_DASH} now.` } })).toEqual({ refuse: refusal })
 })
 
@@ -177,7 +192,7 @@ test("a mod's beforeCheck answer turns a rule off for the one agent's edit it an
   await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'x' } }, { task })
   const rules = [EM_DASHES, TRUE_FACTS].map(({ id, description, severity, metadata }) => ({ id, description, severity, metadata }))
   expect(checks).toEqual([{ path: '/work/Claude.md', session: 'test-session', tool: 'Write', rules }, { path: '/work/Claude.md', session: 'test-session', task, agentType: 'Explore', tool: 'Write', rules }])
-  expect(asked(tested, 'PreToolUse').map(({ input }) => [input.rules, input.agent_id, input.agent_type])).toEqual([[{ 'global/require-true-facts': 'off' }, undefined, undefined], [{}, task, 'Explore']])
+  expect(asked(tested, 'call').map(({ input }) => [input.rules, input.agent_id, input.agent_type])).toEqual([[{ 'global/require-true-facts': 'off' }, undefined, undefined], [{}, task, 'Explore']])
 })
 
 test('rulebook/Rules lists the rules on in a folder, with their severity and metadata', async () => {
@@ -200,7 +215,7 @@ test('rulebook/Rules lists the rules on in a folder, with their severity and met
 
 test('an ask from rulebook asks the person through Claude Code’s permission check, only for the call it was found on', async () => {
   const ask = 'Inbox needs your approval:\n\n  1  ask  global/ask-before-proposing  Ask before filing a proposal.'
-  const tested = serving({ rules: LISTING, PreToolUse: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: ask } } }, { projectRoot: '/work' })
+  const tested = serving({ rules: LISTING, call: { ask, ...NOTHING } }, { projectRoot: '/work' })
   const input = { title: 'Ship it.' }
   expect(await tested.raise.beforeToolCall({ name: 'mcp__inbox__propose', input, callId: 'toolu_1' })).toBeUndefined()
   expect(await tested.fire('tool.check', { tool: 'mcp__inbox__propose', input, tool_use_id: 'toolu_2' }, { decision: 'allow' })).toMatchObject({ decision: 'allow' })
@@ -209,74 +224,73 @@ test('an ask from rulebook asks the person through Claude Code’s permission ch
 })
 
 test('warnings from rulebook reach the agent beside the edit', async () => {
-  const tested = serving({ rules: LISTING, PreToolUse: { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'Edit to Claude.md allowed with warnings:' } } })
+  const tested = serving({ rules: LISTING, call: { note: 'Edit to Claude.md allowed with warnings:', ...NOTHING } })
   expect(await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'x' } })).toEqual({ note: 'Edit to Claude.md allowed with warnings:' })
 })
 
 test('a rule that did not run goes to the Log as a warning with no toast, and the edit goes on with its note', async () => {
   const skipped = 'global/block-domain-words-for-code did not run on Claude.md: it ran past 30 s'
   const note = `Edit to Claude.md allowed, but not every rule checked it:\n\n${skipped}`
-  const tested = serving({ rules: LISTING, PreToolUse: { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note }, systemMessage: skipped } })
+  const tested = serving({ rules: LISTING, call: { note, failures: [skipped], findings: [] } })
   expect(await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'x' } })).toEqual({ note })
   await tested.settle()
   expect(tested.shown.debug).toContainEqual(expect.stringContaining(skipped))
   expect(tested.shown.toasts.filter(({ type }) => type !== 'success')).toEqual([])
 })
 
-test('a rulebook hook that fails shows an error toast with its message, and lets the call through unchecked', async () => {
-  const tested = serving({ rules: LISTING, PreToolUse: { exitCode: 1, stdout: '', stderr: 'rulebook did not check this: /work/rulebook.config.ts: "lint" is not a rulebook config key.' } })
+test('a check the rulebook server fails shows an error toast with its message, and lets the call through unchecked', async () => {
+  const tested = serving({ rules: LISTING, call: new Failed('/work/rulebook.config.ts: "lint" is not a rulebook config key.') })
   expect(await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: `Run it ${EM_DASH} now.` } })).toBeUndefined()
   await tested.settle()
-  expect(tested.shown.toasts.filter(({ type }) => type === 'error')).toEqual([expect.objectContaining({ description: expect.stringContaining('rulebook hook PreToolUse exited 1: rulebook did not check this: /work/rulebook.config.ts: "lint" is not a rulebook config key.') })])
+  expect(tested.shown.toasts.filter(({ type }) => type === 'error')).toEqual([expect.objectContaining({ description: expect.stringContaining('rulebook call failed: /work/rulebook.config.ts: "lint" is not a rulebook config key.') })])
 })
 
 test("a call to a tool a message's tools match is refused before it runs when its text breaks a rule, and no other tool is checked", async () => {
-  const tested = serving({ rules: LISTING, PreToolUse: refusing(denied) }, { projectRoot: '/work' })
+  const tested = serving({ rules: LISTING, call: refusing }, { projectRoot: '/work' })
   const proposal = { title: `Ship it ${EM_DASH} today.`, problems: [{ title: 'Slow checks', solutions: [{ ideas: ['Cache the rules.'] }] }], urgent: true }
   expect(await tested.raise.beforeToolCall({ name: 'mcp__inbox__propose', input: proposal })).toEqual({ refuse: REFUSAL(`Ship it ${EM_DASH} today.`) })
   expect(await tested.raise.beforeToolCall({ name: 'mcp__notes__add', input: { text: `Ship it ${EM_DASH} today.` } })).toBeUndefined()
   expect(await tested.raise.beforeToolCall({ name: 'Read', input: { file_path: '/work/Claude.md' } })).toBeUndefined()
-  expect(asked(tested).map(({ input }) => input.tool_name)).toEqual(['mcp__inbox__propose'])
+  expect(asked(tested, 'call').map(({ input }) => input.tool_name)).toEqual(['mcp__inbox__propose'])
 })
 
 test('a reply that breaks a rule is refused once with the refusal, and the turn ends after its rewrite', async () => {
-  const tested = serving({ rules: LISTING, Stop: refusing((reason) => ({ decision: 'block', reason })) }, { projectRoot: '/work' })
+  const tested = serving({ rules: LISTING, stop: refusing }, { projectRoot: '/work' })
   await tested.add({ type: Prompt, text: 'Ship it' })
   await tested.add({ type: Reply, text: `Shipped ${EM_DASH} it works.` })
   expect(await tested.raise.beforeTurnEnd()).toEqual({ refuse: REFUSAL(`Shipped ${EM_DASH} it works.`) })
   await tested.add({ type: Reply, text: 'Shipped. It works.' })
   expect(await tested.raise.beforeTurnEnd()).toBeUndefined()
-  expect(asked(tested, 'Stop').map(({ input }) => input)).toEqual([
-    { session_id: 'test-session', cwd: '/work', stop_hook_active: false, rules: {}, last_assistant_message: `Shipped ${EM_DASH} it works.` },
-    { session_id: 'test-session', cwd: '/work', stop_hook_active: true, rules: {}, last_assistant_message: 'Shipped. It works.' },
+  expect(asked(tested, 'stop').map(({ input }) => input)).toEqual([
+    { cwd: '/work', session_id: 'test-session', rules: {}, reply: `Shipped ${EM_DASH} it works.` },
+    { cwd: '/work', session_id: 'test-session', rules: {}, reply: 'Shipped. It works.' },
   ])
   expect(tested.shown.toasts.filter(({ type }) => type === 'warning')).toEqual([])
 })
 
 test('a rewrite that still breaks a rule ends the turn with a warning toast, and the next turn can be refused again', async () => {
-  const stop = refusing((reason) => ({ decision: 'block', reason }))
-  const tested = serving({ rules: LISTING, Stop: (input) => (input.stop_hook_active === true ? { systemMessage: `rulebook still refuses this.\n\n${REFUSAL(String(input.last_assistant_message))}` } : stop(input)) })
+  const tested = serving({ rules: LISTING, stop: refusing })
   await tested.add({ type: Prompt, text: 'Ship it' })
   await tested.add({ type: Reply, text: `Shipped ${EM_DASH} it works.` })
   expect(await tested.raise.beforeTurnEnd()).toHaveProperty('refuse')
   await tested.add({ type: Reply, text: `Shipped ${EM_DASH} as asked.` })
   expect(await tested.raise.beforeTurnEnd()).toBeUndefined()
-  expect(tested.shown.toasts.filter(({ type }) => type === 'warning').map(({ message }) => message)).toEqual([`rulebook still refuses this.\n\n${REFUSAL(`Shipped ${EM_DASH} as asked.`)}`])
+  expect(tested.shown.toasts.filter(({ type }) => type === 'warning').map(({ message }) => message)).toEqual([`rulebook still refuses this, and the turn ends anyway, because it refused once already.\n\n${REFUSAL(`Shipped ${EM_DASH} as asked.`)}`])
   await tested.endTurn()
   await tested.add({ type: Prompt, text: 'Ship the next one' })
   await tested.add({ type: Reply, text: `Shipped ${EM_DASH} again.` })
   expect(await tested.raise.beforeTurnEnd()).toHaveProperty('refuse')
 })
 
-test('each tool result runs rulebook hook PostToolUse or PostToolUseFailure, and a turn whose last edit came after the last passing test is refused at its end', async () => {
+test('each tool result asks the record question with whether it passed and its output, and a turn whose last edit came after the last passing test is refused at its end', async () => {
   const refusal = 'Finish refused. Fix every error, then send it again.\n\n  4  error  app/require-tests  Run the tests after the last edit.'
-  const tested = serving({ rules: LISTING, Stop: { decision: 'block', reason: refusal } }, { projectRoot: '/work' })
+  const tested = serving({ rules: LISTING, stop: { refuse: refusal, ...NOTHING } }, { projectRoot: '/work' })
   await tested.start()
   await tested.add({ type: Prompt, text: 'Fix it' })
   await tested.add({ type: ToolCall, name: 'Bash', input: { command: 'bun test' }, callId: 'c1' })
   await tested.add({ type: ToolResult, callId: 'c1', output: '1 fail', isError: true })
   await tested.settle()
-  expect(asked(tested, 'PostToolUseFailure').map(({ input }) => input)).toEqual([{ session_id: 'test-session', cwd: '/work', tool_name: 'Bash', tool_input: { command: 'bun test' }, error: '1 fail' }])
+  expect(asked(tested, 'record').map(({ input }) => input)).toEqual([{ session_id: 'test-session', cwd: '/work', tool_name: 'Bash', tool_input: { command: 'bun test' }, success: false, output: '1 fail' }])
   await tested.add({ type: Reply, text: 'Fixed.' })
   expect(await tested.raise.beforeTurnEnd()).toEqual({ refuse: refusal })
 })
@@ -315,7 +329,7 @@ test('a rule that failed to load shows a warning toast when a rules listing name
 test('a rules listing that failed loads again on the next check, so the message checks go on once rulebook answers', async () => {
   let isBroken = true
   const tested = testMod(rulebook, { projectRoot: '/work' })
-  served(tested, () => ({ rules: isBroken ? { exitCode: 2, stdout: '', stderr: 'rulebook: /home/.config/rulebook/rulebook.config.ts: "lint" is not a rulebook config key.' } : LISTING, PreToolUse: denied('Inbox refused.') }))
+  served(tested, () => ({ rules: isBroken ? new Failed('/home/.config/rulebook/rulebook.config.ts: "lint" is not a rulebook config key.') : LISTING, call: { refuse: 'Inbox refused.', ...NOTHING } }))
   await tested.raise.beforeSessionStart({ source: 'startup' })
   await tested.settle()
   isBroken = false

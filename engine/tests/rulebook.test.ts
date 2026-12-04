@@ -1027,6 +1027,15 @@ test('a Command names the command that runs it, so a rule tells an rm the shell 
   for (const line of ['rm x', 'echo $(rm x)', '(rm x)', 'cd build && rm x']) expect(toolCall({ tool_name: 'Bash', tool_input: { command: line } })).toEqual(NOTHING)
 })
 
+test("a Command's folder is the absolute folder it runs in, from the call's folder, so a rule reads the same folder in the server as in a fresh process", () => {
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
+  write(join(project, 'rules', 'block-build-rm.ts'), "import { join } from 'node:path'\nexport default { description: 'Delete nothing in src/build.', files: ['@command'], create: (context) => ({ Command: (command) => { if (command.program === 'rm' && command.folder === join(context.root, 'src', 'build')) context.report({ node: command }) } }) }\n")
+  const src = join(project, 'src')
+  mkdirSync(join(src, 'build'), { recursive: true })
+  for (const [cwd, line] of [[src, 'cd build && rm x'], [join(src, 'build'), 'rm x'], [project, 'cd ~/project/src/build && rm x'], [project, 'cd $HOME/project/src/build && rm x']]) expect(toolCall({ tool_name: 'Bash', tool_input: { command: line }, cwd })?.refuse).toContain('app/block-build-rm')
+  for (const [cwd, line] of [[src, 'rm x'], [project, 'cd build && rm x']]) expect(toolCall({ tool_name: 'Bash', tool_input: { command: line }, cwd })).toEqual(NOTHING)
+})
+
 test('a rule reads who makes the call, and a finding on the root of the file refuses an edit whatever lines it writes', () => {
   write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
   write(join(project, 'rules', 'block-reviewer-writes.ts'), "export default { description: 'A reviewer never writes.', files: ['**', '@command'], create: (context) => { if (context.call?.agentType === 'reviewer' && context.call.agentId !== undefined) context.report({ node: context.sourceCode.ast }); return {} } }\n")
@@ -1289,7 +1298,7 @@ test('a finish rule refuses the end of a turn whose last edit came after the las
   patternProject('require-tests', "description: Run the tests after the last edit.\nfinish: { run: 'bun test', after: ['src/**'] }\nvalid: ['edit src/a.ts -> run bun test']\ninvalid: ['run bun test -> edit src/a.ts']\n")
   const session = { session_id: 's1' }
   const record = (tool_name: string, tool_input: Record<string, unknown>, success = true, output = '') => rulebook(['record'], JSON.stringify({ tool_name, tool_input, cwd: project, success, output, ...session }), undefined, project, {}, ASK)
-  const finish = () => JSON.parse(rulebook(['finish'], JSON.stringify({ cwd: project, ...session }), undefined, project, {}, ASK).stdout) as { refuse?: string }
+  const finish = () => JSON.parse(rulebook(['stop'], JSON.stringify({ cwd: project, ...session }), undefined, project, {}, ASK).stdout) as { refuse?: string }
   expect(finish().refuse).toBeUndefined()
   record('Write', { file_path: join(project, 'notes.md'), content: 'x\n' })
   expect(finish().refuse).toBeUndefined()

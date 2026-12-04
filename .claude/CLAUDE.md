@@ -11,8 +11,8 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 ## The mod and the server
 - `node_modules/@cmodjs/core/docs/` documents the installed cmod, from `index.md`. Read it before cmod work, because training data is out of date.
 - `cli/` is the `rulebook` program, a Rust workspace copied from tracer. `cli/Claude.md` holds its facts.
-- The repository root is the mod, `src/mod.tsx`. It is a pass-through, as tracer's is: it runs `rulebook hook <event> --harness claude`, the input on stdin, and answers what the program prints, so every check lives in `cli/` and `engine/src/`.
-- The mod keeps only what a hook cannot do: the rules listing from `rulebook inspect rules`, `rulebook/Rules`, an `ask` kept by `callId`, and the once-per-turn refusal.
+- The repository root is the mod, `src/mod.tsx`. It asks the server's `call`, `record`, `stop`, and `rules` questions over the socket that cmod's `singleInstance` `program` job, `rulebook __run_server`, prints, because starting `rulebook hook` cost 4 ms of CPU per call. Every check lives in `engine/src/`, and `cli/src/hook/` only turns each other harness's payload into those questions.
+- The mod keeps only what a hook cannot do: the rules listing, `rulebook/Rules`, an `ask` kept by `callId`, and the once-per-turn refusal. It reads the session's environment once with `env -0` and sends it with each question, as `rulebook hook` does.
 - The server answers in worker threads, one per project root and `ENVIRONMENT` values, so no project's configs answer for another. A worker stops after 15 idle minutes, as eslint_d does.
 - After each answer a worker names every path its state read, failed tries too. Before each question the server stats them and replaces the worker when one changed, because a process cannot unload a module.
 - A worker caches the imported set, because `git ls-files` took seconds in large repositories. A checked write to a Claude.md or rules file joins `watchImportSource`, so the worker is replaced after the write lands, never before.
@@ -24,14 +24,14 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 - cmod's `beforeToolCall` cannot ask, so the mod keeps an `ask` answer by `callId` for `beforePermissionCheck`, which needs `"approve": true`.
 
 ## Checks
-- `rulebook check` and its flags copy Biome's. The program passes them to a fresh engine.
+- `rulebook check` copies Biome's flags. It asks the server about files and stdin, as eslint_d does, and a full run or `--staged` starts a fresh engine, whose minutes of work would slow a worker's checks.
 - An `ask` finding asks only in a check with a `call`, and is an `error` in any other.
 - `engine/tests/ask.ts` answers a question in a fresh process, so the tests compare the server's answers with it.
 - `inScope` drops `runs: manual` rules only from an Agent's write or tool call, so every `rulebook check` runs them.
 - A Claude.md, or a file one imports, reaches a rule as Claude Code reads it, with a blank line for each hidden line. `linesWritten` diffs whole lines and counts every line written past 1,000 changed lines, because the diff's cost grows with length times change.
 - `context.previous` is the disk text before an edit, or the `HEAD` text in a commit, in the same Claude.md view, and absent for a new file and in a full run. A finding on the root is `isWhole` and never existing. A rule test's `rulebook-expect` comment with only blank lines after it matches only an `isWhole` finding.
 - A write whose text `editedText` cannot compute is checked with no text, so only a rule that reads `context.call` and reports the root flags it.
-- A tool call's message is every string field of its input joined by blank lines. `@command` is only the command, and its `ast` is a `Shell` from `parseShell` of `@cmodjs/core`, because the ast-grep bash tree missed `sudo`, `bash -c`, and full paths.
+- A tool call's message is every string field of its input joined by blank lines. `@command` is only the command, and its `ast` is a `Shell` from `parseShell` of `@cmodjs/core`, because the ast-grep bash tree missed `sudo`, `bash -c`, and full paths. `shellOf` resolves each command's `folder` from the call's `cwd`, as cmod's `callEffects` does, because a rule that resolved `''` read the server's own folder.
 - A message's name, such as `@reply`, never reaches the disk, and only a glob that starts with `@` matches one.
 - `rulebook check --staged` checks each staged file against its `HEAD` text. Linters lint a `git archive` of the staged tree and, only when that has an error, of `HEAD`'s, one after the other because runs share a cache folder, and refuse each error only the staged tree has.
 - The copies link only the ignored dependency folders a linter's `copies` names and Mago's `source.includes`. A linter that fails on `HEAD` turns its errors into warnings.

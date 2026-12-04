@@ -26,7 +26,7 @@ const EMBEDDED: Option<(&[u8], &str)> = Some((include_bytes!(env!("RULEBOOK_ENGI
 #[cfg(not(embedded_engine))]
 const EMBEDDED: Option<(&[u8], &str)> = None;
 
-pub fn command() -> Result<Command> {
+fn command() -> Result<Command> {
     let program = program()?;
     let mut command = if program.extension().is_some_and(|extension| extension == "ts") {
         let mut bun = Command::new("bun");

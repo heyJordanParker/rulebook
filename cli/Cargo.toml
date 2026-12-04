@@ -3,7 +3,7 @@ members = ["xtask"]
 
 [package]
 name = "rulebook"
-version = "0.12.1"
+version = "0.13.0"
 edition = "2021"
 rust-version = "1.85"
 description = "Checks every file, reply, tool call, and commit an agent makes against your rules and linters before it lands."

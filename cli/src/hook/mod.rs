@@ -49,19 +49,13 @@ fn answer(moment: &Moment) -> Result<Answer> {
         Moment::AfterTool(record) => engine::ask("record", record).map(|_| Answer::default()),
         Moment::Other => Ok(Answer::default()),
         Moment::Stop { reply, cwd, session, rules, .. } => {
-            let question = |mut input: Value| {
-                if let Some(rules) = rules {
-                    input["rules"] = rules.clone();
-                }
-                input
-            };
-            if let Some(reply) = reply {
-                let checked = Answer::of(&engine::ask("text", &question(json!({ "name": "@reply", "text": reply, "cwd": cwd, "session_id": session })))?);
-                if checked.refuse.is_some() {
-                    return Ok(checked);
+            let mut input = json!({ "cwd": cwd });
+            for (key, value) in [("session_id", session.clone().map(Value::from)), ("reply", reply.clone().map(Value::from)), ("rules", rules.clone())] {
+                if let Some(value) = value {
+                    input[key] = value;
                 }
             }
-            engine::ask("finish", &question(json!({ "cwd": cwd, "session_id": session }))).map(|value| Answer::of(&value))
+            engine::ask("stop", &input).map(|value| Answer::of(&value))
         }
     }
 }

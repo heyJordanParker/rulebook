@@ -107,7 +107,7 @@ function footprintKilobytes(pid: number): number {
   return Number(usage[9]) / 1024
 }
 
-test("the rulebook server answers edit, text, and rules with the same JSON a fresh process answers, and rules as rulebook inspect rules prints it", async () => {
+test("the rulebook server answers call, stop, and rules with the same JSON a fresh process answers, and rules as rulebook inspect rules prints it", async () => {
   write(join(project, 'rulebook.config.ts'), "export default { messages: { inbox: { tools: ['mcp__inbox__*'] } } }\n")
   const file = write(join(project, 'Claude.md'), `Old line ${EM_DASH} here.\nSecond line.\n`)
   const edits = [
@@ -117,10 +117,30 @@ test("the rulebook server answers edit, text, and rules with the same JSON a fre
     { tool_name: 'Edit', tool_input: { file_path: file, old_string: 'Second line.', new_string: 'Second line, now edited.' }, cwd: project },
   ]
   for (const edit of edits) expect(await ask('call', edit)).toEqual({ status: 200, answer: rulebook(['call'], JSON.stringify(edit), project, ASK) })
-  for (const [name, text] of [['@reply', `It probably works.\nRun it ${EM_DASH} now.`], ['@inbox', 'Shipped.']]) {
-    expect(await ask('text', { name, text, cwd: project })).toEqual({ status: 200, answer: rulebook(['text'], JSON.stringify({ name, text, cwd: project }), project, ASK) })
+  for (const reply of [`It probably works.\nRun it ${EM_DASH} now.`, 'Shipped.']) {
+    expect(await ask('stop', { cwd: project, reply })).toEqual({ status: 200, answer: rulebook(['stop'], JSON.stringify({ cwd: project, reply }), project, ASK) })
   }
   expect(await ask('rules', { cwd: project })).toEqual({ status: 200, answer: rulebook(['inspect', 'rules'], '') })
+})
+
+test('the rulebook server answers check with what rulebook check prints for the files named or the text on stdin, in a fresh process, and its exit code', async () => {
+  write(join(project, 'Claude.md'), `Run it ${EM_DASH} now.\nIt probably works.\n`)
+  write(join(project, 'docs', 'Claude.md'), 'A fact.\n')
+  const fresh = (args: readonly string[], stdin = '') => {
+    const run = Bun.spawnSync([process.execPath, MAIN, 'check', ...args], { cwd: project, stdin: new Blob([stdin]), env: environment })
+    expect(run.stderr.toString()).toBe('')
+    return { status: 200, answer: { output: run.stdout.toString().replace(/\n$/, ''), exitCode: run.exitCode } }
+  }
+  for (const [files, reporter] of [[['Claude.md', 'docs/Claude.md'], 'json'], [['Claude.md'], 'default'], [['docs/Claude.md'], 'default']] as const) {
+    expect(await ask('check', { cwd: project, files, reporter })).toEqual(fresh([`--reporter=${reporter}`, ...files]))
+  }
+  for (const [path, text, reporter] of [['Claude.md', `Run it ${EM_DASH} now.\n`, 'default'], ['docs/Claude.md', 'It probably works.\n', 'json'], ['@reply', `Run it ${EM_DASH} now.`, 'json'], ['@reply', 'Shipped.', 'default']] as const) {
+    expect(await ask('check', { cwd: project, stdin: { path, text }, reporter })).toEqual(fresh([`--reporter=${reporter}`, `--stdin-file-path=${path}`], text))
+  }
+  expect(await ask('check', { cwd: project, stdin: { path: '@reply', text: 'Shipped.' } })).toEqual({ status: 200, answer: { output: '', exitCode: 0 } })
+  expect(await ask('check', { cwd: project, files: ['Claude.md'], stdin: { path: '@reply', text: 'Shipped.' } })).toMatchObject({ status: 500 })
+  expect(await ask('check', { cwd: join(project, 'docs'), files: ['Claude.md', '../Claude.md'] })).toMatchObject({ status: 200, answer: { exitCode: 1, output: expect.stringContaining('1 error, 1 warning in 2 files') } })
+  expect(await ask('check', { cwd: project, files: ['missing.md'] })).toEqual({ status: 500, answer: 'missing.md does not exist.' })
 })
 
 test('a rule file edited on disk takes effect on the next request, and a new rulebook config on the walk does too', async () => {
@@ -217,6 +237,7 @@ type JevRequest = { readonly authorization: string | null; readonly body: { read
 function fakeJev(): readonly JevRequest[] {
   const requests: JevRequest[] = []
   jev = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     async fetch(request) {
       const body = (await request.json()) as JevRequest['body']

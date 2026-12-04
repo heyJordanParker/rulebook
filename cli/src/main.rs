@@ -7,7 +7,7 @@ mod paths;
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use std::ffi::OsString;
 use std::io::Write;
-use std::process::{ExitCode, Stdio};
+use std::process::ExitCode;
 
 #[derive(Parser)]
 #[command(
@@ -146,6 +146,28 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
 }
 
 fn run_check(check: Check) -> anyhow::Result<ExitCode> {
+    let stdin = match (check.command, check.stdin_file_path) {
+        (Some(line), _) => Some(serde_json::json!({ "path": "@command", "text": line })),
+        (None, Some(path)) => Some(serde_json::json!({ "path": path, "text": std::io::read_to_string(std::io::stdin())? })),
+        (None, None) => None,
+    };
+    if !check.files.is_empty() || stdin.is_some() {
+        let reporter = if check.reporter == Reporter::Json { "json" } else { "default" };
+        let mut input = serde_json::json!({ "cwd": commands::cwd()?, "skip": check.skip, "reporter": reporter });
+        if let Some(stdin) = stdin {
+            input["stdin"] = stdin;
+        } else {
+            let files = check.files.into_iter().map(|file| file.into_string().map_err(|file| anyhow::anyhow!("{} is not a UTF-8 path", file.to_string_lossy()))).collect::<anyhow::Result<Vec<String>>>()?;
+            input["files"] = serde_json::json!(files);
+        }
+        let checked = engine::ask("check", &input)?;
+        let output = checked["output"].as_str().ok_or_else(|| anyhow::anyhow!("the engine answered a check with no output"))?;
+        let exit_code = checked["exitCode"].as_u64().ok_or_else(|| anyhow::anyhow!("the engine answered a check with no exit code"))?;
+        if !output.is_empty() {
+            writeln!(std::io::stdout(), "{output}")?;
+        }
+        return Ok(ExitCode::from(exit_code.min(255) as u8));
+    }
     let mut args: Vec<OsString> = vec!["check".into()];
     if check.reporter == Reporter::Json {
         args.push("--reporter=json".into());
@@ -159,16 +181,5 @@ fn run_check(check: Check) -> anyhow::Result<ExitCode> {
     if let Some(base) = check.ci {
         args.push(format!("--ci={base}").into());
     }
-    if let Some(line) = check.command {
-        args.push("--stdin-file-path=@command".into());
-        let mut child = engine::command()?.args(&args).stdin(Stdio::piped()).spawn()?;
-        child.stdin.take().map(|mut stdin| stdin.write_all(line.as_bytes())).transpose()?;
-        let status = child.wait()?;
-        return Ok(ExitCode::from(status.code().map_or(2, |code| code.clamp(0, 255) as u8)));
-    }
-    if let Some(path) = check.stdin_file_path {
-        args.push(format!("--stdin-file-path={path}").into());
-    }
-    args.extend(check.files);
     engine::run(&args)
 }

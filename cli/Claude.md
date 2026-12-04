@@ -5,7 +5,7 @@ The `rulebook` program is how every harness, git hook, CI run, and the Claude Co
 # Facts
 
 - `cargo xtask dist` embeds the Bun-compiled engine through `RULEBOOK_ENGINE_FILE` and `RULEBOOK_ENGINE_HASH`. `RULEBOOK_ENGINE=<engine/src/main.ts>` runs a checkout's engine through `bun` instead.
-- `src/engine.rs` owns the engine: `run` starts a fresh one for `check`, and `ask` sends a question to the shared server, starting it `--detached` when none answers.
+- `src/engine.rs` owns the engine: `run` starts a fresh one for a full `check` and `--staged`, and `ask` sends a question to the shared server, starting it `--detached` when none answers. A `check` of files, `--stdin-file-path`, or `--command` asks the `check` question.
 - `rulebook __run_server` holds `engine-<version>-<engine>.lock` and execs the engine on `$TMPDIR/rulebook-<uid>/engine-<version>-<engine>.sock`. `<engine>` is `engine::identity`: the embedded engine's hash, or a hash of the `RULEBOOK_ENGINE` folder's file names and times, because a rebuilt program asked an older server that lacked its questions.
 - A detached server exits after 30 idle minutes, or `RULEBOOK_IDLE_EXIT_MS`.
 - `ask` sends the program's whole environment with each question, and the server keeps only its `ENVIRONMENT` names.

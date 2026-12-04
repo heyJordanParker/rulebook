@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { relative } from 'node:path'
+import { homedir } from 'node:os'
+import { relative, resolve } from 'node:path'
 import { diffArrays } from 'diff'
 import picomatch from 'picomatch/posix'
-import { parseShell } from '@cmodjs/core/shell.js'
+import { parseShell, type ParsedShell } from '@cmodjs/core/shell.js'
 import type { Call } from './api.ts'
 import { runAgentic } from './agent.ts'
 import { isClaudeMd, readClaudeMd } from './claude-md.ts'
@@ -100,7 +101,7 @@ export async function checkFile(settings: Settings, rules: readonly LoadedRule[]
     path,
     ...(memory === undefined ? { text, lines: written } : { text: memory.lines.join('\n'), lines: memory.lines }),
     ...(before === undefined ? {} : { previous: { text: before, lines: before.split('\n') } }),
-    ...(path === COMMAND ? { shell: parseShell(text) } : {}),
+    ...(path === COMMAND ? { shell: shellOf(text, options.call?.cwd ?? settings.root) } : {}),
     ...(options.call === undefined ? {} : { call: options.call }),
   }
   const doc = memory === undefined ? undefined : { file, imports: memory.imports }
@@ -291,10 +292,15 @@ export async function exampleReports(settings: Settings, rules: readonly LoadedR
 
 export function exampleFile(settings: Settings, as: NonNullable<StaticRule['examples']>['as'], example: string): CheckedFile {
   const root = settings.root
-  if (as === 'command') return { root, path: COMMAND, text: example, lines: example.split('\n'), shell: parseShell(example) }
+  if (as === 'command') return { root, path: COMMAND, text: example, lines: example.split('\n'), shell: shellOf(example, root) }
   if (as === 'path') return { root, path: example, text: '', lines: [''], call: { tool: 'Write', input: { file_path: example }, cwd: root } }
   const text = as === 'trace' ? example.split(' -> ').join('\n') : example
   return { root, path: as === 'trace' ? FINISH : '.', text, lines: text.split('\n') }
+}
+
+function shellOf(text: string, cwd: string): ParsedShell {
+  const shell = parseShell(text)
+  return { ...shell, commands: shell.commands.map((command) => ({ ...command, folder: resolve(cwd, command.folder.replace(/^(~|\$HOME)(?=\/|$)/, homedir())) })) }
 }
 
 type Flag = Omit<Reported, 'isExisting' | 'quote'> & { readonly isWhole?: true }

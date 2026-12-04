@@ -1,19 +1,26 @@
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Call, Severity } from './api.ts'
-import { checkFile, globRegExp } from './check.ts'
-import { COMMAND, CONFIG_FILE, FINISH, globalConfigFile, isRecord, isSeverity, loadSettings, projectRoot } from './config.ts'
-import { checkEdit, EDIT_TOOLS, editedFile, editRoot, realFile } from './edit.ts'
-import { listedFiles } from './files.ts'
-import { editAnswer, type EditAnswer } from './report.ts'
-import { loadRules, severityOf, withSeverities } from './rules.ts'
+import { checkFile, displayPath, exampleReports, globRegExp, isCovered, isPrompt, isSkipped, lintProject } from './check.ts'
+import { weakenings } from './commit.ts'
+import { COMMAND, CONFIG_FILE, FINISH, globalConfigFile, isRecord, isSeverity, isStrings, loadSettings, projectRoot, REPLY, type Settings } from './config.ts'
+import { checkEdit, EDIT_TOOLS, editedFile, editRoot, fileRoot, realFile } from './edit.ts'
+import { filesBySettings, importedFiles, listedFiles, loadImportedFiles, projectFiles, ruleTestFiles } from './files.ts'
+import { checkOutput, type CheckOutput, editAnswer, type EditAnswer } from './report.ts'
+import { type LoadedRule, loadRules, severityOf, withSeverities } from './rules.ts'
 import { approve, editStep, events, finishText, recorded, recordStep } from './state.ts'
 
-export type Question = 'call' | 'text' | 'record' | 'finish' | 'approve' | 'events' | 'rules'
+export type Question = 'call' | 'record' | 'stop' | 'approve' | 'events' | 'rules' | 'check'
 
 type Severities = Readonly<Record<string, Severity | 'off'>>
 
-type Text = { readonly name: string; readonly text: string; readonly cwd: string; readonly call?: Call; readonly session?: string }
+type Text = { readonly name: string; readonly text: string; readonly cwd: string; readonly call?: Call }
+
+type Stop = { readonly cwd: string; readonly session?: string; readonly reply?: string }
+
+type Checked = { readonly cwd: string; readonly skip: readonly string[]; readonly isJson: boolean; readonly files?: readonly string[]; readonly stdin?: Stdin; readonly base?: string }
+
+type Stdin = { readonly path: string; readonly text: string }
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'])
 
@@ -29,16 +36,6 @@ const QUESTIONS: Readonly<Record<Question, Answerer>> = {
     root: (input) => callRoot(callOf(input)),
     answer: (input, root) => checkToolCall(callOf(input), root, severitiesOf(input)),
   },
-  text: {
-    root: (input) => {
-      const { cwd } = textOf(input)
-      return projectRoot(cwd, cwd)
-    },
-    answer: async (input, root) => {
-      const text = textOf(input)
-      return recorded(await checkText(text, root, severitiesOf(input)), { session: text.session, subject: text.name, root })
-    },
-  },
   record: {
     root: (input) => callRoot(callOf(input)),
     answer: async (input, root) => {
@@ -48,18 +45,12 @@ const QUESTIONS: Readonly<Record<Question, Answerer>> = {
       return {}
     },
   },
-  finish: {
+  stop: {
     root: (input) => {
       const cwd = cwdOf(input)
       return projectRoot(cwd, cwd)
     },
-    answer: async (input, root) => {
-      const session = isRecord(input) && typeof input.session_id === 'string' ? input.session_id : undefined
-      const text = finishText(session, root)
-      if (text === '') return { failures: [], findings: [] }
-      const checked = { name: FINISH, text, cwd: cwdOf(input), ...(session === undefined ? {} : { session }) }
-      return recorded(await checkText(checked, root, severitiesOf(input)), { session, subject: FINISH, root })
-    },
+    answer: (input, root) => checkStop(stopOf(input), root, severitiesOf(input)),
   },
   approve: {
     root: (input) => {
@@ -84,6 +75,16 @@ const QUESTIONS: Readonly<Record<Question, Answerer>> = {
       return projectRoot(cwd, cwd)
     },
     answer: (input, root) => listRules(cwdOf(input), root),
+  },
+  check: {
+    root: (input) => {
+      const { cwd, stdin } = checkedOf(input)
+      return stdin === undefined || stdin.path.startsWith('@') ? projectRoot(cwd, cwd) : fileRoot(realFile(stdin.path, cwd), cwd)
+    },
+    answer: (input, root) => {
+      const checked = checkedOf(input)
+      return checked.stdin === undefined ? checkProject(checked, root) : checkStdin(checked, checked.stdin, root)
+    },
   },
 }
 
@@ -115,6 +116,77 @@ async function checkToolCall(call: Call, root: string, severities: Severities): 
   if (name === undefined) return null
   const text = { name, text: messageText(name, call.input), cwd: call.cwd, call }
   return recorded(await checkText(text, root, severities), { session: call.session, subject: name === COMMAND ? text.text : name, root })
+}
+
+async function checkStop({ cwd, session, reply }: Stop, root: string, severities: Severities): Promise<EditAnswer> {
+  const checked = async (name: string, text: string) => recorded(await checkText({ name, text, cwd }, root, severities), { session, subject: name, root })
+  const replied = reply === undefined ? undefined : await checked(REPLY, reply)
+  if (replied?.refuse !== undefined) return replied
+  const steps = finishText(session, root)
+  const finished = steps === '' ? { failures: [], findings: [] } : await checked(FINISH, steps)
+  return replied === undefined ? finished : { ...finished, failures: [...replied.failures, ...finished.failures], findings: [...replied.findings, ...finished.findings] }
+}
+
+async function checkProject({ cwd, skip, isJson, files, base }: Checked, root: string): Promise<CheckOutput> {
+  const settings = await loadSettings(cwd, root)
+  const unloaded = new Set<string>()
+  const rulesOf = async (own: Settings): Promise<readonly LoadedRule[]> => {
+    const loaded = await loadRules(own)
+    for (const failure of loaded.failures) unloaded.add(failure)
+    return loaded.rules
+  }
+  const rules = await rulesOf(settings)
+  const sources = new Set(rules.flatMap((rule) => (rule.kind === 'static' && rule.examples !== undefined ? [rule.source] : [])))
+  const named = files?.map((file) => namedFile(file, cwd))
+  const examined = named?.filter((file) => sources.has(file))
+  const groups = named === undefined
+    ? new Map([[settings, []], ...(await filesBySettings(root, projectFiles(settings, await listedFiles(cwd))))])
+    : await filesBySettings(root, named.filter((file) => !sources.has(file)))
+  const imported = named === undefined ? Promise.resolve(importedFiles(root, groups)) : loadImportedFiles(root)
+  const checked = named?.filter((file) => !sources.has(file)) ?? (await textFiles([...new Set([...(await coveredFiles(groups, rulesOf)), ...(await imported), ...messageFiles(settings)])]))
+  const reports = await Promise.all(checked.map(async (file) => {
+    const own = displayPath(settings, file).startsWith('@') ? settings : await loadSettings(dirname(file), root)
+    const report = await checkFile(own, await rulesOf(own), file, await Bun.file(file).text(), { scope: 'all', imported: () => imported, skip })
+    if (report === undefined && named !== undefined) throw new Error(`${file} is not a Prompt, a rule test, a pattern rule, or a file a rule's files cover.`)
+    return report
+  }))
+  const examples = examined?.length === 0 ? [] : await exampleReports(settings, rules, examined === undefined ? undefined : new Set(examined))
+  const linted = new Map([...groups].map(([own, owned]) => [{ ...own, linters: own.linters.filter((name) => !isSkipped(skip, name)) }, owned]))
+  const weakened = base === undefined ? [] : [await weakenings(root, base)].filter(({ findings }) => findings.length > 0)
+  const linterReports = await lintProject(linted, reports.filter((report) => report !== undefined), named === undefined ? undefined : checked)
+  return checkOutput([...linterReports, ...examples, ...weakened], [...unloaded], isJson)
+}
+
+async function checkStdin({ cwd, skip, isJson }: Checked, { path, text }: Stdin, root: string): Promise<CheckOutput> {
+  const file = path.startsWith('@') ? path : realFile(path, cwd)
+  const settings = await loadSettings(file.startsWith('@') ? cwd : dirname(file), root)
+  const { rules, failures } = await loadRules(settings)
+  const report = await checkFile(settings, rules, file, text, { scope: 'edit', imported: () => loadImportedFiles(root), skip })
+  const { refuse, note } = editAnswer(report)
+  return { output: isJson ? JSON.stringify({ reports: report === undefined ? [] : [report], failures }) : (refuse ?? note ?? ''), exitCode: refuse === undefined ? 0 : 1 }
+}
+
+async function coveredFiles(groups: ReadonlyMap<Settings, readonly string[]>, rulesOf: (settings: Settings) => Promise<readonly LoadedRule[]>): Promise<readonly string[]> {
+  const covered = await Promise.all([...groups].map(async ([settings, files]) => {
+    const rules = await rulesOf(settings)
+    return [...files.filter((file) => isPrompt(settings, file) || isCovered(settings, rules, file)), ...ruleTestFiles(settings)]
+  }))
+  return covered.flat()
+}
+
+function messageFiles(settings: Settings): readonly string[] {
+  return Object.values(settings.messages).flatMap(({ folder }) => (folder === undefined || !existsSync(folder) ? [] : [...new Bun.Glob('**').scanSync({ cwd: folder, absolute: true, dot: true })]))
+}
+
+async function textFiles(files: readonly string[]): Promise<readonly string[]> {
+  const texts = await Promise.all(files.map(async (file) => statSync(file, { throwIfNoEntry: false })?.isFile() === true && !(await Bun.file(file).slice(0, 8000).bytes()).includes(0)))
+  return files.filter((_, index) => texts[index])
+}
+
+function namedFile(file: string, cwd: string): string {
+  const path = resolve(cwd, file)
+  if (!existsSync(path)) throw new Error(`${file} does not exist.`)
+  return realpathSync(path)
 }
 
 function approvedSubject(subject: string, cwd: string, root: string): string {
@@ -195,10 +267,11 @@ function whoCalls(input: Readonly<Record<string, unknown>>): Omit<Call, 'tool' |
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => typeof value === 'string' && value !== ''))
 }
 
-function textOf(input: unknown): Text {
-  if (!isRecord(input) || typeof input.name !== 'string' || typeof input.text !== 'string' || typeof input.cwd !== 'string') throw new Error('The text question reads {"name", "text", "cwd"}, with "session_id" when there is one.')
+function stopOf(input: unknown): Stop {
+  if (!isRecord(input) || typeof input.cwd !== 'string' || (input.reply !== undefined && typeof input.reply !== 'string')) throw new Error('The stop question reads {"cwd"}, with "session_id" and the "reply" the agent ended its turn with when there is one.')
   const session = typeof input.session_id === 'string' && input.session_id !== '' ? { session: input.session_id } : {}
-  return { name: input.name, text: input.text, cwd: input.cwd, ...session }
+  const reply = typeof input.reply === 'string' && input.reply.trim() !== '' ? { reply: input.reply } : {}
+  return { cwd: input.cwd, ...session, ...reply }
 }
 
 function messageText(name: string, input: Readonly<Record<string, unknown>>): string {
@@ -217,6 +290,20 @@ function textsOf(value: unknown): readonly string[] {
   if (Array.isArray(value)) return value.flatMap(textsOf)
   if (isRecord(value)) return Object.values(value).flatMap(textsOf)
   return []
+}
+
+function checkedOf(input: unknown): Checked {
+  const usage = 'The check question reads {"cwd"}, with "files", "stdin" as {"path", "text"}, or the "ci" base, one at a time, the "skip" names, and the "reporter", default or json.'
+  if (!isRecord(input) || typeof input.cwd !== 'string') throw new Error(usage)
+  const { files, stdin, ci, skip = [], reporter = 'default' } = input
+  const target = {
+    ...(isStrings(files) && files.length > 0 ? { files } : {}),
+    ...(isRecord(stdin) && typeof stdin.path === 'string' && typeof stdin.text === 'string' ? { stdin: { path: stdin.path, text: stdin.text } } : {}),
+    ...(typeof ci === 'string' ? { base: ci } : {}),
+  }
+  const given = [files, stdin, ci].filter((value) => value !== undefined).length
+  if (given > 1 || Object.keys(target).length !== given || !isStrings(skip) || (reporter !== 'default' && reporter !== 'json')) throw new Error(usage)
+  return { cwd: input.cwd, skip, isJson: reporter === 'json', ...target }
 }
 
 function cwdOf(input: unknown): string {

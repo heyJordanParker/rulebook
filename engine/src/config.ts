@@ -39,6 +39,7 @@ const RULE_KEYS = new Set(['severity', 'runs', 'files', 'timeout', 'agent', 'mod
 const MESSAGE_KEYS = new Set(['tools', 'folder'])
 export const COMMAND = '@command'
 export const FINISH = '@finish'
+export const REPLY = '@reply'
 
 const BUILT_IN: Pick<LoadedConfig, 'file' | 'plugins' | 'messages'> = {
   file: 'rulebook',
