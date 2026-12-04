@@ -249,6 +249,13 @@ var installFix = "Install it in Plugins.";
 var secretFix = "Set it in /config, where Claude Code keeps it in your keychain.";
 var pendingStepsMethod = "cmod:pendingSteps";
 var finishStepsMethod = "cmod:finishSteps";
+function instanceFolder(store, mod) {
+  return `${store}/instances/${checkedName(mod)}`;
+}
+function instancePath(store, mod, executable) {
+  return `${instanceFolder(store, mod)}/${executable}.json`;
+}
+var processTypes = ["Interactive", "Background"];
 var interfaceName = /^[a-z0-9][\w.-]*\/[A-Z]\w*$/;
 function serviceFolder(store, mod) {
   return `${store}/services/${checkedName(mod)}`;
@@ -2439,6 +2446,12 @@ async function readLines(stream, onLine) {
 }
 function spawnCmod(claude, args, session, env = {}) {
   return claude.process.spawn({ argv: ["cmod", ...args], env: { ...env, CLAUDE_CODE_SESSION_ID: session } });
+}
+async function isHeld(claude, lock, staleMs) {
+  const now = await claude.clock.now();
+  const holders = await claude.fs.list(lock).catch(ifMissing([]));
+  const touched = await Promise.all(holders.map(async ({ name }) => (await claude.fs.stat(`${lock}/${name}`).catch(ifMissing(undefined)))?.mtimeMs ?? 0));
+  return touched.some((at) => now - at < staleMs);
 }
 async function cmodStore(claude) {
   return storeFolder({ HOME: await claude.env.home(), XDG_DATA_HOME: await claude.env.dataHome() });
@@ -8349,6 +8362,9 @@ var process = {
   run: (argv, options) => bound().process.run(argv, options),
   spawn: (argv, options) => bound().process.spawn(argv, options)
 };
+var http = {
+  fetch: (url, options) => bound().http.fetch(url, options)
+};
 var provide = (name, methods) => bound().provide(name, methods);
 function defineMod(definition) {
   if (definition.name.trim() === "")
@@ -8360,6 +8376,237 @@ function defineMod(definition) {
   if (definition.installer !== undefined)
     checkSteps(definition.name, definition.installer);
   return definition;
+}
+
+// node_modules/@cmodjs/core/jobs/program.js
+var backoffSeconds = [1, 2, 4, 8, 16];
+var leaseCheckMs = 5000;
+var staleMs = 15000;
+var retryWithinMs = 1000;
+function program(options) {
+  const { command, environment, singleInstance = false, isService = false, isWebApp = false, processType } = options;
+  return ({ mod, announce, reserveName }) => {
+    const { claude, report, spawnCmod, isInstalledCopy, watches, interfaces } = engineOf(mod);
+    const [executable] = command;
+    if (executable === undefined)
+      throw new Error(`${mod.name}: the program has no command. Name the program on PATH and its arguments, such as ['preview-server', '--port', '0'].`);
+    if (isService)
+      for (const type of ["program", "service"])
+        reserveName(type, ft(executable), `${mod.name}: the service ${executable} is already added. Give each isService program its own executable.`);
+    else if (singleInstance)
+      reserveName("program", ft(executable), `${mod.name}: the single instance of ${executable} is already added. Give each singleInstance program its own executable.`);
+    const isElected = singleInstance || isService;
+    if (isWebApp && !isElected)
+      throw new Error(`${mod.name}: the web app ${executable} runs a copy per session, and your tailnet reaches one copy per computer. Add singleInstance: true or isService: true.`);
+    if (processType !== undefined && !processTypes.includes(processType))
+      throw new Error(`${mod.name}: ${executable}'s processType is ${String(processType)}. Give ${processTypes.join(" or ")}.`);
+    if (processType !== undefined && !isService)
+      throw new Error(`${mod.name}: ${executable}'s processType names the launchd class of a service. Add isService: true.`);
+    const holderFlags = isWebApp ? ["--web-app"] : [];
+    const serviceClass = processType === undefined ? [] : ["--process-type", processType];
+    const request = { argv: command, env: { CMOD_DATA: mod.dataFolder, CMOD_CACHE: mod.cacheFolder, ...environment } };
+    let state = "stopped";
+    let address;
+    let failure;
+    let exits = 0;
+    const waiting = [];
+    const failing = new Set;
+    let isFollowing = false;
+    let isWatching = false;
+    let instance;
+    let leaseCheck;
+    const spawn = (isOwnService) => {
+      if (isOwnService)
+        return spawnCmod(["program", mod.name, ...holderFlags, "--service", ...serviceClass, ...Object.keys(environment ?? {}).flatMap((name) => ["--env", name]), "--", ...command], environment);
+      return isElected ? spawnCmod(["program", mod.name, ...holderFlags, "--no-wait", "--", ...command], environment) : claude.process.spawn(request);
+    };
+    const instanceFile = () => instance ??= cmodStore(claude).then((store) => instancePath(store, mod.name, ft(executable)));
+    const following = (run) => void run.catch((error) => report({ id: `program:${executable}:follow`, message: `Could not follow the ${executable} program`, error }));
+    const stop = (reason) => {
+      address = undefined;
+      state = "fatal";
+      failure = new Error(`${mod.name}: the ${executable} program stopped: ${reason}`);
+      const retry = () => {
+        exits = 0;
+        failure = undefined;
+        start();
+      };
+      report({ id: `program:${executable}`, message: `The ${executable} program stopped`, description: reason, retry });
+      for (const waiter of waiting.splice(0))
+        waiter.reject(failure);
+      for (const fail of failing)
+        fail(failure);
+      failing.clear();
+    };
+    const ownProvider = async (name) => {
+      const found = await claude.cmod.call({ to: cmodPluginName, method: interfaceMethods.provider, input: { interface: name, mod: mod.name, program: ft(executable) } });
+      if (found === null)
+        return;
+      return (await interfaces.providers(name)).find((each) => each["mod"] === found.mod && each["program"] === found.program && each["device"]?.id === found.device?.id);
+    };
+    const providedHere = async (name) => {
+      while (state !== "fatal") {
+        const own = await ownProvider(name).catch((error) => {
+          if (isUnanswered(error))
+            return;
+          throw error;
+        });
+        if (own !== undefined)
+          return own;
+      }
+      throw failure;
+    };
+    const recordedInstance = async (file) => {
+      const recorded = await claude.fs.read(file).catch(ifMissing(undefined));
+      if (recorded === undefined)
+        return;
+      const instance = JSON.parse(recorded);
+      const next = typeof instance.address === "string" ? addressOf(instance.address.trim()) : undefined;
+      if (next === undefined)
+        return {};
+      return { address: typeof instance.tailnetUrl === "string" ? { ...next, tailnetUrl: instance.tailnetUrl } : next };
+    };
+    const show = (next) => {
+      address = next;
+      state = "running";
+      exits = 0;
+      for (const waiter of waiting.splice(0))
+        waiter.resolve(next);
+    };
+    const noAddress = () => new Error(`${mod.name}: the ${executable} program printed no address, because it only provides interfaces. Reach them through provider(name).`);
+    const started = () => {
+      if (state !== "starting")
+        return;
+      state = "running";
+      exits = 0;
+      for (const waiter of waiting.splice(0))
+        waiter.reject(noAddress());
+    };
+    const checkLease = (file) => leaseCheck ??= (async () => {
+      if (!isFollowing || await isHeld(claude, `${file}.lock`, staleMs))
+        return;
+      isFollowing = false;
+      start();
+    })().finally(() => {
+      leaseCheck = undefined;
+    });
+    const track = async (file) => {
+      if (!isFollowing)
+        return;
+      const instance = await recordedInstance(file);
+      if (instance?.address !== undefined)
+        return show(instance.address);
+      if (instance !== undefined)
+        return started();
+      address = undefined;
+      state = "starting";
+      claude.clock.after(Math.random() * retryWithinMs, () => following(checkLease(file)));
+    };
+    const follow = async (file) => {
+      isFollowing = true;
+      if (!isWatching) {
+        isWatching = true;
+        watches.add([file], () => following(track(file)));
+        claude.clock.every(leaseCheckMs, () => following(checkLease(file)));
+      }
+      await track(file);
+    };
+    const start = async () => {
+      isFollowing = false;
+      address = undefined;
+      state = "starting";
+      let pending = "";
+      let lastError = "";
+      let isShown = false;
+      try {
+        const isOwnService = isService && await isInstalledCopy();
+        if (isElected && !isOwnService) {
+          const file = await instanceFile();
+          if (await isHeld(claude, `${file}.lock`, staleMs))
+            return await follow(file);
+        }
+        for await (const piece of spawn(isOwnService)) {
+          if (piece.stream === "stderr") {
+            lastError = piece.text.trim().split(`
+`).at(-1) ?? lastError;
+            continue;
+          }
+          if (isShown)
+            continue;
+          const lines = `${pending}${piece.text}`.split(`
+`);
+          pending = lines.pop() ?? "";
+          for (const line of lines.slice(0, 1)) {
+            if (isElected && line.trim() === "held")
+              return await follow(await instanceFile());
+            isShown = true;
+            const next = addressOf(line.trim());
+            if (isElected && line.trim() === "provided")
+              started();
+            else if (next === undefined) {
+              stop(`its first line is "${line.trim()}". Write 127.0.0.1:<port> or unix:<socket path> as the first line on standard output.`);
+              return;
+            } else
+              show(isWebApp ? (await recordedInstance(await instanceFile()))?.address ?? next : next);
+          }
+        }
+      } catch (error) {
+        lastError = messageOf(error);
+      }
+      address = undefined;
+      exits += 1;
+      const wait = backoffSeconds[exits - 1];
+      if (wait === undefined) {
+        stop(`it did not start again after ${backoffSeconds.length} tries: ${lastError === "" ? "no standard error" : lastError}.`);
+        return;
+      }
+      state = "backoff";
+      claude.clock.after(wait * 1000, () => void start());
+    };
+    const answer = () => {
+      if (state === "running")
+        return address === undefined ? Promise.reject(noAddress()) : Promise.resolve(address);
+      if (state === "fatal")
+        return Promise.reject(failure);
+      if (state === "stopped")
+        start();
+      return new Promise((resolve, reject) => waiting.push({ resolve, reject }));
+    };
+    announce(`the ${executable} program`);
+    claude.session.surfaces().then((surfaces) => {
+      if (surfaces.length > 0 && state === "stopped")
+        start();
+    });
+    return {
+      get state() {
+        return state;
+      },
+      ready() {
+        return state === "running" && isFollowing ? instanceFile().then(track).then(answer) : answer();
+      },
+      provider(name) {
+        if (!isElected)
+          return Promise.reject(new Error(`${mod.name}: provider(${name}) needs the ${executable} program to run as singleInstance or isService, because only one copy of a program can provide an interface.`));
+        if (state === "fatal")
+          return Promise.reject(failure);
+        if (state === "stopped")
+          start();
+        return new Promise((resolve, reject) => {
+          failing.add(reject);
+          providedHere(name).then((own) => resolve(own), reject).finally(() => failing.delete(reject));
+        });
+      }
+    };
+  };
+}
+function addressOf(line) {
+  const tcp = /^127\.0\.0\.1:(\d{1,5})$/.exec(line);
+  if (tcp !== null)
+    return { url: `http://127.0.0.1:${tcp[1]}` };
+  const unix = /^unix:(\/.+)$/.exec(line);
+  if (unix?.[1] !== undefined)
+    return { url: "http://localhost", socketPath: unix[1] };
+  return;
 }
 
 // node_modules/@cmodjs/core/jobs/context.js
@@ -8424,7 +8671,7 @@ function splitWords(args) {
 function oneLine(error) {
   return messageOf(error).replace(/\s*\n\s*/g, " ");
 }
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-wZ41el/release/src/views/results.tsx
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-ldQ6s9/release/src/views/results.tsx
 var resultsView = {
   id: "results",
   title: "rulebook",
@@ -8473,17 +8720,41 @@ function Results({ reports, failures }) {
   }, `  ${failure.rule} did not run: ${failure.reason}`)))));
 }
 
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-wZ41el/release/src/state.ts
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-ldQ6s9/release/src/state.ts
 var initialState = { memory: { run: { status: "idle" }, shown: {}, refusedTurn: undefined } };
 
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-wZ41el/release/src/mod.tsx
-var MARGIN_MS = 1000;
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-ldQ6s9/release/src/mod.tsx
 var rulebook = defineMod({
   name: "rulebook",
   state: initialState,
   setup(mod) {
     const results = mod.views.add(resultsView);
     const everyAgent = sessions.current.goal;
+    const server = mod.use(program({ command: ["rulebook", "__run_server"], singleInstance: true }));
+    let environment;
+    const environmentNow = () => {
+      environment ??= environmentOf().catch((error) => {
+        environment = undefined;
+        throw error;
+      });
+      return environment;
+    };
+    const asked = async (question, input, signal) => {
+      const body = JSON.stringify({ input, environment: await environmentNow() });
+      const sent = async () => {
+        const { url, socketPath } = await server.ready();
+        return http.fetch(`${url}/${question}`, { method: "POST", body, ...socketPath === undefined ? {} : { socketPath }, ...signal === undefined ? {} : { signal } });
+      };
+      const response = await sent().catch((error) => {
+        if (signal?.aborted === true)
+          throw error;
+        return sent();
+      });
+      if (!response.ok)
+        throw new Error(`rulebook ${question} failed: ${response.text}`);
+      return JSON.parse(response.text);
+    };
+    const isOff = async () => (await environmentNow()).RULEBOOK === "0";
     let project;
     let listing;
     let sources = [];
@@ -8503,7 +8774,7 @@ var rulebook = defineMod({
     };
     const load = () => {
       project = sessions.current.project;
-      const loading = inspected(project).then(listedOf);
+      const loading = asked("rules", { cwd: project }).then(listedOf);
       listing = loading;
       loading.then((loaded) => {
         sources = loaded.sources;
@@ -8553,30 +8824,40 @@ ${covered}`;
       return note === "" ? undefined : { note };
     };
     const asks = new Map;
+    const relayed = (answer, callId) => {
+      if (answer === null)
+        return;
+      if (answer.failures.length > 0)
+        mod.log(answer.failures.join(`
+`), { level: "warning" });
+      if (answer.refuse !== undefined)
+        return { refuse: answer.refuse };
+      if (answer.ask !== undefined) {
+        if (callId !== undefined)
+          asks.set(callId, answer.ask);
+        return;
+      }
+      return answer.note === undefined ? undefined : { note: answer.note };
+    };
     everyAgent.beforeSessionStart((start) => show(start.task ?? start.session, [], true));
     everyAgent.beforePrompt({ task: /./ }, (prompt) => show(prompt.task ?? prompt.session, [], false));
     everyAgent.beforeToolResult((result) => {
       asks.delete(result.callId);
       return show(result.task ?? result.session, [...result.files.read, ...result.files.changed], false);
     });
-    everyAgent.onToolResult(async (result, time) => {
-      const outcome = result.isError === true ? { error: result.output } : { tool_response: result.output };
-      await hook(result.isError === true ? "PostToolUseFailure" : "PostToolUse", time, { ...calledBy(result), tool_name: result.name, tool_input: result.input, ...outcome });
+    everyAgent.onToolResult(async (result, { signal }) => {
+      if (await isOff())
+        return;
+      await asked("record", { ...calledBy(result), tool_name: result.name, tool_input: result.input, success: result.isError !== true, output: outputOf(result.output) }, signal);
     });
-    everyAgent.beforeToolCall(async (call, time) => {
+    everyAgent.beforeToolCall(async (call, { signal }) => {
+      if (await isOff())
+        return;
       const path = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(call.name) ? editedPath(call.input) ?? sessions.current.project : (await listed()).messages.find(({ isSentBy }) => isSentBy(call.name))?.name;
       if (path === undefined)
         return;
       const rules = await severitiesFor(checkOf(call, path));
-      const printed = await hook("PreToolUse", time, { ...calledBy(call), tool_name: call.name, tool_input: call.input, rules });
-      if (printed?.systemMessage !== undefined)
-        mod.log(printed.systemMessage, { level: "warning" });
-      const output = printed?.hookSpecificOutput;
-      if (output?.permissionDecision === "deny")
-        return { refuse: output.permissionDecisionReason ?? "" };
-      if (output?.permissionDecision === "ask" && call.callId !== undefined)
-        asks.set(call.callId, output.permissionDecisionReason ?? "");
-      return output?.additionalContext === undefined ? undefined : { note: output.additionalContext };
+      return relayed(await asked("call", { ...calledBy(call), tool_name: call.name, tool_input: call.input, rules }, signal), call.callId);
     }, { timeoutMs: longestMs });
     sessions.current.beforePermissionCheck(({ callId }) => {
       const reason = callId === undefined ? undefined : asks.get(callId);
@@ -8585,18 +8866,26 @@ ${covered}`;
       asks.delete(callId);
       return { ask: reason };
     });
-    sessions.current.beforeTurnEnd(async (turn, time) => {
+    sessions.current.beforeTurnEnd(async (turn, { signal }) => {
+      if (await isOff())
+        return;
       const reply = (await turn.messages()).findLast((message) => message.type === Reply);
       const session = sessions.current.id;
       const rules = { ...await severitiesFor({ path: "@reply", session }), ...await severitiesFor({ path: "@finish", session }) };
-      const again = mod.state.memory.refusedTurn === turn.prompt.id;
-      const printed = await hook("Stop", time, { session_id: session, cwd: sessions.current.cwd, stop_hook_active: again, rules, ...reply === undefined ? {} : { last_assistant_message: reply.text } });
-      if (printed?.systemMessage !== undefined)
-        mod.toast.warning(printed.systemMessage);
-      if (printed?.decision !== "block")
+      const answer = await asked("stop", { cwd: sessions.current.cwd, session_id: session, rules, ...reply === undefined ? {} : { reply: reply.text } }, signal);
+      if (answer.failures.length > 0)
+        mod.log(answer.failures.join(`
+`), { level: "warning" });
+      if (answer.refuse === undefined)
         return;
+      if (mod.state.memory.refusedTurn === turn.prompt.id) {
+        mod.toast.warning(`rulebook still refuses this, and the turn ends anyway, because it refused once already.
+
+${answer.refuse}`);
+        return;
+      }
       mod.state.memory.refusedTurn = turn.prompt.id;
-      return { refuse: printed.reason ?? "" };
+      return { refuse: answer.refuse };
     }, { timeoutMs: longestMs });
     mod.use(slashCommand({
       name: "rulebook",
@@ -8611,18 +8900,19 @@ ${covered}`;
     }));
   }
 });
-async function hook(event, { deadline }, input) {
-  const timeoutMs = Math.max(deadline - Date.now(), MARGIN_MS);
-  const ran = await process.run(["rulebook", "hook", event, "--harness", "claude"], { cwd: input.cwd, stdin: JSON.stringify(input), timeoutMs });
-  if (ran.exitCode !== 0)
-    throw new Error(`rulebook hook ${event} exited ${ran.exitCode}: ${ran.stderr.trim()}`);
-  return ran.stdout.trim() === "" ? undefined : JSON.parse(ran.stdout);
+async function environmentOf() {
+  const printed = await process.run(["env", "-0"]);
+  if (printed.exitCode !== 0)
+    throw new Error(`env -0 exited ${printed.exitCode}: ${printed.stderr.trim()}`);
+  return Object.fromEntries(printed.stdout.split("\x00").filter((line) => line.includes("=")).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
 }
-async function inspected(cwd) {
-  const ran = await process.run(["rulebook", "inspect", "rules"], { cwd, timeoutMs: longestMs });
-  if (ran.exitCode !== 0)
-    throw new Error(`rulebook inspect rules exited ${ran.exitCode}: ${ran.stderr.trim()}`);
-  return JSON.parse(ran.stdout);
+function outputOf(output) {
+  if (typeof output === "string")
+    return output;
+  if (!isRecord(output))
+    return "";
+  return [output.stdout, output.stderr, output.output].filter((part) => typeof part === "string").join(`
+`);
 }
 async function checkProject(mod, files) {
   try {
@@ -8669,7 +8959,7 @@ function displayPath(root, file) {
   return path.startsWith("..") || ye(path) ? file : path;
 }
 
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-wZ41el/release/hooks/register.ts
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-ldQ6s9/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, rulebook, options);
   registerPermissionCheck(addHook);
