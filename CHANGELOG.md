@@ -2,6 +2,12 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.13.1]
+
+### Changed
+- Only a markdown file is a Prompt. A code or text file a Claude.md imports, such as `@src/schema.ts` or `@notes.txt`, is no longer checked with the rules for Prompts.
+- `rulebook check` of a file that is not markdown never reads the project's Claude.md files. A check of a `.sharp` file in a project with 2,000 Claude.md files answers in 27 ms where it took 353 ms.
+
 ## [0.13.0]
 
 ### Changed

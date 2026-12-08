@@ -142,11 +142,12 @@ async function checkProject({ cwd, skip, isJson, files, base }: Checked, root: s
   const groups = named === undefined
     ? new Map([[settings, []], ...(await filesBySettings(root, projectFiles(settings, await listedFiles(cwd))))])
     : await filesBySettings(root, named.filter((file) => !sources.has(file)))
-  const imported = named === undefined ? Promise.resolve(importedFiles(root, groups)) : loadImportedFiles(root)
-  const checked = named?.filter((file) => !sources.has(file)) ?? (await textFiles([...new Set([...(await coveredFiles(groups, rulesOf)), ...(await imported), ...messageFiles(settings)])]))
+  const projectImports = named === undefined ? importedFiles(root, groups) : undefined
+  const imported = (): Promise<ReadonlySet<string>> => (projectImports === undefined ? loadImportedFiles(root) : Promise.resolve(projectImports))
+  const checked = named?.filter((file) => !sources.has(file)) ?? (await textFiles([...new Set([...(await coveredFiles(groups, rulesOf)), ...(await imported()), ...messageFiles(settings)])]))
   const reports = await Promise.all(checked.map(async (file) => {
     const own = displayPath(settings, file).startsWith('@') ? settings : await loadSettings(dirname(file), root)
-    const report = await checkFile(own, await rulesOf(own), file, await Bun.file(file).text(), { scope: 'all', imported: () => imported, skip })
+    const report = await checkFile(own, await rulesOf(own), file, await Bun.file(file).text(), { scope: 'all', imported, skip })
     if (report === undefined && named !== undefined) throw new Error(`${file} is not a Prompt, a rule test, a pattern rule, or a file a rule's files cover.`)
     return report
   }))

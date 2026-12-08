@@ -71,6 +71,10 @@ export function userMemoryPaths(): readonly string[] {
   return userPaths
 }
 
+export function isMarkdown(path: string): boolean {
+  return extname(path).toLowerCase() === '.md'
+}
+
 export function importedFile(doc: string, path: string): string | undefined {
   const extension = extname(path).toLowerCase()
   if (extension !== '' && !TEXT_EXTENSIONS.has(extension)) return undefined

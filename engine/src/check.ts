@@ -6,7 +6,7 @@ import picomatch from 'picomatch/posix'
 import { parseShell, type ParsedShell } from '@cmodjs/core/shell.js'
 import type { Call } from './api.ts'
 import { runAgentic } from './agent.ts'
-import { isClaudeMd, readClaudeMd } from './claude-md.ts'
+import { isClaudeMd, isMarkdown, readClaudeMd } from './claude-md.ts'
 import { COMMAND, FINISH, isInside, type Settings } from './config.ts'
 import { isJev, runJev } from './jev.ts'
 import { coveringLinters, lintFolder, lintText, projectLinters, type Covering, type ProjectLinter } from './linters.ts'
@@ -86,7 +86,7 @@ export async function checkFile(settings: Settings, rules: readonly LoadedRule[]
   const ruleTest = !isMessage && isRuleTest(settings, file)
   const configured = ruleTest || (!isMessage && isPrompt(settings, file))
   const isMemory = !isMessage && isClaudeMd(file)
-  const imported = !isMessage && !(configured && isMemory) && existsSync(file) && (await options.imported()).has(realpathSync(file))
+  const imported = !isMessage && !(configured && isMemory) && isMarkdown(file) && existsSync(file) && (await options.imported()).has(realpathSync(file))
   const covered = rules.filter((rule) => inScope(rule, options) && covers(rule, path, configured || imported))
   const linted = !isMessage && !ruleTest ? coveringLinters(settings.linters.filter((name) => !isSkipped(options.skip, name)), settings.programs, file, text, settings.root) : []
   if (!configured && !imported && covered.length === 0 && linted.length === 0) return undefined

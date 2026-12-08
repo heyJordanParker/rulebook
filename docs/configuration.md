@@ -54,7 +54,7 @@ export default defineConfig({
 | --- | --- |
 | `extends` | The configs this one builds on: paths relative to the config, and config objects such as `recommended`. |
 | `plugins` | Each rule folder, by the name its rules carry, such as `app/require-owners`. |
-| `files` | The Prompts: the files every rule without its own `files` checks, relative to the config's folder. The global config's globs, and those of a config outside the project, are relative to the project root. Every file a Claude.md or `.claude/rules/` file among them imports, four hops deep, counts too. |
+| `files` | The Prompts: the files every rule without its own `files` checks, relative to the config's folder. The global config's globs, and those of a config outside the project, are relative to the project root. Every markdown file a Claude.md or `.claude/rules/` file among them imports, four hops deep, counts too. Only a markdown file is a Prompt, so an imported code or text file is not. |
 | `tests` | The rule tests, relative to the config. |
 | `timeout` | How long an agentic rule or a linter run may take, in milliseconds, unless the rule sets its own. 30 000 by default. |
 | `existingErrors` | `warn`, the default, lets an edit through an error that was already in the file. `error` blocks it too. Either way, an edit's answer lists only the findings on lines the edit wrote, and counts the rest in one line that names the `rulebook check <file>` command that lists them. An edit that adds and removes more than 1,000 lines in all counts every line as written, because finding the lines it wrote took 18 s for a rewrite of a 10,000-line file. |

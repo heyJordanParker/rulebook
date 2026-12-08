@@ -586,6 +586,17 @@ test('an edit to a file a Claude.md imports is checked as a Prompt', () => {
   expect(answer.refuse).toBe('Edit to docs/style.md refused. Fix every error, then edit again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Keep it short — always.')
 })
 
+test('a code or text file a Claude.md imports is never a Prompt, because only markdown is', () => {
+  const dash = String.fromCharCode(0x2014)
+  write(join(project, 'Claude.md'), '@docs/style.txt\n@src/schema.ts\n')
+  const file = write(join(project, 'docs', 'style.txt'), `Keep it short ${dash} always.\n`)
+  write(join(project, 'src', 'schema.ts'), `export const note = 'short ${dash} always'\n`)
+  const run = rulebook(['check', '--skip=agentic'])
+  expect(run.stdout).not.toContain('style.txt')
+  expect(run.stdout).not.toContain('schema.ts')
+  expect(edit('Edit', { file_path: file, old_string: 'always', new_string: 'every time' }).refuse).toBeUndefined()
+})
+
 test('an edit to a file a Claude.md imports two hops deep is read as Claude Code reads it and checked', () => {
   write(join(project, 'Claude.md'), '@docs/guide.md\n')
   write(join(project, 'docs', 'guide.md'), '@style.md\n')

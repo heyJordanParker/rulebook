@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isPrompt } from './check.ts'
-import { claudeJsonFile, importedFile, isClaudeMd, isRulesFolder, readClaudeMd, userMemoryPaths } from './claude-md.ts'
+import { claudeJsonFile, importedFile, isClaudeMd, isMarkdown, isRulesFolder, readClaudeMd, userMemoryPaths } from './claude-md.ts'
 import { isInside, isRecord, loadSettings, type Settings } from './config.ts'
 
 const IMPORT_HOPS = 4
@@ -60,7 +60,7 @@ export function importedFiles(root: string, groups: ReadonlyMap<Settings, readon
     if (hops === IMPORT_HOPS) continue
     for (const { path } of readClaudeMd(readFileSync(file, 'utf8')).imports) {
       const target = importedFile(file, path)
-      if (target === undefined) continue
+      if (target === undefined || !isMarkdown(target)) continue
       importPaths.add(target)
       if (statSync(target, { throwIfNoEntry: false })?.isFile() !== true) continue
       const real = realpathSync(target)
