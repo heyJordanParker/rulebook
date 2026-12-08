@@ -22,7 +22,7 @@
     "src"
   ],
   "scripts": {
-    "build": "bun build.ts",
+    "build": "bun install --os=* --cpu=* --libc=glibc && bun build.ts",
     "check": "tsc --noEmit",
     "test": "bun test"
   },

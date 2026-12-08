@@ -30,9 +30,6 @@ const embeddedParserPaths: Bun.BunPlugin = {
 
 process.chdir(root)
 try {
-  const install = Bun.spawnSync([process.execPath, 'install', '--os=*', '--cpu=*', '--libc=glibc'], { stdout: 'inherit', stderr: 'inherit' })
-  if (install.exitCode !== 0) throw new Error(`bun install exited ${install.exitCode}.`)
-
   for (const machine of machines) {
     const parsers = [...new Bun.Glob(`node_modules/@ast-grep/lang-*/prebuilds/${PARSER_FOLDERS[machine]}/parser.so`).scanSync({ cwd: root, absolute: true })]
     const folders = packageFolders(LINTERS, machine).map((folder) => relative(root, folder))
