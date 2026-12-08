@@ -75,6 +75,13 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
   html: 'html', htm: 'html', css: 'css', php: 'php', phpt: 'php', py: 'python', pyi: 'python', sh: 'bash', bash: 'bash', zsh: 'bash', ksh: 'bash', bats: 'bash',
   lua: 'lua', json: 'json', yaml: 'yaml', yml: 'yaml', toml: 'toml', md: 'markdown', mdx: 'markdown', markdown: 'markdown', rs: 'rust',
 }
+const INTERPRETERS: Readonly<Record<string, string>> = {
+  ash: 'bash', bash: 'bash', dash: 'bash', ksh: 'bash', mksh: 'bash', pdksh: 'bash', sh: 'bash', zsh: 'bash',
+  python: 'python', python2: 'python', python3: 'python', py: 'python', pypy: 'python', pypy3: 'python', uv: 'python',
+  chakra: 'javascript', d8: 'javascript', gjs: 'javascript', js: 'javascript', node: 'javascript', nodejs: 'javascript', qjs: 'javascript', rhino: 'javascript', v8: 'javascript', 'v8-shell': 'javascript',
+  bun: 'typescript', deno: 'typescript', 'ts-node': 'typescript', tsx: 'typescript',
+  php: 'php', lua: 'lua', luajit: 'lua', 'rust-script': 'rust',
+}
 
 let astGrep: Promise<typeof import('@ast-grep/napi')> | undefined
 
@@ -132,7 +139,7 @@ async function scriptRule(id: string, source: string): Promise<StaticRule> {
 
 async function visited(source: string, create: Rule['create'], file: CheckedFile): Promise<readonly Finding[]> {
   const found: Finding[] = []
-  const language = languageOf(file.path)
+  const language = languageOf(file.path, file.text)
   const sourceCode = await sourceCodeOf(file, language)
   const context: Context = {
     root: file.root,
@@ -194,10 +201,20 @@ async function parsed({ text, lines, shell }: Text, language: string | undefined
   }
 }
 
-function languageOf(path: string): string | undefined {
+function languageOf(path: string, text: string): string | undefined {
   if (path === COMMAND) return undefined
   if (path.startsWith('@')) return 'markdown'
-  return EXTENSIONS[extname(path).slice(1).toLowerCase()]
+  const extension = extname(path).slice(1).toLowerCase()
+  if (extension !== '') return EXTENSIONS[extension]
+  const interpreter = interpreterOf(text)
+  return interpreter === undefined ? undefined : INTERPRETERS[interpreter]
+}
+
+function interpreterOf(text: string): string | undefined {
+  if (!text.startsWith('#!')) return undefined
+  const [path = '', ...args] = (text.split('\n', 1)[0] ?? '').slice(2).trim().split(/\s+/)
+  const script = basename(path) === 'env' ? args.find((arg) => !arg.startsWith('-') && !arg.includes('=')) : path
+  return script === undefined ? undefined : basename(script).replace(/\.\d+$/, '')
 }
 
 function commandsOf(shell: ParsedShell, lines: readonly string[]): readonly Command[] {

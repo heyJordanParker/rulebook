@@ -1228,6 +1228,21 @@ test("a rule's node kind visitors run on each language's tree, so one rule finds
   ].join('\n\n'))
 })
 
+test('a file with no extension parses in the language its shebang names, as GitHub Linguist picks it, so a script in bin/ meets its language rules', () => {
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
+  write(join(project, 'rules', 'block-loops.ts'), `export default { description: "Don't loop.", files: ['bin/**'], create: (context) => ({ for_statement: (loop) => context.report({ node: loop }) }) }\n`)
+  write(join(project, 'bin', 'test'), '#!/usr/bin/env bash\nfor file in *; do echo "$file"; done\n')
+  write(join(project, 'bin', 'build'), '#!/bin/sh\nfor file in *; do echo "$file"; done\n')
+  write(join(project, 'bin', 'report'), '#!/usr/bin/env -S python3.12 -u\nfor row in rows:\n    print(row)\n')
+  write(join(project, 'bin', 'notes'), 'for file in *; do echo "$file"; done\n')
+  expect(rulebook(['check', '--skip=agentic']).stdout).toBe([
+    "bin/build\n  2  error  app/block-loops  Don't loop.\n     > for file in *; do echo \"$file\"; done",
+    "bin/report\n  2  error  app/block-loops  Don't loop.\n     > for row in rows:",
+    "bin/test\n  2  error  app/block-loops  Don't loop.\n     > for file in *; do echo \"$file\"; done",
+    '3 errors, 0 warnings in 4 files\n',
+  ].join('\n\n'))
+})
+
 function patternProject(name: string, yaml: string): string {
   write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
   return write(join(project, 'rules', `${name}.yml`), yaml)
