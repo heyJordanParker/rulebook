@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.13.2]
+
+### Fixed
+- A script rule reads a file with no extension in the language its shebang names, as GitHub Linguist does. A `bin/test` that starts with `#!/usr/bin/env bash` parses as Bash, so a `for_statement` visitor runs on it, where the file parsed as a plain `Document` and no rule for its language ran.
+
 ## [0.13.1]
 
 ### Changed
