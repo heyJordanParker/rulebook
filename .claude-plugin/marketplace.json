@@ -10,8 +10,8 @@
       "description": "Checks every file, reply, tool call, and commit against your rules and linters before it lands, and an error refuses it.",
       "source": {
         "source": "archive",
-        "url": "https://github.com/heyJordanParker/rulebook/releases/download/v0.13.1/rulebook-0.13.1.zip",
-        "sha256": "1efc4d64d91fabc815185bfbb66ac3ac7304aacbd3127c431848ec5d3babd613"
+        "url": "https://github.com/heyJordanParker/rulebook/releases/download/v0.13.2/rulebook-0.13.2.zip",
+        "sha256": "27985088fef1cc8a312affb9410c12b2efbb8ce6afb21ed31536448345ea3dae"
       }
     },
     {
