@@ -37,7 +37,6 @@ export const rulebook = defineMod({
 
   setup(mod) {
     const results = mod.views.add(resultsView)
-    const everyAgent = sessions.current.goal
     const server = mod.use(program({ command: ['rulebook', '__run_server'], singleInstance: true }))
 
     let environment: Promise<Readonly<Record<string, string>>> | undefined
@@ -135,18 +134,18 @@ export const rulebook = defineMod({
       return answer.note === undefined ? undefined : { note: answer.note }
     }
 
-    everyAgent.beforeSessionStart((start) => show(start.task ?? start.session, [], true))
-    everyAgent.beforePrompt({ task: /./ }, (prompt) => show(prompt.task ?? prompt.session, [], false))
-    everyAgent.beforeToolResult((result) => {
+    sessions.current.agents.beforeSessionStart((start) => show(start.task ?? start.session, [], true))
+    sessions.current.agents.beforePrompt({ task: /./ }, (prompt) => show(prompt.task ?? prompt.session, [], false))
+    sessions.current.agents.beforeToolResult((result) => {
       asks.delete(result.callId)
       return show(result.task ?? result.session, [...result.files.read, ...result.files.changed], false)
     })
-    everyAgent.onToolResult(async (result, { signal }) => {
+    sessions.current.agents.onToolResult(async (result, { signal }) => {
       if (await isOff()) return
       await asked('record', { ...calledBy(result), tool_name: result.name, tool_input: result.input, success: result.isError !== true, output: outputOf(result.output) }, signal)
     })
 
-    everyAgent.beforeToolCall(
+    sessions.current.agents.beforeToolCall(
       async (call, { signal }) => {
         if (await isOff()) return undefined
         const path = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(call.name) ? (editedPath(call.input) ?? sessions.current.project) : (await listed()).messages.find(({ isSentBy }) => isSentBy(call.name))?.name

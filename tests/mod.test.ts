@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { defineMod, Prompt, providers, Reply, sessions, ToolCall, ToolResult } from '../node_modules/@cmodjs/core/mod.js'
+import { defineMod, Prompt, providers, Reply, sessions, type SubagentId, ToolCall, ToolResult } from '../node_modules/@cmodjs/core/mod.js'
 import { testMod } from '../node_modules/@cmodjs/core/testing.js'
 import { rulebook } from '../src/mod.js'
 import type { RulebookCheck, RuleSeverity } from '../types/index.js'
@@ -97,7 +97,7 @@ function inspections(tested: Tested): number {
   return asked(tested, 'rules').length
 }
 
-async function read(tested: Tested, file: string, task?: string) {
+async function read(tested: Tested, file: string, task?: SubagentId) {
   const callId = `read-${Math.random()}`
   await tested.add({ type: ToolCall, name: 'Read', input: { file_path: file }, callId }, { task })
   return tested.raise.beforeToolResult({ callId, output: 'A fact.\n' }, { task })
@@ -152,7 +152,7 @@ test('a subagent gets the session-start rules as it starts, and the file rules o
   await tested.raise.beforeSessionStart({ source: 'startup' })
   await tested.add({ type: Prompt, text: 'Map the docs' })
   expect(await read(tested, '/work/Claude.md')).toEqual({ note: "Rules for Claude.md:\n- Don't state a Fact the code contradicts." })
-  const task = await tested.startTask({ title: 'Map the docs', agentType: 'Explore' })
+  const task = await tested.startSubagent({ title: 'Map the docs', agentType: 'Explore' })
   expect(await tested.raise.beforePrompt({ text: 'Map the docs' }, { task })).toEqual({ note: "- Don't write em dashes." })
   expect(await read(tested, '/work/Claude.md', task)).toEqual({ note: "Rules for Claude.md:\n- Don't state a Fact the code contradicts." })
   expect(await read(tested, '/work/Claude.md', task)).toBeUndefined()
@@ -188,7 +188,7 @@ test("a mod's beforeCheck answer turns a rule off for the one agent's edit it an
   const tested = await answering({ rules: LISTING }, (check) => (checks.push(check), check.task === undefined ? { rules: { 'global/require-true-facts': 'off' } } : undefined))
   await tested.add({ type: Prompt, text: 'Fix the docs' })
   await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'x' } })
-  const task = await tested.startTask({ title: 'Fix the docs', agentType: 'Explore' })
+  const task = await tested.startSubagent({ title: 'Fix the docs', agentType: 'Explore' })
   await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'x' } }, { task })
   const rules = [EM_DASHES, TRUE_FACTS].map(({ id, description, severity, metadata }) => ({ id, description, severity, metadata }))
   expect(checks).toEqual([{ path: '/work/Claude.md', session: 'test-session', tool: 'Write', rules }, { path: '/work/Claude.md', session: 'test-session', task, agentType: 'Explore', tool: 'Write', rules }])
