@@ -2,6 +2,14 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.14.0]
+
+### Added
+- rulebook checks each post, reply, and edit an agent writes to cmod's Board, and an error refuses the write. A message in a mod's channel is checked as that mod's message, so an inbox item is `@inbox/<thread>.md`, and any other channel's message is `@board/<channel>/<thread>.md`.
+
+### Fixed
+- rulebook's own test gate gives each test that starts rulebook 60 s, so its release passes on a busy Mac. The 0.13.7 setting never applied.
+
 ## [0.13.8]
 
 ### Changed

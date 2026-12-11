@@ -7557,6 +7557,41 @@ var fs = {
   stat: (path, options) => bound().fs.stat(path, options),
   onChange: (matcher, listener) => bound().fs.onChange(matcher, listener)
 };
+var board = {
+  post: (channel, input) => bound().board.post(channel, input),
+  reply: (id, input) => bound().board.reply(id, input),
+  edit: (id, text, options) => bound().board.edit(id, text, options),
+  label: (id, change) => bound().board.label(id, change),
+  react: (id, emoji, options) => bound().board.react(id, emoji, options),
+  schedule: (target, input) => bound().board.schedule(target, input),
+  schedules: (query) => bound().board.schedules(query),
+  cancelSchedule: (id) => bound().board.cancelSchedule(id),
+  pauseSchedule: (id) => bound().board.pauseSchedule(id),
+  resumeSchedule: (id) => bound().board.resumeSchedule(id),
+  thread: (id, range) => bound().board.thread(id, range),
+  threads: (query) => bound().board.threads(query),
+  tasks: {
+    create: (target, input) => bound().board.tasks.create(target, input),
+    list: (query) => bound().board.tasks.list(query),
+    claim: (target, options) => bound().board.tasks.claim(target, options),
+    renew: (claim, lease) => bound().board.tasks.renew(claim, lease),
+    complete: (claim, result) => bound().board.tasks.complete(claim, result),
+    fail: (claim, reason) => bound().board.tasks.fail(claim, reason),
+    block: (target, reason, options) => bound().board.tasks.block(target, reason, options),
+    unblock: (id) => bound().board.tasks.unblock(id),
+    cancel: (id, reason) => bound().board.tasks.cancel(id, reason),
+    assign: (id, actor) => bound().board.tasks.assign(id, actor)
+  },
+  inbox: {
+    items: (query) => bound().board.inbox.items(query),
+    mark: (id, options) => bound().board.inbox.mark(id, options),
+    snooze: (id, until) => bound().board.inbox.snooze(id, until),
+    follow: (target) => bound().board.inbox.follow(target)
+  },
+  poll: (query) => bound().board.poll(query),
+  onEvent: (...args) => bound().board.onEvent(...args),
+  beforePost: (...args) => bound().board.beforePost(...args)
+};
 var process = {
   run: (argv, options) => bound().process.run(argv, options),
   spawn: (argv, options) => bound().process.spawn(argv, options)
@@ -7921,7 +7956,7 @@ function oneLine(error) {
 // node_modules/@cmodjs/core/path.js
 import { basename as basename6, dirname as dirname3, extname, isAbsolute, join, normalize, relative, resolve as resolve7 } from "./cmod-vendor.js";
 
-// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-d2sTq2/release/src/views/results.tsx
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-8A1Ce6/release/src/views/results.tsx
 var resultsView = {
   id: "results",
   title: "rulebook",
@@ -7970,10 +8005,10 @@ function Results({ reports, failures }) {
   }, `  ${failure.rule} did not run: ${failure.reason}`)))));
 }
 
-// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-d2sTq2/release/src/state.ts
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-8A1Ce6/release/src/state.ts
 var initialState = { memory: { run: { status: "idle" }, shown: {}, refusedTurn: undefined } };
 
-// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-d2sTq2/release/src/mod.tsx
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-8A1Ce6/release/src/mod.tsx
 var rulebook = defineMod({
   name: "rulebook",
   state: initialState,
@@ -8110,6 +8145,17 @@ ${covered}`;
       const rules = await severitiesFor(checkOf(call, path));
       return relayed(await asked("call", { ...calledBy(call), tool_name: call.name, tool_input: call.input, rules }, signal), call.callId);
     }, { timeoutMs: longestMs });
+    board.beforePost(async (write, signal) => {
+      if (await isOff())
+        return;
+      const path = await boardPath(write);
+      const rules = await severitiesFor({ path, session: write.session });
+      const answer = await asked("text", { cwd: sessions.current.cwd, session_id: write.session, name: path, text: write.text, rules }, signal);
+      if (answer.failures.length > 0)
+        mod.log(answer.failures.join(`
+`), { level: "warning" });
+      return answer.refuse === undefined ? undefined : { refuse: answer.refuse };
+    });
     sessions.current.beforePermissionCheck(({ callId }) => {
       const reason = callId === undefined ? undefined : asks.get(callId);
       if (callId === undefined || reason === undefined)
@@ -8156,6 +8202,12 @@ async function environmentOf() {
   if (printed.exitCode !== 0)
     throw new Error(`env -0 exited ${printed.exitCode}: ${printed.stderr.trim()}`);
   return Object.fromEntries(printed.stdout.split("\x00").filter((line) => line.includes("=")).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+}
+async function boardPath(write) {
+  const { channel, thread } = write.action === "post" ? { channel: write.target, thread: "new" } : (await board.thread(write.target)).message;
+  const at = channel.indexOf(":");
+  const folder = at === -1 ? ["board", channel] : [channel.slice(0, at), channel.slice(at + 1)];
+  return `@${[...folder, thread].join("/").split("/").filter((part) => part !== "").join("/")}.md`;
 }
 function outputOf(output) {
   if (typeof output === "string")
@@ -8210,7 +8262,7 @@ function displayPath(root, file) {
   return path.startsWith("..") || isAbsolute(path) ? file : path;
 }
 
-// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-d2sTq2/release/hooks/register.ts
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-8A1Ce6/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, rulebook, options);
   registerPermissionCheck(addHook);

@@ -1,4 +1,4 @@
-import { defineMod, fs, http, longestMs, messageOf, process, provide, Reply, sessions, type Mod, type Subscription } from '../node_modules/@cmodjs/core/mod.js'
+import { board, defineMod, fs, http, longestMs, messageOf, process, provide, Reply, sessions, type BoardWrite, type Mod, type Subscription } from '../node_modules/@cmodjs/core/mod.js'
 import { program } from '../node_modules/@cmodjs/core/jobs/program.js'
 import { slashCommand } from '../node_modules/@cmodjs/core/jobs/slash-command.js'
 import { isAbsolute, relative } from '../node_modules/@cmodjs/core/path.js'
@@ -157,6 +157,15 @@ export const rulebook = defineMod({
       { timeoutMs: longestMs },
     )
 
+    board.beforePost(async (write, signal) => {
+      if (await isOff()) return undefined
+      const path = await boardPath(write)
+      const rules = await severitiesFor({ path, session: write.session })
+      const answer = await asked<Answer>('text', { cwd: sessions.current.cwd, session_id: write.session, name: path, text: write.text, rules }, signal)
+      if (answer.failures.length > 0) mod.log(answer.failures.join('\n'), { level: 'warning' })
+      return answer.refuse === undefined ? undefined : { refuse: answer.refuse }
+    })
+
     sessions.current.beforePermissionCheck(({ callId }) => {
       const reason = callId === undefined ? undefined : asks.get(callId)
       if (callId === undefined || reason === undefined) return undefined
@@ -203,6 +212,13 @@ async function environmentOf(): Promise<Readonly<Record<string, string>>> {
   const printed = await process.run(['env', '-0'])
   if (printed.exitCode !== 0) throw new Error(`env -0 exited ${printed.exitCode}: ${printed.stderr.trim()}`)
   return Object.fromEntries(printed.stdout.split('\0').filter((line) => line.includes('=')).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]))
+}
+
+async function boardPath(write: BoardWrite): Promise<string> {
+  const { channel, thread } = write.action === 'post' ? { channel: write.target, thread: 'new' } : (await board.thread(write.target)).message
+  const at = channel.indexOf(':')
+  const folder = at === -1 ? ['board', channel] : [channel.slice(0, at), channel.slice(at + 1)]
+  return `@${[...folder, thread].join('/').split('/').filter((part) => part !== '').join('/')}.md`
 }
 
 function outputOf(output: unknown): string {
