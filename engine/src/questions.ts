@@ -10,11 +10,11 @@ import { checkOutput, type CheckOutput, editAnswer, type EditAnswer } from './re
 import { type LoadedRule, loadRules, severityOf, withSeverities } from './rules.ts'
 import { approve, editStep, events, finishText, recorded, recordStep } from './state.ts'
 
-export type Question = 'call' | 'record' | 'stop' | 'approve' | 'events' | 'rules' | 'check'
+export type Question = 'call' | 'text' | 'record' | 'stop' | 'approve' | 'events' | 'rules' | 'check'
 
 type Severities = Readonly<Record<string, Severity | 'off'>>
 
-type Text = { readonly name: string; readonly text: string; readonly cwd: string; readonly call?: Call }
+type Text = { readonly name: string; readonly text: string; readonly cwd: string; readonly session?: string; readonly call?: Call }
 
 type Stop = { readonly cwd: string; readonly session?: string; readonly reply?: string }
 
@@ -35,6 +35,16 @@ const QUESTIONS: Readonly<Record<Question, Answerer>> = {
   call: {
     root: (input) => callRoot(callOf(input)),
     answer: (input, root) => checkToolCall(callOf(input), root, severitiesOf(input)),
+  },
+  text: {
+    root: (input) => {
+      const { cwd } = textOf(input)
+      return projectRoot(cwd, cwd)
+    },
+    answer: async (input, root) => {
+      const text = textOf(input)
+      return recorded(await checkText(text, root, severitiesOf(input)), { session: text.session, subject: text.name, root })
+    },
   },
   record: {
     root: (input) => callRoot(callOf(input)),
@@ -104,7 +114,6 @@ export function answer(question: Question, input: unknown, root: string): Promis
 
 async function checkText({ name, text, cwd, call }: Text, root: string, severities: Severities): Promise<EditAnswer> {
   const settings = await loadSettings(cwd, root)
-  if (!name.startsWith('@')) throw new Error('The text question checks a message by its @-name, such as @reply or @inbox/<id>.md.')
   const { rules } = await loadRules(settings)
   const report = await checkFile(settings, withSeverities(rules, severities), name, text, { scope: 'edit', imported: async () => new Set(), ...(call === undefined ? {} : { call }) })
   return editAnswer(report)
@@ -266,6 +275,11 @@ function callOf(input: unknown): Call {
 function whoCalls(input: Readonly<Record<string, unknown>>): Omit<Call, 'tool' | 'input' | 'cwd'> {
   const fields = { session: input.session_id, agentType: input.agent_type, agentId: input.agent_id, transcriptPath: input.transcript_path }
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => typeof value === 'string' && value !== ''))
+}
+
+function textOf(input: unknown): Text {
+  if (!isRecord(input) || typeof input.cwd !== 'string' || typeof input.name !== 'string' || !input.name.startsWith('@') || typeof input.text !== 'string') throw new Error('The text question reads {"cwd", "name", "text"}, with "session_id": the text a message holds and its @-name, such as @inbox/<id>.md.')
+  return { cwd: input.cwd, name: input.name, text: input.text, ...(typeof input.session_id === 'string' && input.session_id !== '' ? { session: input.session_id } : {}) }
 }
 
 function stopOf(input: unknown): Stop {
