@@ -360,7 +360,7 @@ function readHotkeys(hotkeys) {
     throw new Error(`package.json "cmod.hotkeys" is not a map of hotkeys to their title and optional default combo. ${fix}`);
   return { hotkeys: checkHotkeys('package.json "cmod"', hotkeys) };
 }
-var coreVersion = "20.6.0";
+var coreVersion = "20.9.0";
 var oldestCmodVersion = "20.6.0";
 function hotkeyCommand(mod, hotkey) {
   return `${mod}--${hotkey}`;
@@ -2399,11 +2399,12 @@ function createSessionsClient({ name, claude, report, hearChanges, hookOn, route
     relist(next);
   };
   const keyOf = (scope) => scope.session ?? current.id;
+  const tellings = new Set;
   const subscribe = (key) => {
     if (queued.has(key))
       return;
     queued.add(key);
-    Promise.resolve().then(async () => {
+    const telling = Promise.resolve().then(async () => {
       queued.delete(key);
       const heard = (from) => [...from.get(key) ?? []].map(({ event, matcher, options, scope }) => ({ event, matcher: matcher === undefined ? undefined : sentMatcher(matcher), scope, ...options.onFailure === "refuse" ? { onFailure: "refuse" } : {}, ...options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs } }));
       const tracksTasks = [...listening.get(key) ?? [], ...deciding.get(key) ?? []].some(({ scope }) => scope.task !== undefined || scope.isEveryAgent === true);
@@ -2413,6 +2414,12 @@ function createSessionsClient({ name, claude, report, hearChanges, hookOn, route
       if (tracksTasks)
         await Promise.resolve(parentsOf(SessionId.parse(key))).catch((error) => report(`tasks:${key}`, "Could not read the tasks it listens under", error));
     });
+    tellings.add(telling);
+    telling.finally(() => tellings.delete(telling));
+  };
+  const subscribed = async () => {
+    while (tellings.size > 0)
+      await Promise.all(tellings);
   };
   const parentsOf = (session) => {
     const known = parents.get(session);
@@ -2960,6 +2967,7 @@ function createSessionsClient({ name, claude, report, hearChanges, hookOn, route
     return currentSession;
   };
   return {
+    subscribed,
     sessions: {
       get current() {
         return currentSession;
@@ -7243,8 +7251,10 @@ async function createMod(definition, runtime) {
   agentType = await failsAs("its session info did not load", async () => (await claude.session.info()).agentType);
   await failsAs("the details of its session did not load", () => followCurrent(session, undefined));
   const returned = await failsAs("its setup function threw", () => definition.setup(mod));
+  conversations?.ready();
   api = apiOf(definition.name, returned);
   await failsAs("its open panes did not load", () => area.restorePanes());
+  await client.subscribed();
   area.started();
   removeUndeclaredServices().catch((error) => report({ id: "program:services", message: "Could not stop a service it no longer runs", error }));
   return { mod, added, imports, raise: client.raise, settingsLoaded, area };
@@ -7964,7 +7974,7 @@ function oneLine(error) {
 // node_modules/@cmodjs/core/path.js
 import { basename as basename6, dirname as dirname3, extname, isAbsolute, join, normalize, relative, resolve as resolve7 } from "./cmod-vendor.js";
 
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-7fim7P/release/src/views/results.tsx
+// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-51UbS7/release/src/views/results.tsx
 var resultsView = {
   id: "results",
   title: "rulebook",
@@ -8013,10 +8023,10 @@ function Results({ reports, failures }) {
   }, `  ${failure.rule} did not run: ${failure.reason}`)))));
 }
 
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-7fim7P/release/src/state.ts
+// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-51UbS7/release/src/state.ts
 var initialState = { memory: { run: { status: "idle" }, shown: {}, refusedTurn: undefined } };
 
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-7fim7P/release/src/mod.tsx
+// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-51UbS7/release/src/mod.tsx
 var rulebook = defineMod({
   name: "rulebook",
   state: initialState,
@@ -8270,7 +8280,7 @@ function displayPath(root, file) {
   return path.startsWith("..") || isAbsolute(path) ? file : path;
 }
 
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-7fim7P/release/hooks/register.ts
+// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-51UbS7/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, rulebook, options);
   registerPermissionCheck(addHook);

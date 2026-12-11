@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.14.2]
+
+### Changed
+- rulebook runs on cmod 20.9 and needs cmod 20.9.0 or later. A new or forked session's first prompt is checked, a fork starts checking without a 55 second wait, and a fork no longer checks the turn it copied again.
+
 ## [0.14.1]
 
 ### Changed
