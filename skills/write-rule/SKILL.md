@@ -41,7 +41,7 @@ IF the project's own linter can express the check:
 rulebook reports its findings as `<linter>/<rule>` once a config's `linters` lists it.
 
 ### Cover what the rule checks with `files`
-A rule without `files` checks every Prompt. Globs are relative to the config that names the rule's plugin. `@reply` is the main Agent's final reply, `@command` each shell command an Agent runs, and any other `@` name a mod's message, such as `@inbox/**`. Only a glob that starts with `@` matches a message.
+A rule without `files` checks every Prompt. Globs are relative to the config that names the rule's plugin. `@reply` is the main Agent's final reply, `@command` each shell command an Agent runs, and any other `@` name a mod's message, such as `@inbox/**`, or a Board message, `@board/<channel>/**`. Only a glob that starts with `@` matches a message.
 Example: `files: ['**', '@reply', '@inbox/**']`
 
 ## 4. Write a pattern rule when the code's shape decides

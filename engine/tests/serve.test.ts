@@ -123,6 +123,18 @@ test("the rulebook server answers call, stop, and rules with the same JSON a fre
   expect(await ask('rules', { cwd: project })).toEqual({ status: 200, answer: rulebook(['inspect', 'rules'], '') })
 })
 
+test("the rulebook server answers text with each rule that covers the message's @-name, and a rule severity the question sends wins", async () => {
+  write(join(project, 'rulebook.config.ts'), "export default { rules: { 'global/block-em-dashes': { files: ['@inbox/**'] } } }\n")
+  const item = { cwd: project, name: '@inbox/6649fe37-12.md', text: `Ship it ${EM_DASH} today.` }
+  expect(await ask('text', item)).toEqual({ status: 200, answer: rulebook(['text'], JSON.stringify(item), project, ASK) })
+  expect(await ask('text', item)).toMatchObject({ status: 200, answer: { refuse: `Inbox refused. Fix every error, then send it again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Ship it ${EM_DASH} today.` } })
+  await ask('text', { ...item, session_id: 'session-1' })
+  expect(await ask('text', { ...item, session_id: 'session-1' })).toMatchObject({ status: 200, answer: { refuse: expect.stringMatching(/^Refused again \(attempt 2\)/) } })
+  expect(await ask('text', { ...item, name: '@board/general/6649fe37-12.md' })).toEqual({ status: 200, answer: { failures: [], findings: [] } })
+  expect(await ask('text', { ...item, rules: { 'global/block-em-dashes': 'off' } })).toEqual({ status: 200, answer: { failures: [], findings: [] } })
+  expect(await ask('text', { ...item, name: 'inbox.md' })).toMatchObject({ status: 500 })
+})
+
 test('the rulebook server answers check with what rulebook check prints for the files named or the text on stdin, in a fresh process, and its exit code', async () => {
   write(join(project, 'Claude.md'), `Run it ${EM_DASH} now.\nIt probably works.\n`)
   write(join(project, 'docs', 'Claude.md'), 'A fact.\n')

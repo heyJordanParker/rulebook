@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { defineMod, Prompt, providers, Reply, sessions, type SubagentId, ToolCall, ToolResult } from '../node_modules/@cmodjs/core/mod.js'
+import { type BoardMessage, type BoardWrite, defineMod, Prompt, providers, Reply, sessions, type SubagentId, ToolCall, ToolResult } from '../node_modules/@cmodjs/core/mod.js'
 import { testMod } from '../node_modules/@cmodjs/core/testing.js'
 import { rulebook } from '../src/mod.js'
 import type { RulebookCheck, RuleSeverity } from '../types/index.js'
@@ -52,7 +52,7 @@ function served(tested: Tested, answers: () => Answers): void {
   tested.fakes.http.fetch = async (url, init) => {
     const question = url.slice('http://localhost/'.length)
     const { input } = JSON.parse(String(init?.body)) as { readonly input: Input }
-    const given = answers()[question] ?? { call: NOTHING, record: {}, stop: NOTHING }[question]
+    const given = answers()[question] ?? { call: NOTHING, text: NOTHING, record: {}, stop: NOTHING }[question]
     const answer = typeof given === 'function' ? (given as (input: Input) => unknown)(input) : given
     if (answer instanceof Failed) return { status: 500, ok: false, headers: {}, text: answer.text }
     return { status: 200, ok: true, headers: {}, text: JSON.stringify(answer) }
@@ -187,6 +187,52 @@ test('the rules load again at the next check after a rulebook config or rule fil
   expect(inspections(tested)).toBe(1)
   expect(await tested.raise.beforeSessionStart({ source: 'compact' })).toEqual({ note: "- Don't write em dashes.\n- State a claim only once you checked it." })
   expect(inspections(tested)).toBe(2)
+})
+
+function boardMessage(id: string, channel: string): BoardMessage {
+  return { id, channel, text: 'An item.', re: null, replyTo: null, thread: id, labels: {}, reactions: {}, by: { actor: 'test-session', principal: 'test-session', profile: null }, noSync: false, createdAt: '2026-12-11T00:00:00.000Z', editedAt: null, deleted: false, attachments: [], links: [], version: 1, revision: 1, author: { kind: 'session', handle: 'test-session', name: 'test-session', avatar: null } }
+}
+
+async function boarded(answers: Answers, channels: Readonly<Record<string, string>>) {
+  const tested = testMod(rulebook, { projectRoot: '/work' })
+  served(tested, () => answers)
+  const { call } = tested.fakes.cmod
+  if (call === undefined) throw new Error('The test kit fakes no cmod.call.')
+  tested.fakes.cmod.call = async (input) => {
+    const { method, input: asked } = input as { readonly method: string; readonly input: { readonly interface?: string; readonly method?: string; readonly args?: readonly string[] } }
+    if (method !== 'cmod:provided' || asked.interface !== 'cmod/Board' || asked.method !== 'thread') return call(input)
+    const id = asked.args?.[1] ?? ''
+    return { message: boardMessage(id, channels[id] ?? ''), replies: [], cursor: '' }
+  }
+  await tested.start()
+  await tested.settle()
+  const listened = tested.calls.find(({ call: named, args }) => named === 'cmod.call' && (args[0] as { readonly method?: string }).method === 'cmod:listenProvided')
+  const id = (listened?.args[0] as { readonly input: { readonly id: string } }).input.id
+  const write = async (payload: BoardWrite) => ((await tested.fire('cmod.call', { to: 'rulebook', method: 'cmod:heard', input: { id, payload }, caller: 'cmod' } as never)) as { readonly value: unknown }).value
+  return { tested, write }
+}
+
+test("an agent's Board post, reply, and edit is checked as the message its channel names, an inbox item as @inbox/<thread>.md, and a refusal stops the write", async () => {
+  const text = (input: Input) => (String(input.text).includes(EM_DASH) ? { refuse: REFUSAL(String(input.text)), ...NOTHING } : NOTHING)
+  const { tested, write } = await boarded({ rules: LISTING, text }, { '6649fe37-12': 'inbox:', '6649fe37-30': 'deploys/web' })
+  expect(await write({ session: 'test-session', action: 'post', target: 'inbox:', text: `Ship it ${EM_DASH} today.` })).toEqual({ refuse: REFUSAL(`Ship it ${EM_DASH} today.`) })
+  expect(await write({ session: 'test-session', action: 'reply', target: '6649fe37-12', text: 'Shipped.' })).toBeNull()
+  expect(await write({ session: 'test-session', action: 'edit', target: '6649fe37-30', text: `Deployed ${EM_DASH} green.` })).toEqual({ refuse: REFUSAL(`Deployed ${EM_DASH} green.`) })
+  await write({ session: 'test-session', action: 'post', target: 'linear:ENG', text: 'A ticket.' })
+  expect(asked(tested, 'text').map(({ input }) => input)).toEqual([
+    { cwd: '/work', session_id: 'test-session', name: '@inbox/new.md', text: `Ship it ${EM_DASH} today.`, rules: {} },
+    { cwd: '/work', session_id: 'test-session', name: '@inbox/6649fe37-12.md', text: 'Shipped.', rules: {} },
+    { cwd: '/work', session_id: 'test-session', name: '@board/deploys/web/6649fe37-30.md', text: `Deployed ${EM_DASH} green.`, rules: {} },
+    { cwd: '/work', session_id: 'test-session', name: '@linear/ENG/new.md', text: 'A ticket.', rules: {} },
+  ])
+})
+
+test("another session's Board write, and every write while RULEBOOK=0, goes through unchecked", async () => {
+  const { tested, write } = await boarded({ rules: LISTING, text: { refuse: 'Refused.', ...NOTHING } }, {})
+  expect(await write({ session: 'other-session', action: 'post', target: 'inbox:', text: 'x' })).toBeNull()
+  tested.fakes.process.run = async () => printed('RULEBOOK=0\0PATH=/usr/bin\0')
+  expect(await write({ session: 'test-session', action: 'post', target: 'inbox:', text: 'x' })).toBeNull()
+  expect(asked(tested, 'text')).toEqual([])
 })
 
 test('a refusal from rulebook refuses the edit with its text', async () => {
