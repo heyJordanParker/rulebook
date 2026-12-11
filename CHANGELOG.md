@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.13.7]
+
+### Fixed
+- rulebook needs cmod 20.3.0 or later. On cmod 20.2, rulebook 0.13.6 could install and then check no edit and no reply, because only cmod 20.3.0 lets a check ask cmod before a tool runs or a turn ends.
+
 ## [0.13.6]
 
 ### Changed

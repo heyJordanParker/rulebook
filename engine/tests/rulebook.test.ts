@@ -395,7 +395,7 @@ console.log('{"type":"result","is_error":false,"structured_output":{"findings":[
   const started = readFileSync(starts, 'utf8').trim().split('\n').map(Number)
   expect(started).toHaveLength(6)
   expect(Math.max(...started) - Math.min(...started)).toBeLessThan(1_000)
-}, 30_000)
+})
 
 test('a pattern rule flags each match of its ast-grep rule at its first line, and never a comment or a string', () => {
   write(join(project, 'rulebook.config.ts'), `export default { files: ['src/**/*.ts'] }\n`)
@@ -807,7 +807,7 @@ test('a Write that rewrites every line of a 10,000-line file answers within 5 s,
   const answer = edit('Write', { file_path: file, content: lines('New') })
   expect(performance.now() - started).toBeLessThan(5_000)
   expect(answer.refuse).toBe(`Edit to notes.txt refused. Fix every error, then edit again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} now.`)
-}, 30_000)
+})
 
 test('a later rules setting merges over an earlier one key by key, and a severity written as a string sets only the severity', () => {
   const dash = String.fromCharCode(0x2014)
@@ -882,7 +882,7 @@ test("rulebook check --staged refuses a type error the commit causes in a caller
     ].join('\n\n') + '\n',
     stderr: '',
   })
-}, 30_000)
+})
 
 function importingProject(): void {
   write(join(project, 'rulebook.config.ts'), "export default { linters: ['oxlint'] }\n")
