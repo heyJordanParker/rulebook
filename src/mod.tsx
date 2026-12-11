@@ -41,11 +41,12 @@ export const rulebook = defineMod({
 
     let environment: Promise<Readonly<Record<string, string>>> | undefined
     const environmentNow = (): Promise<Readonly<Record<string, string>>> => {
-      environment ??= environmentOf().catch((error: unknown) => {
-        environment = undefined
-        throw error
+      const shared = (environment ??= environmentOf())
+      return shared.catch(() => {
+        if (environment !== shared && environment !== undefined) return environment
+        environment = environmentOf()
+        return environment
       })
-      return environment
     }
     const asked = async <Answered,>(question: string, input: object, signal?: AbortSignal): Promise<Answered> => {
       const body = JSON.stringify({ input, environment: await environmentNow() })

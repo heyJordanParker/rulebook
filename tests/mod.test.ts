@@ -119,6 +119,18 @@ test("an agent's write asks the call question of the one rulebook server, over t
   expect(tested.calls.filter(({ call }) => call === 'process.run').map(({ args }) => args[0])).toEqual([['env', '-0']])
 })
 
+test("a hook still gets its rules when the environment read it shares was killed with another hook's call", async () => {
+  const tested = serving({ rules: LISTING }, { projectRoot: '/work' })
+  let reads = 0
+  tested.fakes.process.run = async () => {
+    reads += 1
+    if (reads === 1) throw new Error('$.process.run(env) aborted')
+    return printed(Object.entries(ENVIRONMENT).map(([name, value]) => `${name}=${value}\0`).join(''))
+  }
+  expect(await tested.raise.beforeSessionStart({ source: 'startup' })).toEqual({ note: "- Don't write em dashes." })
+  expect(reads).toBe(2)
+})
+
 test('RULEBOOK=0 in the session environment turns every check off, as it turns off the rulebook hook', async () => {
   const tested = serving({ rules: LISTING, call: { refuse: 'Refused.', ...NOTHING } }, { projectRoot: '/work' })
   tested.fakes.process.run = async () => printed('RULEBOOK=0\0PATH=/usr/bin\0')
