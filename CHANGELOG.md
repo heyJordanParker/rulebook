@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.14.1]
+
+### Changed
+- rulebook runs on cmod 20.6 and needs cmod 20.6.0 or later. A session that starts while cmod installs now checks its Board posts, replies, and edits from its first write.
+
 ## [0.14.0]
 
 ### Added
