@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.13.3]
+
+### Changed
+- rulebook runs on cmod 19 and needs cmod 18.1.0 or later. Every subagent still sees its rules and has its edits checked, through cmod 19's `sessions.current.agents`.
+
 ## [0.13.2]
 
 ### Fixed
