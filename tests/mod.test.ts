@@ -194,21 +194,12 @@ function boardMessage(id: string, channel: string): BoardMessage {
 }
 
 async function boarded(answers: Answers, channels: Readonly<Record<string, string>>) {
-  const tested = testMod(rulebook, { projectRoot: '/work' })
+  const thread = async (_as: string | null, id: string) => ({ message: boardMessage(id, channels[id] ?? ''), replies: [], cursor: '' })
+  const tested = testMod(rulebook, { projectRoot: '/work', providers: [{ name: 'cmod/Board', mod: 'cmod', program: 'cmod', methods: { thread } }] })
   served(tested, () => answers)
-  const { call } = tested.fakes.cmod
-  if (call === undefined) throw new Error('The test kit fakes no cmod.call.')
-  tested.fakes.cmod.call = async (input) => {
-    const { method, input: asked } = input as { readonly method: string; readonly input: { readonly interface?: string; readonly method?: string; readonly args?: readonly string[] } }
-    if (method !== 'cmod:provided' || asked.interface !== 'cmod/Board' || asked.method !== 'thread') return call(input)
-    const id = asked.args?.[1] ?? ''
-    return { message: boardMessage(id, channels[id] ?? ''), replies: [], cursor: '' }
-  }
   await tested.start()
   await tested.settle()
-  const listened = tested.calls.find(({ call: named, args }) => named === 'cmod.call' && (args[0] as { readonly method?: string }).method === 'cmod:listenProvided')
-  const id = (listened?.args[0] as { readonly input: { readonly id: string } }).input.id
-  const write = async (payload: BoardWrite) => ((await tested.fire('cmod.call', { to: 'rulebook', method: 'cmod:heard', input: { id, payload }, caller: 'cmod' } as never)) as { readonly value: unknown }).value
+  const write = async (payload: BoardWrite) => (await tested.providers[0].ask('Post', payload))[0]
   return { tested, write }
 }
 
@@ -216,7 +207,7 @@ test("an agent's Board post, reply, and edit is checked as the message its chann
   const text = (input: Input) => (String(input.text).includes(EM_DASH) ? { refuse: REFUSAL(String(input.text)), ...NOTHING } : NOTHING)
   const { tested, write } = await boarded({ rules: LISTING, text }, { '6649fe37-12': 'inbox:', '6649fe37-30': 'deploys/web' })
   expect(await write({ session: 'test-session', action: 'post', target: 'inbox:', text: `Ship it ${EM_DASH} today.` })).toEqual({ refuse: REFUSAL(`Ship it ${EM_DASH} today.`) })
-  expect(await write({ session: 'test-session', action: 'reply', target: '6649fe37-12', text: 'Shipped.' })).toBeNull()
+  expect(await write({ session: 'test-session', action: 'reply', target: '6649fe37-12', text: 'Shipped.' })).toBeUndefined()
   expect(await write({ session: 'test-session', action: 'edit', target: '6649fe37-30', text: `Deployed ${EM_DASH} green.` })).toEqual({ refuse: REFUSAL(`Deployed ${EM_DASH} green.`) })
   await write({ session: 'test-session', action: 'post', target: 'linear:ENG', text: 'A ticket.' })
   expect(asked(tested, 'text').map(({ input }) => input)).toEqual([
@@ -229,9 +220,9 @@ test("an agent's Board post, reply, and edit is checked as the message its chann
 
 test("another session's Board write, and every write while RULEBOOK=0, goes through unchecked", async () => {
   const { tested, write } = await boarded({ rules: LISTING, text: { refuse: 'Refused.', ...NOTHING } }, {})
-  expect(await write({ session: 'other-session', action: 'post', target: 'inbox:', text: 'x' })).toBeNull()
+  expect(await write({ session: 'other-session', action: 'post', target: 'inbox:', text: 'x' })).toBeUndefined()
   tested.fakes.process.run = async () => printed('RULEBOOK=0\0PATH=/usr/bin\0')
-  expect(await write({ session: 'test-session', action: 'post', target: 'inbox:', text: 'x' })).toBeNull()
+  expect(await write({ session: 'test-session', action: 'post', target: 'inbox:', text: 'x' })).toBeUndefined()
   expect(asked(tested, 'text')).toEqual([])
 })
 
