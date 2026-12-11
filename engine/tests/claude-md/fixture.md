@@ -1,5 +1,5 @@
 ---
-title: @frontmatter.md
+title: "@frontmatter.md"
 ---
 # Sub rules
 
