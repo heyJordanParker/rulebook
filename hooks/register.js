@@ -7921,7 +7921,7 @@ function oneLine(error) {
 // node_modules/@cmodjs/core/path.js
 import { basename as basename6, dirname as dirname3, extname, isAbsolute, join, normalize, relative, resolve as resolve7 } from "./cmod-vendor.js";
 
-// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-JF9jUW/release/src/views/results.tsx
+// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-TiV62U/release/src/views/results.tsx
 var resultsView = {
   id: "results",
   title: "rulebook",
@@ -7970,10 +7970,10 @@ function Results({ reports, failures }) {
   }, `  ${failure.rule} did not run: ${failure.reason}`)))));
 }
 
-// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-JF9jUW/release/src/state.ts
+// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-TiV62U/release/src/state.ts
 var initialState = { memory: { run: { status: "idle" }, shown: {}, refusedTurn: undefined } };
 
-// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-JF9jUW/release/src/mod.tsx
+// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-TiV62U/release/src/mod.tsx
 var rulebook = defineMod({
   name: "rulebook",
   state: initialState,
@@ -8210,7 +8210,7 @@ function displayPath(root, file) {
   return path.startsWith("..") || isAbsolute(path) ? file : path;
 }
 
-// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-JF9jUW/release/hooks/register.ts
+// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-TiV62U/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, rulebook, options);
   registerPermissionCheck(addHook);
