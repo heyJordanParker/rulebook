@@ -16,6 +16,6 @@
     "types"
   ],
   "dependencies": {
-    "@cmodjs/core": "^19.0.3"
+    "@cmodjs/core": "^20.1.0"
   }
 }
