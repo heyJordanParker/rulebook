@@ -9251,7 +9251,7 @@ function splitWords(args) {
 function oneLine(error) {
   return messageOf(error).replace(/\s*\n\s*/g, " ");
 }
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-8Q2BMj/release/src/views/results.tsx
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-432SAc/release/src/views/results.tsx
 var resultsView = {
   id: "results",
   title: "rulebook",
@@ -9300,10 +9300,10 @@ function Results({ reports, failures }) {
   }, `  ${failure.rule} did not run: ${failure.reason}`)))));
 }
 
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-8Q2BMj/release/src/state.ts
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-432SAc/release/src/state.ts
 var initialState = { memory: { run: { status: "idle" }, shown: {}, refusedTurn: undefined } };
 
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-8Q2BMj/release/src/mod.tsx
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-432SAc/release/src/mod.tsx
 var rulebook = defineMod({
   name: "rulebook",
   state: initialState,
@@ -9312,11 +9312,13 @@ var rulebook = defineMod({
     const server = mod.use(program({ command: ["rulebook", "__run_server"], singleInstance: true }));
     let environment;
     const environmentNow = () => {
-      environment ??= environmentOf().catch((error) => {
-        environment = undefined;
-        throw error;
+      const shared = environment ??= environmentOf();
+      return shared.catch(() => {
+        if (environment !== shared && environment !== undefined)
+          return environment;
+        environment = environmentOf();
+        return environment;
       });
-      return environment;
     };
     const asked = async (question, input, signal) => {
       const body = JSON.stringify({ input, environment: await environmentNow() });
@@ -9538,7 +9540,7 @@ function displayPath(root, file) {
   return path.startsWith("..") || ye(path) ? file : path;
 }
 
-// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-8Q2BMj/release/hooks/register.ts
+// ../../../../../private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/cmod-publish-rulebook-432SAc/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, rulebook, options);
   registerPermissionCheck(addHook);

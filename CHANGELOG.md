@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.13.4]
+
+### Fixed
+- A session start or tool call no longer fails with `$.process.run(env) aborted` when Claude Code killed the environment read another hook started. rulebook reads the environment again for every hook that was waiting on it.
+
 ## [0.13.3]
 
 ### Changed
