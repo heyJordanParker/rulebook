@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.13.8]
+
+### Changed
+- rulebook runs on cmod 20.4 and needs cmod 20.4.0 or later. Every rule, refusal, and subagent check works as before.
+
 ## [0.13.7]
 
 ### Fixed
