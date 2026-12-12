@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.14.3]
+
+### Fixed
+- The rulebook server frees the syntax trees of the files it checks. It held up to 8 GB after a day of checks, and now stays under 100 MB.
+
 ## [0.14.2]
 
 ### Changed
