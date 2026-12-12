@@ -7,7 +7,7 @@ import { COMMAND, CONFIG_FILE, FINISH, globalConfigFile, isRecord, isSeverity, i
 import { checkEdit, EDIT_TOOLS, editedFile, editRoot, fileRoot, realFile } from './edit.ts'
 import { filesBySettings, importedFiles, listedFiles, loadImportedFiles, projectFiles, ruleTestFiles } from './files.ts'
 import { checkOutput, type CheckOutput, editAnswer, type EditAnswer } from './report.ts'
-import { type LoadedRule, loadRules, severityOf, withSeverities } from './rules.ts'
+import { collectTrees, type LoadedRule, loadRules, severityOf, withSeverities } from './rules.ts'
 import { approve, editStep, events, finishText, recorded, recordStep } from './state.ts'
 
 export type Question = 'call' | 'text' | 'record' | 'stop' | 'approve' | 'events' | 'rules' | 'check'
@@ -158,6 +158,7 @@ async function checkProject({ cwd, skip, isJson, files, base }: Checked, root: s
     const own = displayPath(settings, file).startsWith('@') ? settings : await loadSettings(dirname(file), root)
     const report = await checkFile(own, await rulesOf(own), file, await Bun.file(file).text(), { scope: 'all', imported, skip })
     if (report === undefined && named !== undefined) throw new Error(`${file} is not a Prompt, a rule test, a pattern rule, or a file a rule's files cover.`)
+    await collectTrees()
     return report
   }))
   const examples = examined?.length === 0 ? [] : await exampleReports(settings, rules, examined === undefined ? undefined : new Set(examined))

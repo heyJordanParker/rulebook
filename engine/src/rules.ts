@@ -83,7 +83,26 @@ const INTERPRETERS: Readonly<Record<string, string>> = {
   php: 'php', lua: 'lua', luajit: 'lua', 'rust-script': 'rust',
 }
 
+const TREE_BUDGET = 500_000
+
 let astGrep: Promise<typeof import('@ast-grep/napi')> | undefined
+let parsedSinceCollection = 0
+
+type Parse = (typeof import('@ast-grep/napi'))['parse']
+
+function treeOf(parse: Parse, language: string, text: string): SgNode {
+  parsedSinceCollection += text.length
+  return parse(language, text).root()
+}
+
+export async function collectTrees(): Promise<void> {
+  if (parsedSinceCollection < TREE_BUDGET) return
+  parsedSinceCollection = 0
+  Bun.gc(true)
+  await new Promise((resolve) => setImmediate(resolve))
+  Bun.gc(true)
+  await new Promise((resolve) => setImmediate(resolve))
+}
 
 const loadedRules = new WeakMap<Settings, Promise<Rules>>()
 
@@ -195,7 +214,7 @@ async function parsed({ text, lines, shell }: Text, language: string | undefined
     text,
     lines,
     get ast() {
-      root ??= parse(language, text).root()
+      root ??= treeOf(parse, language, text)
       return root
     },
   }
@@ -233,7 +252,7 @@ async function ownKinds(language: string, kinds: readonly string[]): Promise<rea
     let isOwn = kindsOfLanguages.get(key)
     if (isOwn === undefined) {
       try {
-        parse(language, '').root().findAll({ rule: { kind } })
+        treeOf(parse, language, '').findAll({ rule: { kind } })
         isOwn = true
       } catch {
         isOwn = false
@@ -315,11 +334,11 @@ async function patternRule(id: string, source: string): Promise<StaticRule> {
   const matcher = { rule: rule.rule } as NapiConfig
   const { parse } = await (astGrep ??= loadAstGrep())
   try {
-    parse(language, '').root().findAll(matcher)
+    treeOf(parse, language, '').findAll(matcher)
   } catch (error) {
     fail(`ast-grep refuses the rule: ${error instanceof Error ? error.message : String(error)}`)
   }
-  return { ...common, examples: examples('code'), kind: 'static', check: ({ text }) => parse(language, text).root().findAll(matcher).map((node) => ({ line: node.range().start.line + 1 })) }
+  return { ...common, examples: examples('code'), kind: 'static', check: ({ text }) => treeOf(parse, language, text).findAll(matcher).map((node) => ({ line: node.range().start.line + 1 })) }
 }
 
 function examplesOf(source: string, rule: Readonly<Record<string, unknown>>, key: 'valid' | 'invalid'): readonly string[] {

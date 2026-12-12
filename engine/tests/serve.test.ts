@@ -199,6 +199,19 @@ test.if(process.platform === 'darwin')("the rulebook server frees each worker it
   expect(later - settled).toBeLessThan(100 * 1024)
 })
 
+test.if(process.platform === 'darwin')('the rulebook server frees the syntax trees of the files it checks: 150 writes of a 100 KB TypeScript file keep its physical footprint under 300 MB', async () => {
+  write(join(home, 'config', 'rulebook', 'rules', 'block-any.ts'), "export default { description: 'Type it.', files: ['**/*.ts'], create: (context) => ({ predefined_type: (node) => { if (node.text() === 'any') context.report({ node }) } }) }\n")
+  const code = 'export function sum(values: readonly number[]): number {\n  return values.reduce((total, value) => total + value, 0)\n}\n'.repeat(1_000)
+  const footprints: number[] = []
+  for (let edit = 1; edit <= 150; edit += 1) {
+    expect(await ask('call', written(join(project, 'src', 'sum.ts'), `${code}// ${edit}\n`))).toEqual({ status: 200, answer: { failures: [], findings: [] } })
+    footprints.push(footprintKilobytes(server.pid))
+  }
+  const highest = Math.max(...footprints)
+  console.log(`highest physical footprint of the rulebook server over 150 writes: ${Math.round(highest / 1024)} MB`)
+  expect(highest).toBeLessThan(300 * 1024)
+})
+
 test('two projects with different configs, checked through one server, each get only their own rules', async () => {
   const other = join(home, 'other')
   mkdirSync(other)

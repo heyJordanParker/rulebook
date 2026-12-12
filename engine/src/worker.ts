@@ -4,6 +4,7 @@ import { claudeConfigFolder, userMemoryPaths } from './claude-md.ts'
 import { settingsSources } from './config.ts'
 import { importSources } from './files.ts'
 import { answer, type Question } from './questions.ts'
+import { collectTrees } from './rules.ts'
 
 declare const self: Worker
 
@@ -18,6 +19,7 @@ self.onmessage = async ({ data: { id, question, input, root } }: MessageEvent<As
   } catch (error) {
     postMessage({ id, error: error instanceof Error ? error.message : String(error), watched: watchedPaths() } satisfies Answered)
   }
+  await collectTrees()
 }
 
 function watchedPaths(): readonly string[] {

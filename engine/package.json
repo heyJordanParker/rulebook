@@ -1,6 +1,6 @@
 {
   "name": "@cmodjs/rulebook",
-  "version": "0.14.2",
+  "version": "0.14.3",
   "description": "Checks every file, reply, tool call, and commit against your rules and linters before it lands.",
   "license": "MIT",
   "type": "module",
