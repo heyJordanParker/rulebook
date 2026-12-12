@@ -10,7 +10,7 @@
 
 - `src/` is the Claude Code mod. It asks the shared engine server about each event it checks, over the socket the `rulebook` program starts.
 - `engine/` is the TypeScript engine and the npm package `@cmodjs/rulebook`: configs, rules, linters, and the server.
-- `cli/` is the Rust program `rulebook`. It embeds the compiled engine, shares one engine server over a Unix socket, and answers every harness's hooks. `cli/Claude.md` holds its facts.
+- `cli/` is the Rust program `rulebook`. It embeds the compiled engine, shares one engine server over a Unix socket, and answers every harness's hooks. `cli/CLAUDE.md` holds its facts.
 
 `.claude/CLAUDE.md` holds the decisions behind each part.
 

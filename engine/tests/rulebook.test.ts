@@ -52,7 +52,7 @@ beforeEach(() => {
   mkdirSync(project)
   Bun.spawnSync(['git', 'init', '-q'], { cwd: project })
   write(join(home, 'config', 'rulebook', 'rulebook.config.ts'), `import { defineConfig, recommended } from '@cmodjs/rulebook'
-export default defineConfig({ extends: [recommended], plugins: { global: './rules' }, files: ['**/Claude.md'], tests: ['tests/*.md'] })
+export default defineConfig({ extends: [recommended], plugins: { global: './rules' }, files: ['**/CLAUDE.md'], tests: ['tests/*.md'] })
 `)
   write(join(home, 'config', 'rulebook', 'rules', 'block-em-dashes.ts'), EM_DASH_RULE)
   write(join(home, 'config', 'rulebook', 'rules', 'block-hedging.ts'), HEDGING_RULE)
@@ -115,14 +115,14 @@ function edit(tool: string, input: Record<string, unknown>, claude?: string) {
 const NOTHING = { failures: [], findings: [] }
 
 test('an error refuses the edit and names the rule and the line', () => {
-  const answer = edit('Write', { file_path: join(project, 'Claude.md'), content: '# Facts\n\nRun it — it restows.\n' })
-  expect(answer.refuse).toBe('Edit to Claude.md refused. Fix every error, then edit again.\n\n  3  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it — it restows.')
+  const answer = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: '# Facts\n\nRun it — it restows.\n' })
+  expect(answer.refuse).toBe('Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  3  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it — it restows.')
 })
 
 test('a warning lets the edit land and tells the agent', () => {
-  const answer = edit('Write', { file_path: join(project, 'Claude.md'), content: 'It probably works.\n' })
+  const answer = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'It probably works.\n' })
   expect(answer).toEqual({
-    note: 'Edit to Claude.md allowed with warnings:\n\n  1  warning  global/block-hedging  Check the claim, then state it.\n     > It probably works.',
+    note: 'Edit to CLAUDE.md allowed with warnings:\n\n  1  warning  global/block-hedging  Check the claim, then state it.\n     > It probably works.',
     failures: [],
     findings: [{ rule: 'global/block-hedging', line: 1, level: 'warning', message: 'Check the claim, then state it.', quote: 'It probably works.', isExisting: false }],
   })
@@ -133,24 +133,24 @@ test('a file outside every config files is not checked', () => {
 })
 
 test('an error already in the file is a warning, unless existingErrors makes it an error, and the answer counts it in one line', () => {
-  const file = write(join(project, 'Claude.md'), 'Old line — here.\nSecond line.\n')
+  const file = write(join(project, 'CLAUDE.md'), 'Old line — here.\nSecond line.\n')
   const answer = edit('Edit', { file_path: file, old_string: 'Second line.', new_string: 'Second line, now edited.' })
   expect(answer.refuse).toBeUndefined()
-  expect(answer.note).toBe('Edit to Claude.md allowed with warnings:\n\n1 warning in this file was there before this edit. `rulebook check Claude.md` lists it.')
+  expect(answer.note).toBe('Edit to CLAUDE.md allowed with warnings:\n\n1 warning in this file was there before this edit. `rulebook check CLAUDE.md` lists it.')
 
   write(join(project, 'rulebook.config.ts'), `export default { existingErrors: 'error' }\n`)
-  expect(edit('Edit', { file_path: file, old_string: 'Second line.', new_string: 'Second line, now edited.' }).refuse).toBe('Edit to Claude.md refused. Fix every error, then edit again.\n\n1 error in this file was there before this edit. `rulebook check Claude.md` lists it.')
+  expect(edit('Edit', { file_path: file, old_string: 'Second line.', new_string: 'Second line, now edited.' }).refuse).toBe('Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n1 error in this file was there before this edit. `rulebook check CLAUDE.md` lists it.')
 })
 
 test('an edit that adds one em dash to a file holding 5 old ones refuses with the one new line quoted and the count line', () => {
-  const file = write(join(project, 'Claude.md'), [1, 2, 3, 4, 5].map((step) => `Step ${step} \u2014 old.`).join('\n') + '\nRun it now.\n')
+  const file = write(join(project, 'CLAUDE.md'), [1, 2, 3, 4, 5].map((step) => `Step ${step} \u2014 old.`).join('\n') + '\nRun it now.\n')
   const answer = edit('Edit', { file_path: file, old_string: 'Run it now.', new_string: 'Run it \u2014 now.' })
-  expect(answer.refuse).toBe('Edit to Claude.md refused. Fix every error, then edit again.\n\n  6  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it \u2014 now.\n\n5 more warnings in this file were there before this edit. `rulebook check Claude.md` lists them.')
+  expect(answer.refuse).toBe('Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  6  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it \u2014 now.\n\n5 more warnings in this file were there before this edit. `rulebook check CLAUDE.md` lists them.')
   expect(answer.findings).toHaveLength(6)
 })
 
 test('a MultiEdit is checked as the file reads after every replacement', () => {
-  const file = write(join(project, 'Claude.md'), 'One.\nTwo.\n')
+  const file = write(join(project, 'CLAUDE.md'), 'One.\nTwo.\n')
   const answer = edit('MultiEdit', { file_path: file, edits: [{ old_string: 'One.', new_string: 'One — more.' }, { old_string: 'Two.', new_string: 'Two.' }] })
   expect(answer.refuse).toContain('1  error  global/block-em-dashes')
 })
@@ -161,8 +161,8 @@ export default defineConfig({ plugins: { app: './rules' }, rules: { 'global/bloc
 `)
   const dash = String.fromCharCode(0x2014)
   write(join(project, 'rules','block-npm-run.ts'), lineRule('Run just, never npm run.', 'npm run', "message: 'Run just.', "))
-  const answer = edit('Write', { file_path: join(project, 'Claude.md'), content: `Run it ${dash} probably.\nRun npm run migrate.\n` })
-  expect(answer.refuse).toBe(`Edit to Claude.md refused. Fix every error, then edit again.\n\n  2  error  app/block-npm-run  Run just.\n     > Run npm run migrate.\n\nWarnings:\n  1  warning  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} probably.`)
+  const answer = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: `Run it ${dash} probably.\nRun npm run migrate.\n` })
+  expect(answer.refuse).toBe(`Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  2  error  app/block-npm-run  Run just.\n     > Run npm run migrate.\n\nWarnings:\n  1  warning  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} probably.`)
 })
 
 test("a file in packages/a/ with its own rulebook.config.ts uses that config plus the global config, and not the root's, unless it extends the root's", () => {
@@ -170,9 +170,9 @@ test("a file in packages/a/ with its own rulebook.config.ts uses that config plu
   write(join(project, 'rulebook.config.ts'), `export default { rules: { 'global/block-em-dashes': 'off' } }\n`)
   write(join(project, 'packages', 'a', 'rulebook.config.ts'), `export default { files: ['**/*.md'] }\n`)
   const nested = join(project, 'packages', 'a', 'docs', 'x.md')
-  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: `Run it ${dash} now.\n` })).toEqual(NOTHING)
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: `Run it ${dash} now.\n` })).toEqual(NOTHING)
   expect(edit('Write', { file_path: nested, content: `Run it ${dash} now.\n` }).refuse).toBe(`Edit to packages/a/docs/x.md refused. Fix every error, then edit again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} now.`)
-  write(join(project, 'Claude.md'), `Run it ${dash} now.\n`)
+  write(join(project, 'CLAUDE.md'), `Run it ${dash} now.\n`)
   write(nested, `Run it ${dash} now.\n`)
   write(join(project, 'notes', 'y.md'), `Run it ${dash} now.\n`)
   expect(rulebook(['check', '--skip=agentic']).stdout).toBe(`packages/a/docs/x.md\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} now.\n\n1 error, 0 warnings in 2 files\n`)
@@ -185,17 +185,17 @@ test("a file in packages/a/ with its own rulebook.config.ts uses that config plu
 test("a project with no config of its own, under a folder that holds one, uses that folder's config plus the global config, until the project holds its own", () => {
   const dash = String.fromCharCode(0x2014)
   write(join(home, 'rulebook.config.ts'), `export default { rules: { 'global/block-em-dashes': 'warn' } }\n`)
-  const answer = edit('Write', { file_path: join(project, 'Claude.md'), content: `Run it ${dash} probably.\n` })
+  const answer = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: `Run it ${dash} probably.\n` })
   expect(answer.refuse).toBeUndefined()
   expect(answer.findings).toEqual([
     { rule: 'global/block-em-dashes', line: 1, level: 'warning', message: 'Split the sentence at the em dash.', quote: `Run it ${dash} probably.`, isExisting: false },
     { rule: 'global/block-hedging', line: 1, level: 'warning', message: 'Check the claim, then state it.', quote: `Run it ${dash} probably.`, isExisting: false },
   ])
-  write(join(project, 'Claude.md'), `Run it ${dash} now.\n`)
-  expect(rulebook(['check', '--skip=agentic']).stdout).toBe(`Claude.md\n  1  warning  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} now.\n\n0 errors, 1 warning in 1 file\n`)
+  write(join(project, 'CLAUDE.md'), `Run it ${dash} now.\n`)
+  expect(rulebook(['check', '--skip=agentic']).stdout).toBe(`CLAUDE.md\n  1  warning  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} now.\n\n0 errors, 1 warning in 1 file\n`)
 
   write(join(project, 'rulebook.config.ts'), 'export default {}\n')
-  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: `Run it ${dash} again.\n` }).refuse).toBe(`Edit to Claude.md refused. Fix every error, then edit again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} again.`)
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: `Run it ${dash} again.\n` }).refuse).toBe(`Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} again.`)
 })
 
 test("extends: ['../rulebook.config.ts'] merges the global config, then each extends entry, then the config's own keys, so a later rules setting turns an inherited rule to 'warn'", () => {
@@ -203,7 +203,7 @@ test("extends: ['../rulebook.config.ts'] merges the global config, then each ext
   write(join(project, 'rulebook.config.ts'), `export default { plugins: { app: './rules' }, rules: { 'global/block-em-dashes': 'off', 'global/block-hedging': 'error' } }\n`)
   write(join(project, 'rules','block-npm-run.ts'), lineRule('Run just, never npm run.', 'npm run', "message: 'Run just.', "))
   write(join(project, 'a', 'rulebook.config.ts'), `export default { extends: ['../rulebook.config.ts'], rules: { 'global/block-em-dashes': 'warn' } }\n`)
-  const answer = edit('Write', { file_path: join(project, 'a', 'Claude.md'), content: `Run it ${dash} probably.\nRun npm run migrate.\n` })
+  const answer = edit('Write', { file_path: join(project, 'a', 'CLAUDE.md'), content: `Run it ${dash} probably.\nRun npm run migrate.\n` })
   expect(answer.findings).toEqual([
     { rule: 'global/block-em-dashes', line: 1, level: 'warning', message: 'Split the sentence at the em dash.', quote: `Run it ${dash} probably.`, isExisting: false },
     { rule: 'global/block-hedging', line: 1, level: 'error', message: 'Check the claim, then state it.', quote: `Run it ${dash} probably.`, isExisting: false },
@@ -285,20 +285,20 @@ test.each([
 test('rulebook/no-suppressions flags neither a comment that ends a suppression nor a Prompt that names one', () => {
   write(join(project, 'rulebook.config.ts'), NO_SUPPRESSIONS)
   expect(edit('Write', { file_path: join(project, 'src', 'app.ts'), content: '/* oxlint-enable no-debugger */\n// biome-ignore-end lint/suspicious/noDebugger: reason\n' })).toEqual(NOTHING)
-  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: 'Never write `// oxlint-disable-next-line`.\n' })).toEqual(NOTHING)
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'Never write `// oxlint-disable-next-line`.\n' })).toEqual(NOTHING)
 })
 
 test('a config that names a rule no plugin holds fails loudly', () => {
   write(join(project, 'rulebook.config.ts'), `export default { rules: { 'global/no-such-rule': 'off' } }\n`)
-  const run = rulebook(['check', '--stdin-file-path=Claude.md'], 'x\n')
+  const run = rulebook(['check', '--stdin-file-path=CLAUDE.md'], 'x\n')
   expect(run.code).toBe(2)
   expect(run.stderr).toContain('sets the rule "global/no-such-rule", which no plugin holds')
 })
 
 test('an agentic rule runs as a forked Skill with its own frontmatter, and its findings refuse the edit', () => {
-  agenticRule('block-domain-words-for-code', 'agent: explorer\nmodel: haiku\neffort: low\nallowed-tools: Read\nfiles:\n  - "**/Claude.md"\nseverity: error')
+  agenticRule('block-domain-words-for-code', 'agent: explorer\nmodel: haiku\neffort: low\nallowed-tools: Read\nfiles:\n  - "**/CLAUDE.md"\nseverity: error')
   const claude = fakeClaude('{"type":"result","is_error":false,"result":"{\\"findings\\": [{\\"line\\": 1, \\"message\\": \\"Slice names a commit here.\\"}]}"}')
-  const answer = edit('Write', { file_path: join(project, 'Claude.md'), content: 'Each Slice is a commit.\n' }, claude)
+  const answer = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'Each Slice is a commit.\n' }, claude)
   expect(answer.refuse).toContain('1  error  global/block-domain-words-for-code  Slice names a commit here.')
   const recorded = readFileSync(calls, 'utf8')
   for (const part of ['-p', '--output-format stream-json', '--plugin-dir', '{"disableAllHooks":true}', '"context":"fork"', '"agent":"explorer"', '"model":"haiku"', '"effort":"low"', '"allowed-tools":["Read"]', '"disallowed-tools":["Edit","Write","MultiEdit","NotebookEdit"]', '1 | Each Slice is a commit.']) expect(recorded).toContain(part)
@@ -310,7 +310,7 @@ test("an agentic rule's findings count when its subagent answers through the Str
     '{"type":"assistant","parent_tool_use_id":"forked-command-rulebook-rule:check","message":{"content":[{"type":"tool_use","name":"StructuredOutput","input":{"findings":[{"line":1,"message":"The code says otherwise."}]}}]}}',
     '{"type":"result","subtype":"success","is_error":false,"result":"Command completed"}',
   ].join('\n')
-  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: 'A fact.\n' }, fakeClaude(stream)).refuse).toContain('1  error  global/require-true-facts  The code says otherwise.')
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'A fact.\n' }, fakeClaude(stream)).refuse).toContain('1  error  global/require-true-facts  The code says otherwise.')
 })
 
 test('an agentic session gets its Skill as the prompt argument, so it starts even when Claude Code stops waiting for stdin', () => {
@@ -320,7 +320,7 @@ if [ "$1" != "/rulebook-rule:check" ]; then echo 'Error: Input must be provided 
 echo '{"type":"result","is_error":false,"structured_output":{"findings":[{"line":1,"message":"The code says otherwise."}]}}'
 `)
   chmodSync(claude, 0o755)
-  const answer = edit('Write', { file_path: join(project, 'Claude.md'), content: 'A fact.\n' }, claude)
+  const answer = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'A fact.\n' }, claude)
   expect(answer.failures).toEqual([])
   expect(answer.refuse).toContain('1  error  global/require-true-facts  The code says otherwise.')
 })
@@ -328,11 +328,11 @@ echo '{"type":"result","is_error":false,"structured_output":{"findings":[{"line"
 test('a manual rule never runs on an edit, and runs when rulebook runs', () => {
   agenticRule('require-true-facts', 'runs: manual')
   const claude = fakeClaude('{"type":"result","is_error":false,"structured_output":{"findings":[{"line":1,"message":"The code says otherwise."}]}}')
-  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: 'A fact.\n' }, claude)).toEqual(NOTHING)
-  write(join(project, 'Claude.md'), 'A fact.\n')
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'A fact.\n' }, claude)).toEqual(NOTHING)
+  write(join(project, 'CLAUDE.md'), 'A fact.\n')
   const run = rulebook(['check'], undefined, claude)
   expect(run.code).toBe(1)
-  expect(run.stdout).toBe('Claude.md\n  1  error  global/require-true-facts  The code says otherwise.\n     > A fact.\n\n1 error, 0 warnings in 1 file\n')
+  expect(run.stdout).toBe('CLAUDE.md\n  1  error  global/require-true-facts  The code says otherwise.\n     > A fact.\n\n1 error, 0 warnings in 1 file\n')
 })
 
 test('a Jev rule that names an agent fails to load, and a config that sets model jev and an agent on one rule fails', () => {
@@ -365,12 +365,12 @@ test('two agentic rules with timeouts of 300 and 600 ms end within one 600 ms de
   agenticRule('block-domain-words-for-code', 'model: haiku')
   agenticRule('require-true-facts', 'timeout: 450')
   const started = performance.now()
-  const answer = edit('Write', { file_path: join(project, 'Claude.md'), content: 'Each Slice is a commit.\n' }, fakeClaude('{}', 5))
+  const answer = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'Each Slice is a commit.\n' }, fakeClaude('{}', 5))
   expect(performance.now() - started).toBeLessThan(3_000)
   expect(answer.refuse).toBeUndefined()
   expect(answer.failures).toEqual([
-    'global/block-domain-words-for-code did not run on Claude.md: it ran past 600 ms',
-    'global/require-true-facts did not run on Claude.md: it ran past 600 ms',
+    'global/block-domain-words-for-code did not run on CLAUDE.md: it ran past 600 ms',
+    'global/require-true-facts did not run on CLAUDE.md: it ran past 600 ms',
   ])
 })
 
@@ -383,7 +383,7 @@ test('a config that sets timeout on a static rule fails and names the rule', () 
 
 test('a manual run over six files, each with one agentic rule, starts every session at once', () => {
   agenticRule('require-true-facts', 'runs: manual')
-  for (const folder of ['a', 'b', 'c', 'd', 'e', 'f']) write(join(project, folder, 'Claude.md'), 'A fact.\n')
+  for (const folder of ['a', 'b', 'c', 'd', 'e', 'f']) write(join(project, folder, 'CLAUDE.md'), 'A fact.\n')
   const starts = join(home, 'claude-starts')
   const claude = write(join(home, 'bin', 'claude'), `#!${process.execPath}
 import { appendFileSync } from 'node:fs'
@@ -415,13 +415,13 @@ test('a pattern rule in PHP flags a PHP file', () => {
 
 test('a rule in a subfolder carries the folder in its name, and a config or rulebook-expect comment that names it without the folder fails and names it', () => {
   write(join(home, 'config', 'rulebook', 'rules', 'writing', 'block-x.ts'), lineRule("Don't write x.", 'x', "message: 'Remove the x.', "))
-  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: 'Run x.\n' }).refuse).toContain('1  error  global/writing/block-x  Remove the x.')
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'Run x.\n' }).refuse).toContain('1  error  global/writing/block-x  Remove the x.')
 
   const ruleTest = write(join(home, 'config', 'rulebook', 'tests', 'block-x.md'), '<!-- rulebook-expect global/block-x -->\nRun x.\n')
   expect(rulebook(['check', ruleTest]).stdout).toContain('1  error  global/block-x  This rulebook-expect comment expects global/block-x to flag line 2, and it does not.')
 
   write(join(project, 'rulebook.config.ts'), `export default { rules: { 'global/block-x': 'off' } }\n`)
-  const run = rulebook(['check', '--stdin-file-path=Claude.md'], 'Run x.\n')
+  const run = rulebook(['check', '--stdin-file-path=CLAUDE.md'], 'Run x.\n')
   expect(run.code).toBe(2)
   expect(run.stderr).toContain('A rulebook config sets the rule "global/block-x", which no plugin holds. The rules are rulebook/imports, rulebook/no-suppressions, rulebook/no-self-approval, rulebook/broken-links, rulebook/stale-references, rulebook/toolchain-contradictions, rulebook/duplicate-instructions, rulebook/unchecked-claims, global/block-em-dashes, global/block-hedging, global/writing/block-x.')
 })
@@ -434,14 +434,14 @@ test('a rule of any kind without a description checks nothing, every other rule 
     'block-y.md': '---\nmodel: haiku\n---\n\nReport each y.\n',
     'block-z.yml': 'language: typescript\nrule:\n  pattern: z\n',
   }
-  write(join(project, 'Claude.md'), `Run it ${dash} now.\n`)
+  write(join(project, 'CLAUDE.md'), `Run it ${dash} now.\n`)
   for (const [name, text] of Object.entries(undescribed)) {
     const rule = write(join(rules, name), text)
     const failure = `${rule}: a rule needs a description: the Rule in one line of plain words, such as "Don't write em dashes." The rule global/${name.slice(0, name.lastIndexOf('.'))} checks nothing until it loads.`
-    expect(rulebook(['check', '--skip=agentic'])).toEqual({ code: 1, stdout: `Claude.md\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} now.\n\n${failure}\n\n1 error, 0 warnings in 1 file\n`, stderr: '' })
+    expect(rulebook(['check', '--skip=agentic'])).toEqual({ code: 1, stdout: `CLAUDE.md\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} now.\n\n${failure}\n\n1 error, 0 warnings in 1 file\n`, stderr: '' })
     expect((JSON.parse(rulebook(['inspect', 'rules']).stdout) as { failures: string[] }).failures).toEqual([failure])
-    expect(edit('Write', { file_path: join(project, 'Claude.md'), content: `Run it ${dash} again.\n` })).toEqual({
-      refuse: `Edit to Claude.md refused. Fix every error, then edit again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} again.`,
+    expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: `Run it ${dash} again.\n` })).toEqual({
+      refuse: `Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} again.`,
       failures: [],
       findings: [{ rule: 'global/block-em-dashes', line: 1, level: 'error', message: 'Split the sentence at the em dash.', quote: `Run it ${dash} again.`, isExisting: false }],
     })
@@ -456,7 +456,7 @@ test("a project's rule that fails to load leaves the global rules checking that 
   const listing = rulebook(['inspect', 'rules'])
   expect(listing.stderr).toBe('')
   expect((JSON.parse(listing.stdout) as { failures: string[] }).failures).toEqual([`${rule}: a rule needs a description: the Rule in one line of plain words, such as "Don't write em dashes." The rule app/require-readme-sections checks nothing until it loads.`])
-  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: `Run it ${dash} now.\n` }).refuse).toBe(`Edit to Claude.md refused. Fix every error, then edit again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} now.`)
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: `Run it ${dash} now.\n` }).refuse).toBe(`Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} now.`)
 })
 
 test('rulebook inspect rules lists, for the project folder, each rule that is on with its id, description, severity, metadata, whether it covers every file or a message, and a regular expression for each path it covers, each registered message with a regular expression for each tool that sends it, and the files and folders the rules come from', () => {
@@ -507,17 +507,17 @@ test('rulebook inspect rules lets the mod tell that a rule from packages/a/ruleb
 })
 
 test('each regular expression rulebook inspect rules lists covers the paths and @-names its glob covers', () => {
-  const paths = ['Claude.md', 'packages/claude/Claude.md', '.claude/rules/style.md', '.env', 'src', 'src/app.ts', 'src/lib/deep/util.ts', '@reply', '@inbox', '@inbox/proposal/x.md']
+  const paths = ['CLAUDE.md', 'packages/claude/CLAUDE.md', '.claude/rules/style.md', '.env', 'src', 'src/app.ts', 'src/lib/deep/util.ts', '@reply', '@inbox', '@inbox/proposal/x.md']
   const covered: [string, string[]][] = [
-    ['**', ['Claude.md', 'packages/claude/Claude.md', '.claude/rules/style.md', '.env', 'src', 'src/app.ts', 'src/lib/deep/util.ts']],
-    ['**/*.md', ['Claude.md', 'packages/claude/Claude.md', '.claude/rules/style.md']],
-    ['**/Claude.md', ['Claude.md', 'packages/claude/Claude.md']],
-    ['*.md', ['Claude.md']],
+    ['**', ['CLAUDE.md', 'packages/claude/CLAUDE.md', '.claude/rules/style.md', '.env', 'src', 'src/app.ts', 'src/lib/deep/util.ts']],
+    ['**/*.md', ['CLAUDE.md', 'packages/claude/CLAUDE.md', '.claude/rules/style.md']],
+    ['**/CLAUDE.md', ['CLAUDE.md', 'packages/claude/CLAUDE.md']],
+    ['*.md', ['CLAUDE.md']],
     ['.claude/rules/*.md', ['.claude/rules/style.md']],
     ['.*', ['.env']],
     ['src/**', ['src/app.ts', 'src/lib/deep/util.ts']],
     ['src/*.ts', ['src/app.ts']],
-    ['{src,packages}/**/*.{ts,md}', ['packages/claude/Claude.md', 'src/app.ts', 'src/lib/deep/util.ts']],
+    ['{src,packages}/**/*.{ts,md}', ['packages/claude/CLAUDE.md', 'src/app.ts', 'src/lib/deep/util.ts']],
     ['@reply', ['@reply']],
     ['@inbox', ['@inbox']],
     ['@inbox/**', ['@inbox/proposal/x.md']],
@@ -550,18 +550,18 @@ test("a rule test skips each rulebook-expect comment of a rule outside the run's
 })
 
 test('a rulebook-expect comment outside a rule test is an error, and one shown in a code block is text', () => {
-  const answer = edit('Write', { file_path: join(project, 'Claude.md'), content: '<!-- rulebook-expect global/block-em-dashes -->\nRun it now.\n' })
+  const answer = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: '<!-- rulebook-expect global/block-em-dashes -->\nRun it now.\n' })
   expect(answer.refuse).toContain('1  error  rulebook/expect-comments  A rulebook-expect comment works only in a rule test. Remove it.')
-  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: '```md\n<!-- rulebook-expect global/block-em-dashes -->\n```\n' })).toEqual(NOTHING)
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: '```md\n<!-- rulebook-expect global/block-em-dashes -->\n```\n' })).toEqual(NOTHING)
 })
 
-test("a Claude.md's imports are linted as Prompts, and an import that points at no file is an error that quotes its line", () => {
-  write(join(project, 'Claude.md'), '@extra.md\n@include included.md\n`@literal.md`\n@gone.md\n')
+test("a CLAUDE.md's imports are linted as Prompts, and an import that points at no file is an error that quotes its line", () => {
+  write(join(project, 'CLAUDE.md'), '@extra.md\n@include included.md\n`@literal.md`\n@gone.md\n')
   for (const name of ['extra.md', 'included.md', 'literal.md']) write(join(project, name), 'Run it — now.\n')
   const run = rulebook(['check', '--skip=agentic'])
   expect(run.code).toBe(1)
   expect(run.stdout).toBe([
-    'Claude.md',
+    'CLAUDE.md',
     '  2  error  rulebook/imports  The import names include, which is not a file. Fix the path or remove the import.',
     '     > @include included.md',
     '  4  error  rulebook/imports  The import names gone.md, which is not a file. Fix the path or remove the import.',
@@ -577,20 +577,20 @@ test("a Claude.md's imports are linted as Prompts, and an import that points at 
 })
 
 test('frontmatter and the comments Claude Code removes are never checked, and a comment Claude sees is', () => {
-  const answer = edit('Write', { file_path: join(project, 'Claude.md'), content: '---\ntitle: Rules — for agents\n---\n# Rules\n\n<!-- a maintainer note — keep it short -->\n\n- Keep it short. <!-- a note — in a list item -->\n' })
-  expect(answer.refuse).toBe('Edit to Claude.md refused. Fix every error, then edit again.\n\n  8  error  global/block-em-dashes  Split the sentence at the em dash.\n     > - Keep it short. <!-- a note — in a list item -->')
+  const answer = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: '---\ntitle: Rules — for agents\n---\n# Rules\n\n<!-- a maintainer note — keep it short -->\n\n- Keep it short. <!-- a note — in a list item -->\n' })
+  expect(answer.refuse).toBe('Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  8  error  global/block-em-dashes  Split the sentence at the em dash.\n     > - Keep it short. <!-- a note — in a list item -->')
 })
 
-test('an edit to a file a Claude.md imports is checked as a Prompt', () => {
-  write(join(project, 'Claude.md'), '@docs/style.md\n')
+test('an edit to a file a CLAUDE.md imports is checked as a Prompt', () => {
+  write(join(project, 'CLAUDE.md'), '@docs/style.md\n')
   const file = write(join(project, 'docs', 'style.md'), 'Keep it short.\n')
   const answer = edit('Edit', { file_path: file, old_string: 'Keep it short.', new_string: 'Keep it short — always.' })
   expect(answer.refuse).toBe('Edit to docs/style.md refused. Fix every error, then edit again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Keep it short — always.')
 })
 
-test('a code or text file a Claude.md imports is never a Prompt, because only markdown is', () => {
+test('a code or text file a CLAUDE.md imports is never a Prompt, because only markdown is', () => {
   const dash = String.fromCharCode(0x2014)
-  write(join(project, 'Claude.md'), '@docs/style.txt\n@src/schema.ts\n')
+  write(join(project, 'CLAUDE.md'), '@docs/style.txt\n@src/schema.ts\n')
   const file = write(join(project, 'docs', 'style.txt'), `Keep it short ${dash} always.\n`)
   write(join(project, 'src', 'schema.ts'), `export const note = 'short ${dash} always'\n`)
   const run = rulebook(['check', '--skip=agentic'])
@@ -599,8 +599,8 @@ test('a code or text file a Claude.md imports is never a Prompt, because only ma
   expect(edit('Edit', { file_path: file, old_string: 'always', new_string: 'every time' }).refuse).toBeUndefined()
 })
 
-test('an edit to a file a Claude.md imports two hops deep is read as Claude Code reads it and checked', () => {
-  write(join(project, 'Claude.md'), '@docs/guide.md\n')
+test('an edit to a file a CLAUDE.md imports two hops deep is read as Claude Code reads it and checked', () => {
+  write(join(project, 'CLAUDE.md'), '@docs/guide.md\n')
   write(join(project, 'docs', 'guide.md'), '@style.md\n')
   const file = write(join(project, 'docs', 'style.md'), '<!-- a maintainer note -->\nKeep it short.\n')
   const answer = edit('Edit', { file_path: file, old_string: '<!-- a maintainer note -->\nKeep it short.', new_string: '<!-- a maintainer note — hidden -->\nKeep it short — always.' })
@@ -608,22 +608,22 @@ test('an edit to a file a Claude.md imports two hops deep is read as Claude Code
 })
 
 test('imports load four hops deep, the way Claude Code loads them', () => {
-  write(join(project, 'Claude.md'), '@docs/1.md\n')
+  write(join(project, 'CLAUDE.md'), '@docs/1.md\n')
   for (const hop of [1, 2, 3, 4, 5]) write(join(project, 'docs', `${hop}.md`), `@${hop + 1}.md\nRun it — now.\n`)
   const flagged = [1, 2, 3, 4].map((hop) => `docs/${hop}.md\n  2  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it — now.\n\n`).join('')
   expect(rulebook(['check', '--skip=agentic']).stdout).toBe(`${flagged}4 errors, 0 warnings in 5 files\n`)
 })
 
-test('a project Claude.md imports from outside the project only when ~/.claude.json approves it', () => {
-  write(join(project, 'Claude.md'), '@../outside.md\n')
+test('a project CLAUDE.md imports from outside the project only when ~/.claude.json approves it', () => {
+  write(join(project, 'CLAUDE.md'), '@../outside.md\n')
   const outside = write(join(home, 'outside.md'), 'Run it — now.\n')
   expect(rulebook(['check', '--skip=agentic']).stdout).toBe('0 errors, 0 warnings in 1 file\n')
   write(join(home, '.claude.json'), JSON.stringify({ projects: { [project]: { hasClaudeMdExternalIncludesApproved: true } } }))
   expect(rulebook(['check', '--skip=agentic']).stdout).toBe(`${outside}\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it \u2014 now.\n\n1 error, 0 warnings in 2 files\n`)
 })
 
-test('a Claude.md under ~/.claude imports from anywhere', () => {
-  write(join(home, '.claude', 'Claude.md'), '@../outside.md\n')
+test('a CLAUDE.md under ~/.claude imports from anywhere', () => {
+  write(join(home, '.claude', 'CLAUDE.md'), '@../outside.md\n')
   const outside = write(join(home, 'outside.md'), 'Run it — now.\n')
   expect(rulebook(['check', '--skip=agentic'], undefined, undefined, join(home, '.claude')).stdout).toBe(`${outside}\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it \u2014 now.\n\n1 error, 0 warnings in 2 files\n`)
 })
@@ -694,8 +694,8 @@ test("a project .claude/rules folder's symlinked subfolder that leaves the proje
 
 test("an edit refusal quotes the flagged line, and a finding without a message shows the rule's description", () => {
   write(join(home, 'config', 'rulebook', 'rules', 'block-x.ts'), lineRule("Don't write x.", 'x'))
-  const answer = edit('Write', { file_path: join(project, 'Claude.md'), content: 'Keep it short.\nRun x.\n' })
-  expect(answer.refuse).toBe("Edit to Claude.md refused. Fix every error, then edit again.\n\n  2  error  global/block-x  Don't write x.\n     > Run x.")
+  const answer = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'Keep it short.\nRun x.\n' })
+  expect(answer.refuse).toBe("Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  2  error  global/block-x  Don't write x.\n     > Run x.")
 })
 
 test('rulebook check --stdin-file-path=@reply checks a reply with each rule whose files cover @reply, and its refusal quotes the line', () => {
@@ -720,7 +720,7 @@ test('rulebook check --stdin-file-path checks any @-name with the rules whose fi
 test('rulebook check --skip skips a rule, every rule of a plugin, and every agentic rule', () => {
   const dash = String.fromCharCode(0x2014)
   agenticRule('block-domain-words', 'model: haiku')
-  write(join(project, 'Claude.md'), `It probably works ${dash} now.\n`)
+  write(join(project, 'CLAUDE.md'), `It probably works ${dash} now.\n`)
   const claude = fakeClaude('{"type":"result","is_error":false,"structured_output":{"findings":[{"line":1,"message":"Slice names a commit here."}]}}')
   const rules = (args: readonly string[]) => (JSON.parse(rulebook(['check', '--reporter=json', ...args], undefined, claude).stdout) as { reports: { findings: { rule: string }[] }[] }).reports.flatMap(({ findings }) => findings.map(({ rule }) => rule))
   expect(rules([])).toEqual(['global/block-domain-words', 'global/block-em-dashes', 'global/block-hedging'])
@@ -732,7 +732,7 @@ test('rulebook check --skip skips a rule, every rule of a plugin, and every agen
 test('rulebook names its commands and refuses one it does not have', () => {
   expect(rulebook([]).stdout).toContain('rulebook check --staged')
   expect(rulebook(['lint'])).toEqual({ code: 2, stdout: '', stderr: 'rulebook: lint is not a rulebook command. `rulebook --help` lists them.\n' })
-  expect(rulebook(['check', '--staged', 'Claude.md'])).toEqual({ code: 2, stdout: '', stderr: 'rulebook: rulebook check takes files, --staged, --stdin-file-path, or --ci, one at a time.\n' })
+  expect(rulebook(['check', '--staged', 'CLAUDE.md'])).toEqual({ code: 2, stdout: '', stderr: 'rulebook: rulebook check takes files, --staged, --stdin-file-path, or --ci, one at a time.\n' })
 })
 
 test("a turned-on plugin's rulebook.config.ts registers no message until a config extends it", () => {
@@ -759,7 +759,7 @@ test("CLAUDE_CONFIG_DIR moves Claude Code's config folder: a file in its rules/ 
 
 test("a legacy .config.json in Claude Code's config folder replaces ~/.claude.json while it holds anything, as Claude Code reads it", () => {
   const dash = String.fromCharCode(0x2014)
-  write(join(project, 'Claude.md'), '@../outside.md\n')
+  write(join(project, 'CLAUDE.md'), '@../outside.md\n')
   const outside = write(join(home, 'outside.md'), `Run it ${dash} now.\n`)
   write(join(home, '.claude.json'), JSON.stringify({ projects: { [project]: { hasClaudeMdExternalIncludesApproved: true } } }))
   write(join(home, '.claude', '.config.json'), JSON.stringify({ projects: {} }))
@@ -785,18 +785,18 @@ test("a rule whose files cover any file checks an edit to it, and a full run lis
   expect(rulebook(['check', '--skip=agentic']).stdout).toBe("src/app.ts\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > const note = 'Run it \u2014 now.'\n\n1 error, 0 warnings in 2 files\n")
 })
 
-test('a rule that reads text flags the line it reads in a Claude.md whose frontmatter and comments Claude Code removes', () => {
+test('a rule that reads text flags the line it reads in a CLAUDE.md whose frontmatter and comments Claude Code removes', () => {
   write(join(home, 'config', 'rulebook', 'rules', 'block-x.ts'), `export default { description: "Don't write x.", create: (context) => { context.sourceCode.text.split('\\n').forEach((line, index) => { if (line.includes('x')) context.report({ loc: { start: { line: index + 1, column: line.indexOf('x') } } }) }); return {} } }\n`)
-  const answer = edit('Write', { file_path: join(project, 'Claude.md'), content: '---\ntitle: Rules\n---\n<!-- a maintainer note -->\n\nRun x.\n' })
-  expect(answer.refuse).toBe("Edit to Claude.md refused. Fix every error, then edit again.\n\n  6  error  global/block-x  Don't write x.\n     > Run x.")
+  const answer = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: '---\ntitle: Rules\n---\n<!-- a maintainer note -->\n\nRun x.\n' })
+  expect(answer.refuse).toBe("Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  6  error  global/block-x  Don't write x.\n     > Run x.")
 })
 
 test('an edit that writes a line whose text the file already holds elsewhere reports that line as written', () => {
   const dash = String.fromCharCode(0x2014)
   agenticRule('require-true-facts', 'model: haiku')
-  const file = write(join(project, 'Claude.md'), `Run it ${dash} now.\nSecond line.\n`)
+  const file = write(join(project, 'CLAUDE.md'), `Run it ${dash} now.\nSecond line.\n`)
   const answer = edit('Edit', { file_path: file, old_string: 'Second line.', new_string: `Second line.\nRun it ${dash} now.` })
-  expect(answer.refuse).toBe(`Edit to Claude.md refused. Fix every error, then edit again.\n\n  3  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} now.\n\n1 more warning in this file was there before this edit. \`rulebook check Claude.md\` lists it.`)
+  expect(answer.refuse).toBe(`Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  3  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} now.\n\n1 more warning in this file was there before this edit. \`rulebook check CLAUDE.md\` lists it.`)
   expect(readFileSync(calls, 'utf8')).toContain('The edit wrote lines 3.')
 })
 
@@ -814,13 +814,13 @@ test('a Write that rewrites every line of a 10,000-line file answers within 5 s,
 test('a later rules setting merges over an earlier one key by key, and a severity written as a string sets only the severity', () => {
   const dash = String.fromCharCode(0x2014)
   const levels = (global: string, local: string) => {
-    write(join(home, 'config', 'rulebook', 'rulebook.config.ts'), `export default { plugins: { global: './rules' }, files: ['**/Claude.md'], rules: { 'global/block-em-dashes': ${global} } }\n`)
+    write(join(home, 'config', 'rulebook', 'rulebook.config.ts'), `export default { plugins: { global: './rules' }, files: ['**/CLAUDE.md'], rules: { 'global/block-em-dashes': ${global} } }\n`)
     write(join(project, 'rulebook.config.ts'), `export default { rules: { 'global/block-em-dashes': ${local} } }\n`)
-    return (edit('Write', { file_path: join(project, 'Claude.md'), content: `Run it ${dash} now.\n` }).findings as { level: string }[]).map(({ level }) => level)
+    return (edit('Write', { file_path: join(project, 'CLAUDE.md'), content: `Run it ${dash} now.\n` }).findings as { level: string }[]).map(({ level }) => level)
   }
   expect(levels("{ runs: 'manual' }", "'warn'")).toEqual([])
-  expect(levels("'warn'", "{ files: ['**/Claude.md'] }")).toEqual(['warning'])
-  expect(levels("'off'", "{ files: ['**/Claude.md'] }")).toEqual([])
+  expect(levels("'warn'", "{ files: ['**/CLAUDE.md'] }")).toEqual(['warning'])
+  expect(levels("'off'", "{ files: ['**/CLAUDE.md'] }")).toEqual([])
 })
 
 function git(...args: readonly string[]): void {
@@ -831,36 +831,36 @@ function git(...args: readonly string[]): void {
 test('rulebook check --staged checks each staged file of any kind as the commit records it, and refuses an error only on a line the commit wrote', () => {
   const dash = String.fromCharCode(0x2014)
   write(join(home, 'config', 'rulebook', 'rules', 'block-console-log.yml'), "description: Don't log to the console.\nlanguage: typescript\nfiles: ['**/*.ts']\nrule:\n  pattern: console.log($$$ARGS)\n")
-  write(join(project, 'Claude.md'), `# Facts\n\nOld ${dash} line.\n`)
-  git('add', 'Claude.md')
+  write(join(project, 'CLAUDE.md'), `# Facts\n\nOld ${dash} line.\n`)
+  git('add', 'CLAUDE.md')
   git('commit', '-q', '-m', 'first')
-  write(join(project, 'Claude.md'), `# Facts\n\nOld ${dash} line.\nNew ${dash} line.\n`)
+  write(join(project, 'CLAUDE.md'), `# Facts\n\nOld ${dash} line.\nNew ${dash} line.\n`)
   write(join(project, 'src', 'app.ts'), 'const a = 1\nconsole.log(a)\n')
-  git('add', 'Claude.md', 'src/app.ts')
-  write(join(project, 'Claude.md'), `# Facts\n\nOld ${dash} line.\nNew ${dash} line.\nUnstaged ${dash} line.\n`)
+  git('add', 'CLAUDE.md', 'src/app.ts')
+  write(join(project, 'CLAUDE.md'), `# Facts\n\nOld ${dash} line.\nNew ${dash} line.\nUnstaged ${dash} line.\n`)
   expect(rulebook(['check', '--staged'])).toEqual({
     code: 1,
     stdout: [
       'Commit refused. Fix every error, stage the fix, then commit again.',
-      `Claude.md\n  4  error  global/block-em-dashes  Split the sentence at the em dash.\n     > New ${dash} line.`,
+      `CLAUDE.md\n  4  error  global/block-em-dashes  Split the sentence at the em dash.\n     > New ${dash} line.`,
       "src/app.ts\n  2  error  global/block-console-log  Don't log to the console.\n     > console.log(a)",
       '2 errors, 0 warnings in 2 files',
-      '1 finding in these files was there before this commit. `rulebook check Claude.md` lists it.',
+      '1 finding in these files was there before this commit. `rulebook check CLAUDE.md` lists it.',
     ].join('\n\n') + '\n',
     stderr: '',
   })
-  write(join(project, 'Claude.md'), `# Facts\n\nOld ${dash} line.\nNew line.\n`)
+  write(join(project, 'CLAUDE.md'), `# Facts\n\nOld ${dash} line.\nNew line.\n`)
   write(join(project, 'src', 'app.ts'), 'const a = 1\n')
-  git('add', 'Claude.md', 'src/app.ts')
-  expect(rulebook(['check', '--staged'])).toEqual({ code: 0, stdout: '0 errors, 0 warnings in 2 files\n\n1 finding in these files was there before this commit. `rulebook check Claude.md` lists it.\n', stderr: '' })
+  git('add', 'CLAUDE.md', 'src/app.ts')
+  expect(rulebook(['check', '--staged'])).toEqual({ code: 0, stdout: '0 errors, 0 warnings in 2 files\n\n1 finding in these files was there before this commit. `rulebook check CLAUDE.md` lists it.\n', stderr: '' })
 })
 
 test('a manual rule never checks an edit, and checks a commit and a full run', () => {
   write(join(home, 'config', 'rulebook', 'rules', 'block-todo.ts'), lineRule("Don't leave TODO.", 'TODO', "runs: 'manual', "))
-  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: 'TODO here.\n' })).toEqual(NOTHING)
-  write(join(project, 'Claude.md'), 'TODO here.\n')
-  git('add', 'Claude.md')
-  expect(rulebook(['check', '--staged']).stdout).toBe("Commit refused. Fix every error, stage the fix, then commit again.\n\nClaude.md\n  1  error  global/block-todo  Don't leave TODO.\n     > TODO here.\n\n1 error, 0 warnings in 1 file\n")
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'TODO here.\n' })).toEqual(NOTHING)
+  write(join(project, 'CLAUDE.md'), 'TODO here.\n')
+  git('add', 'CLAUDE.md')
+  expect(rulebook(['check', '--staged']).stdout).toBe("Commit refused. Fix every error, stage the fix, then commit again.\n\nCLAUDE.md\n  1  error  global/block-todo  Don't leave TODO.\n     > TODO here.\n\n1 error, 0 warnings in 1 file\n")
   expect(rulebook(['check', '--skip=agentic']).stdout).toContain('1  error  global/block-todo')
 })
 
@@ -987,7 +987,7 @@ test('mago covers the file extensions mago.toml lists in source.extensions, and 
 test('a mago.toml that does not parse leaves every other rule checking', () => {
   magoProject()
   write(join(project, 'mago.toml'), '[source\n')
-  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: `Run it ${String.fromCharCode(0x2014)} now.\n` }).refuse).toContain('global/block-em-dashes')
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: `Run it ${String.fromCharCode(0x2014)} now.\n` }).refuse).toContain('global/block-em-dashes')
 })
 
 test("programs runs a linter through the project's own command, in the linter's folder, on a write and in a commit's tree", () => {
@@ -1098,7 +1098,7 @@ test('a rulebook-expect comment on the last line of a rule test expects a flag o
 test('the call question answers a warning on a Write as a note for the agent', () => {
   const dash = String.fromCharCode(0x2014)
   write(join(project, 'rulebook.config.ts'), "export default { rules: { 'global/block-em-dashes': 'warn' } }\n")
-  expect(toolCall({ tool_name: 'Write', tool_input: { file_path: join(project, 'Claude.md'), content: `Run it ${dash} now.\n` } })?.note).toContain('1  warning  global/block-em-dashes')
+  expect(toolCall({ tool_name: 'Write', tool_input: { file_path: join(project, 'CLAUDE.md'), content: `Run it ${dash} now.\n` } })?.note).toContain('1  warning  global/block-em-dashes')
 })
 
 test('a script rule reads the project root, so it can read any project file', () => {
@@ -1130,11 +1130,11 @@ test("rulebook check --staged shows each error of a linter that failed on HEAD's
 
 test('rulebook check --staged checks a renamed file against its text at its old path, so its old errors never refuse the rename', () => {
   const dash = String.fromCharCode(0x2014)
-  write(join(project, 'a', 'Claude.md'), `Old ${dash} line.\n`)
+  write(join(project, 'a', 'CLAUDE.md'), `Old ${dash} line.\n`)
   git('add', '-A')
   git('commit', '-q', '-m', 'first')
   git('mv', 'a', 'b')
-  expect(rulebook(['check', '--staged'])).toEqual({ code: 0, stdout: '0 errors, 0 warnings in 1 file\n\n1 finding in these files was there before this commit. `rulebook check b/Claude.md` lists it.\n', stderr: '' })
+  expect(rulebook(['check', '--staged'])).toEqual({ code: 0, stdout: '0 errors, 0 warnings in 1 file\n\n1 finding in these files was there before this commit. `rulebook check b/CLAUDE.md` lists it.\n', stderr: '' })
 })
 
 test('a rule with no files, in a project whose configs list no files, is named as checking no file', () => {
@@ -1147,11 +1147,11 @@ test('a rule with no files, in a project whose configs list no files, is named a
 test("existingErrors: 'error' refuses a commit for an error a staged file already had", () => {
   const dash = String.fromCharCode(0x2014)
   write(join(project, 'rulebook.config.ts'), "export default { existingErrors: 'error' }\n")
-  write(join(project, 'Claude.md'), `Old ${dash} line.\n`)
+  write(join(project, 'CLAUDE.md'), `Old ${dash} line.\n`)
   git('add', '-A')
   git('commit', '-q', '-m', 'first')
-  write(join(project, 'Claude.md'), `Old ${dash} line.\nNew line.\n`)
-  git('add', 'Claude.md')
+  write(join(project, 'CLAUDE.md'), `Old ${dash} line.\nNew line.\n`)
+  git('add', 'CLAUDE.md')
   expect(rulebook(['check', '--staged'])).toMatchObject({ code: 1, stdout: expect.stringContaining('1  error  global/block-em-dashes') })
 })
 
@@ -1184,20 +1184,20 @@ test("an ask rule asks the person before an agent's call, and counts as an error
 
 test("the rules a question names override every config for that one check, as a later config would, and leave the next check alone", () => {
   const dash = String.fromCharCode(0x2014)
-  const ask = (rules: Record<string, string>) => JSON.parse(rulebook(['call'], JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(project, 'Claude.md'), content: `Run it ${dash} probably.\n` }, cwd: project, rules }), undefined, project, {}, ASK).stdout) as { refuse?: string; ask?: string; note?: string; failures: string[]; findings: unknown[] }
+  const ask = (rules: Record<string, string>) => JSON.parse(rulebook(['call'], JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(project, 'CLAUDE.md'), content: `Run it ${dash} probably.\n` }, cwd: project, rules }), undefined, project, {}, ASK).stdout) as { refuse?: string; ask?: string; note?: string; failures: string[]; findings: unknown[] }
   expect(ask({ 'global/block-em-dashes': 'off', 'global/block-hedging': 'off' })).toEqual(NOTHING)
   expect(ask({ 'global/block-em-dashes': 'warn' }).note).toContain('1  warning  global/block-em-dashes')
   expect(ask({ 'global/block-em-dashes': 'off', 'global/block-hedging': 'ask' }).ask).toContain('1  ask  global/block-hedging')
   expect(ask({ 'app/not-a-rule': 'off' }).refuse).toContain('1  error  global/block-em-dashes')
   expect(ask({}).refuse).toContain('1  error  global/block-em-dashes')
-  const bad = rulebook(['call'], JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(project, 'Claude.md'), content: 'x\n' }, cwd: project, rules: { 'global/block-em-dashes': 'never' } }), undefined, project, {}, ASK)
+  const bad = rulebook(['call'], JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(project, 'CLAUDE.md'), content: 'x\n' }, cwd: project, rules: { 'global/block-em-dashes': 'never' } }), undefined, project, {}, ASK)
   expect(bad.stderr).toContain(`"rules" maps each rule name to "error", "warn", "ask", "shadow", or "off", as a config's rules do.`)
 })
 
 test('a rule whose visitor names no node kind of any language fails to run and names what a visitor names', () => {
   const rule = write(join(home, 'config', 'rulebook', 'rules', 'block-x.ts'), `export default { description: "Don't write x.", create: () => ({ call_expresion: () => {} }) }\n`)
-  write(join(project, 'Claude.md'), 'Run it.\n')
-  expect(rulebook(['check', '--skip=agentic']).stdout).toContain(`global/block-x did not run on Claude.md: ${rule}: create returns the visitor "call_expresion", which names no node. A visitor names Command or a node kind of typescript, tsx, javascript, html, css, php, python, bash, lua, json, yaml, toml, markdown, rust.`)
+  write(join(project, 'CLAUDE.md'), 'Run it.\n')
+  expect(rulebook(['check', '--skip=agentic']).stdout).toContain(`global/block-x did not run on CLAUDE.md: ${rule}: create returns the visitor "call_expresion", which names no node. A visitor names Command or a node kind of typescript, tsx, javascript, html, css, php, python, bash, lua, json, yaml, toml, markdown, rust.`)
 })
 
 test("a rule reads a Markdown file's tree, so a prose rule can leave code blocks alone", () => {
@@ -1206,8 +1206,8 @@ test("a rule reads a Markdown file's tree, so a prose rule can leave code blocks
   context.sourceCode.lines.forEach((text, index) => { if (!code.has(index + 1) && text.includes('x')) context.report({ loc: { start: { line: index + 1, column: text.indexOf('x') } } }) })
   return {}
 } }\n`)
-  write(join(project, 'Claude.md'), 'Run x.\n\n```sh\nrun x\n```\n\n  ~~~\n  x\n  ~~~\nAfter x.\n')
-  expect(rulebook(['check', '--skip=agentic']).stdout).toBe("Claude.md\n   1  error  global/block-x  Don't write x.\n      > Run x.\n  10  error  global/block-x  Don't write x.\n      > After x.\n\n2 errors, 0 warnings in 1 file\n")
+  write(join(project, 'CLAUDE.md'), 'Run x.\n\n```sh\nrun x\n```\n\n  ~~~\n  x\n  ~~~\nAfter x.\n')
+  expect(rulebook(['check', '--skip=agentic']).stdout).toBe("CLAUDE.md\n   1  error  global/block-x  Don't write x.\n      > Run x.\n  10  error  global/block-x  Don't write x.\n      > After x.\n\n2 errors, 0 warnings in 1 file\n")
 })
 
 test("a rule's node kind visitors run on each language's tree, so one rule finds a call in TypeScript, PHP, Python, and Rust and passes a string that names it", () => {
@@ -1257,8 +1257,8 @@ test('a command rule refuses each command its patterns match, words in order and
 })
 
 test('a regex rule flags each line its regular expression matches', () => {
-  patternProject('block-todo', "description: Don't leave TODO.\nfiles: ['**/Claude.md']\nregex: '\\bTODO\\b'\n")
-  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: 'One.\nTODO two.\nTODOS three.\n' }).refuse).toContain('  2  error  app/block-todo')
+  patternProject('block-todo', "description: Don't leave TODO.\nfiles: ['**/CLAUDE.md']\nregex: '\\bTODO\\b'\n")
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'One.\nTODO two.\nTODOS three.\n' }).refuse).toContain('  2  error  app/block-todo')
 })
 
 test('a pattern rule with only files refuses every agent write to them, and a full run leaves the files alone', () => {
@@ -1284,26 +1284,26 @@ test('a full run proves each pattern rule against its valid and invalid examples
 
 test('a shadow rule refuses nothing, and logs what it would have refused', () => {
   write(join(project, 'rulebook.config.ts'), "export default { rules: { 'global/block-em-dashes': 'shadow' } }\n")
-  const answer = rulebook(['call'], JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(project, 'Claude.md'), content: 'Run it — now.\n' }, cwd: project, session_id: 's1' }), undefined, project, {}, ASK)
+  const answer = rulebook(['call'], JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(project, 'CLAUDE.md'), content: 'Run it — now.\n' }, cwd: project, session_id: 's1' }), undefined, project, {}, ASK)
   const parsed = JSON.parse(answer.stdout) as { refuse?: string; findings: { level: string }[] }
   expect([parsed.refuse, parsed.findings.map(({ level }) => level)]).toEqual([undefined, ['shadow']])
   const events = readFileSync(join(home, 'state', 'events.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { kind: string; subject: string; rules: string[] })
-  expect(events.map(({ kind, subject, rules }) => ({ kind, subject, rules }))).toEqual([{ kind: 'shadow', subject: 'Claude.md', rules: ['global/block-em-dashes'] }])
-  write(join(project, 'Claude.md'), `Run it ${String.fromCharCode(0x2014)} now.\n`)
+  expect(events.map(({ kind, subject, rules }) => ({ kind, subject, rules }))).toEqual([{ kind: 'shadow', subject: 'CLAUDE.md', rules: ['global/block-em-dashes'] }])
+  write(join(project, 'CLAUDE.md'), `Run it ${String.fromCharCode(0x2014)} now.\n`)
   expect(rulebook(['check', '--skip=agentic']).stdout).toContain('0 errors, 0 warnings, 1 shadow in 1 file')
 })
 
 test("a rule's fix shows under each finding", () => {
-  patternProject('block-todo', "description: Don't leave TODO.\nfix: Open an issue and link it instead.\nfiles: ['**/Claude.md']\nregex: TODO\n")
-  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: 'TODO here.\n' }).refuse).toBe('Edit to Claude.md refused. Fix every error, then edit again.\n\n  1  error  app/block-todo  Don\'t leave TODO.\n     > TODO here.\n     fix: Open an issue and link it instead.')
+  patternProject('block-todo', "description: Don't leave TODO.\nfix: Open an issue and link it instead.\nfiles: ['**/CLAUDE.md']\nregex: TODO\n")
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'TODO here.\n' }).refuse).toBe('Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  1  error  app/block-todo  Don\'t leave TODO.\n     > TODO here.\n     fix: Open an issue and link it instead.')
 })
 
 test('the same refusal again in one session says which attempt it is, and a different refusal starts over', () => {
-  const send = (content: string) => toolCall({ tool_name: 'Write', tool_input: { file_path: join(project, 'Claude.md'), content }, session_id: 's1' })?.refuse ?? ''
-  expect(send('Run it — now.\n')).toStartWith('Edit to Claude.md refused.')
+  const send = (content: string) => toolCall({ tool_name: 'Write', tool_input: { file_path: join(project, 'CLAUDE.md'), content }, session_id: 's1' })?.refuse ?? ''
+  expect(send('Run it — now.\n')).toStartWith('Edit to CLAUDE.md refused.')
   expect(send('Run it — now.\n')).toStartWith('Refused again (attempt 2) for the same errors.')
   expect(send('Run it — now.\n')).toStartWith('Refused again (attempt 3) for the same errors.')
-  expect(send('Go — there.\n')).toStartWith('Edit to Claude.md refused.')
+  expect(send('Go — there.\n')).toStartWith('Edit to CLAUDE.md refused.')
 })
 
 test('an approval lets one refused call through once, and the next one is refused', () => {
@@ -1347,7 +1347,7 @@ test('recommended warns on a link, a path, a script, or a package manager the pr
   write(join(project, 'docs', 'guide.md'), '# Guide\n')
   write(join(project, 'tools', 'package.json'), JSON.stringify({ scripts: { build: 'bun build.ts' } }))
   write(join(project, 'tools', 'src', 'main.ts'), '')
-  const note = edit('Write', { file_path: join(project, 'Claude.md'), content: ['See [the guide](docs/guide.md) and [setup](docs/setup.md).', 'Read `docs/guide.md` and `docs/old.md`.', 'Run `bun run test`, then `bun run lint`.', 'Install with `npm install`.', 'For example `docs/new.md` holds it.', 'In `tools/`, `bun run build` compiles `src/main.ts`.'].join('\n') }).note ?? ''
+  const note = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: ['See [the guide](docs/guide.md) and [setup](docs/setup.md).', 'Read `docs/guide.md` and `docs/old.md`.', 'Run `bun run test`, then `bun run lint`.', 'Install with `npm install`.', 'For example `docs/new.md` holds it.', 'In `tools/`, `bun run build` compiles `src/main.ts`.'].join('\n') }).note ?? ''
   expect(note.split('\n').filter((line) => /^\s+\d+\s+warning/.test(line)).map((line) => line.trim().replace(/\s+/g, ' '))).toEqual([
     '1 warning rulebook/broken-links The link names docs/setup.md, which does not exist. Fix the path or remove the link.',
     '2 warning rulebook/stale-references `docs/old.md` does not exist. Fix the name, or remove the reference.',
@@ -1379,26 +1379,26 @@ test('check --ci fails on each rule weaker than at the base commit, and passes o
   expect(rulebook(['check', '--skip=agentic', '--ci=base']).code).toBe(0)
 })
 
-test('recommended warns on a paragraph a Prompt repeats, in itself or from a Claude.md every agent there already reads', () => {
+test('recommended warns on a paragraph a Prompt repeats, in itself or from a CLAUDE.md every agent there already reads', () => {
   const paragraph = 'Run the whole test suite before you report a change as done, and paste the summary line it prints.'
-  write(join(project, 'Claude.md'), `# Facts\n\n${paragraph}\n`)
+  write(join(project, 'CLAUDE.md'), `# Facts\n\n${paragraph}\n`)
   write(join(project, 'rulebook.config.ts'), "export default { files: ['**/*.md'] }\n")
-  const note = edit('Write', { file_path: join(project, 'docs', 'Claude.md'), content: `${paragraph}\n\nShort line.\n\n${paragraph}\n` }).note ?? ''
+  const note = edit('Write', { file_path: join(project, 'docs', 'CLAUDE.md'), content: `${paragraph}\n\nShort line.\n\n${paragraph}\n` }).note ?? ''
   expect(note.split('\n').filter((line) => /^\s+\d+\s+warning/.test(line)).map((line) => line.trim().replace(/\s+/g, ' '))).toEqual([
-    '1 warning rulebook/duplicate-instructions This paragraph repeats Claude.md:3, which every agent here already reads. Keep one of them.',
+    '1 warning rulebook/duplicate-instructions This paragraph repeats CLAUDE.md:3, which every agent here already reads. Keep one of them.',
     '5 warning rulebook/duplicate-instructions This paragraph repeats line 1. Keep one of them.',
-    '5 warning rulebook/duplicate-instructions This paragraph repeats Claude.md:3, which every agent here already reads. Keep one of them.',
+    '5 warning rulebook/duplicate-instructions This paragraph repeats CLAUDE.md:3, which every agent here already reads. Keep one of them.',
   ])
 })
 
 test('unchecked-claims, once a config turns it on, flags each absolute instruction outside code, quotes, and headings', () => {
   write(join(project, 'rulebook.config.ts'), "export default { rules: { 'rulebook/unchecked-claims': 'warn' } }\n")
-  const note = edit('Write', { file_path: join(project, 'Claude.md'), content: '# Never mind\n\nNever run `git stash`.\nRun `never-ending` jobs.\nHe said "always".\nYou must commit.\n' }).note ?? ''
+  const note = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: '# Never mind\n\nNever run `git stash`.\nRun `never-ending` jobs.\nHe said "always".\nYou must commit.\n' }).note ?? ''
   expect(note.split('\n').filter((line) => /^\s+\d+\s+warning/.test(line)).map((line) => line.trim().split(/\s+/).slice(0, 3).join(' '))).toEqual(['3 warning rulebook/unchecked-claims', '6 warning rulebook/unchecked-claims'])
 })
 
 test('a Skill names paths of the project it runs in, and a link with a placeholder names no file, so neither warns', () => {
   write(join(project, 'docs', 'guide.md'), '# Guide\n')
   expect(edit('Write', { file_path: join(project, '.claude', 'skills', 'ship', 'SKILL.md'), content: 'Write `docs/release.md` first.\n' })).toEqual(NOTHING)
-  expect(edit('Write', { file_path: join(project, 'Claude.md'), content: 'Link each note as [name](topics/<topic>/<file>).\n' })).toEqual(NOTHING)
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'Link each note as [name](topics/<topic>/<file>).\n' })).toEqual(NOTHING)
 })

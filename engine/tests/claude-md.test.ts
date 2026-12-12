@@ -29,7 +29,7 @@ test('each line reads as Claude sees it, and each import names the line it is wr
   expect(claudeMd.imports).toEqual([{ path: 'a.md', line: 8 }, { path: 'b.md', line: 10 }])
 })
 
-test('every .md file in a .claude/rules folder, at any depth, reads as Claude Code reads a Claude.md', () => {
+test('every .md file in a .claude/rules folder, at any depth, reads as Claude Code reads a CLAUDE.md', () => {
   for (const file of ['/p/CLAUDE.md', '/p/Agents.md', '/p/CLAUDE.local.md', '/p/.claude/rules/style.md', '/p/.claude/rules/frontend/react.md', '/p/app/.claude/rules/api.md']) expect(isClaudeMd(file)).toBe(true)
   for (const file of ['/p/rules/style.md', '/p/.claude/rules/notes.txt', '/p/.claude/rules/STYLE.MD', '/p/.claude/rules.md', '/p/.claude/skills/a/SKILL.md']) expect(isClaudeMd(file)).toBe(false)
 })

@@ -16,15 +16,15 @@ const NOTHING = { failures: [], findings: [] }
 const LISTED = {
   '**': { source: String.raw`(?!@)^(?:(?!(?:^|\/)\.{1,2}(?:\/|$))(?:(?:(?!(?:^|\/)\.{1,2}(?:\/|$)).)*?))$`, flags: '' },
   '@reply': { source: String.raw`(?=@)^(?:^(?:\@reply)$)$`, flags: '' },
-  '**/Claude.md': { source: String.raw`(?!@)^(?:(?:^|\/|(?:(?:(?!(?:^|\/)\.{1,2}(?:\/|$)).)*?)\/)Claude\.md)$`, flags: '' },
+  '**/CLAUDE.md': { source: String.raw`(?!@)^(?:(?:^|\/|(?:(?:(?!(?:^|\/)\.{1,2}(?:\/|$)).)*?)\/)CLAUDE\.md)$`, flags: '' },
   'mcp__inbox__*': { source: String.raw`(?!@)^(?:^(?:mcp__inbox__[^/]*?)$)$`, flags: '' },
   '**/*.md': { source: String.raw`(?!@)^(?:(?:(?!(?:^|\/)\.{1,2}(?:\/|$))(?:(?:(?!(?:^|\/)\.{1,2}(?:\/|$)).)*?)\/)?(?!\.{1,2}(?:\/|$))(?=.)[^/]*?\.md)$`, flags: '' },
 }
 const EM_DASHES = { id: 'global/block-em-dashes', description: "Don't write em dashes.", severity: 'error' as RuleSeverity, metadata: {}, isEverywhere: true, files: [LISTED['**'], LISTED['@reply']] }
-const TRUE_FACTS = { id: 'global/require-true-facts', description: "Don't state a Fact the code contradicts.", severity: 'error' as RuleSeverity, metadata: { mode: 'propose' }, isEverywhere: false, files: [LISTED['**/Claude.md']] }
+const TRUE_FACTS = { id: 'global/require-true-facts', description: "Don't state a Fact the code contradicts.", severity: 'error' as RuleSeverity, metadata: { mode: 'propose' }, isEverywhere: false, files: [LISTED['**/CLAUDE.md']] }
 const MESSAGES = [{ name: '@reply', tools: [] }, { name: '@inbox', tools: [LISTED['mcp__inbox__*']] }]
 const LISTING = { root: '/work', sources: ['/home/.config/rulebook/rulebook.config.ts', '/work/rulebook.config.ts', '/home/.config/rulebook/rules'], folders: [{ path: '', rules: [EM_DASHES, TRUE_FACTS] }], messages: MESSAGES, failures: [] as string[] }
-const FILES = { '/work/Claude.md': 'A fact.\n', '/work/packages/claude/Claude.md': 'A fact.\n', '/work/notes.md': 'A note.\n' }
+const FILES = { '/work/CLAUDE.md': 'A fact.\n', '/work/packages/claude/CLAUDE.md': 'A fact.\n', '/work/notes.md': 'A note.\n' }
 const REFUSAL = (first: string) => `Refused. Fix every error, then send it again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > ${first}`
 
 class Failed {
@@ -112,9 +112,9 @@ test('the rules for every file and for messages reach the agent as its session s
 
 test("an agent's write asks the call question of the one rulebook server, over the socket it prints, with the session's environment, and starts no program per call", async () => {
   const tested = serving({ rules: LISTING }, { projectRoot: '/work' })
-  await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'x' } })
-  await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'y' } })
-  expect(asked(tested, 'call')).toEqual(['x', 'y'].map((content) => ({ input: { session_id: 'test-session', cwd: '/work', tool_name: 'Write', tool_input: { file_path: '/work/Claude.md', content }, rules: {} }, environment: ENVIRONMENT, socketPath: SOCKET })))
+  await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/CLAUDE.md', content: 'x' } })
+  await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/CLAUDE.md', content: 'y' } })
+  expect(asked(tested, 'call')).toEqual(['x', 'y'].map((content) => ({ input: { session_id: 'test-session', cwd: '/work', tool_name: 'Write', tool_input: { file_path: '/work/CLAUDE.md', content }, rules: {} }, environment: ENVIRONMENT, socketPath: SOCKET })))
   expect(tested.calls.filter(({ call }) => call === 'process.spawn').map(({ args }) => (args[0] as { readonly argv: readonly string[] }).argv ?? args[0])).toEqual([['/test/home/.local/share/cmod/programs/cmod', 'program', 'rulebook', '--no-wait', '--', 'rulebook', '__run_server']])
   expect(tested.calls.filter(({ call }) => call === 'process.run').map(({ args }) => args[0])).toEqual([['env', '-0']])
 })
@@ -134,7 +134,7 @@ test("a hook still gets its rules when the environment read it shares was killed
 test('RULEBOOK=0 in the session environment turns every check off, as it turns off the rulebook hook', async () => {
   const tested = serving({ rules: LISTING, call: { refuse: 'Refused.', ...NOTHING } }, { projectRoot: '/work' })
   tested.fakes.process.run = async () => printed('RULEBOOK=0\0PATH=/usr/bin\0')
-  expect(await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'x' } })).toBeUndefined()
+  expect(await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/CLAUDE.md', content: 'x' } })).toBeUndefined()
   expect(asked(tested, 'call')).toEqual([])
 })
 
@@ -143,10 +143,10 @@ test('a rule for some files reaches the agent with its first read of a file it c
   await tested.raise.beforeSessionStart({ source: 'startup' })
   await tested.add({ type: Prompt, text: 'Read the docs' })
   expect(await read(tested, '/work/notes.md')).toBeUndefined()
-  expect(await read(tested, '/work/Claude.md')).toEqual({ note: "Rules for Claude.md:\n- Don't state a Fact the code contradicts." })
-  expect(await read(tested, '/work/packages/claude/Claude.md')).toBeUndefined()
+  expect(await read(tested, '/work/CLAUDE.md')).toEqual({ note: "Rules for CLAUDE.md:\n- Don't state a Fact the code contradicts." })
+  expect(await read(tested, '/work/packages/claude/CLAUDE.md')).toBeUndefined()
   await tested.raise.beforeSessionStart({ source: 'compact' })
-  expect(await read(tested, '/work/packages/claude/Claude.md')).toEqual({ note: "Rules for packages/claude/Claude.md:\n- Don't state a Fact the code contradicts." })
+  expect(await read(tested, '/work/packages/claude/CLAUDE.md')).toEqual({ note: "Rules for packages/claude/CLAUDE.md:\n- Don't state a Fact the code contradicts." })
 })
 
 test("a rule that packages/a/rulebook.config.ts turns on reaches the agent with its read of packages/a/x.md, and never with packages/b/x.md, which the root folder's rules cover", async () => {
@@ -163,11 +163,11 @@ test('a subagent gets the session-start rules as it starts, and the file rules o
   const tested = serving({ rules: LISTING }, { projectRoot: '/work', files: FILES })
   await tested.raise.beforeSessionStart({ source: 'startup' })
   await tested.add({ type: Prompt, text: 'Map the docs' })
-  expect(await read(tested, '/work/Claude.md')).toEqual({ note: "Rules for Claude.md:\n- Don't state a Fact the code contradicts." })
+  expect(await read(tested, '/work/CLAUDE.md')).toEqual({ note: "Rules for CLAUDE.md:\n- Don't state a Fact the code contradicts." })
   const task = await tested.startSubagent({ title: 'Map the docs', agentType: 'Explore' })
   expect(await tested.raise.beforePrompt({ text: 'Map the docs' }, { task })).toEqual({ note: "- Don't write em dashes." })
-  expect(await read(tested, '/work/Claude.md', task)).toEqual({ note: "Rules for Claude.md:\n- Don't state a Fact the code contradicts." })
-  expect(await read(tested, '/work/Claude.md', task)).toBeUndefined()
+  expect(await read(tested, '/work/CLAUDE.md', task)).toEqual({ note: "Rules for CLAUDE.md:\n- Don't state a Fact the code contradicts." })
+  expect(await read(tested, '/work/CLAUDE.md', task)).toBeUndefined()
 })
 
 test('the rules load again at the next check after a rulebook config or rule file changes, never at the change itself, so the sessions that sit idle run nothing', async () => {
@@ -229,18 +229,18 @@ test("another session's Board write, and every write while RULEBOOK=0, goes thro
 test('a refusal from rulebook refuses the edit with its text', async () => {
   const refusal = REFUSAL(`Run it ${EM_DASH} now.`)
   const tested = serving({ rules: LISTING, call: { refuse: refusal, ...NOTHING } }, { projectRoot: '/work' })
-  expect(await tested.raise.beforeToolCall({ name: 'Edit', input: { file_path: '/work/Claude.md', old_string: 'a', new_string: `Run it ${EM_DASH} now.` } })).toEqual({ refuse: refusal })
+  expect(await tested.raise.beforeToolCall({ name: 'Edit', input: { file_path: '/work/CLAUDE.md', old_string: 'a', new_string: `Run it ${EM_DASH} now.` } })).toEqual({ refuse: refusal })
 })
 
 test("a mod's beforeCheck answer turns a rule off for the one agent's edit it answers, and hears the agent and the rules of the file's folder", async () => {
   const checks: RulebookCheck[] = []
   const tested = await answering({ rules: LISTING }, (check) => (checks.push(check), check.task === undefined ? { rules: { 'global/require-true-facts': 'off' } } : undefined))
   await tested.add({ type: Prompt, text: 'Fix the docs' })
-  await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'x' } })
+  await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/CLAUDE.md', content: 'x' } })
   const task = await tested.startSubagent({ title: 'Fix the docs', agentType: 'Explore' })
-  await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'x' } }, { task })
+  await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/CLAUDE.md', content: 'x' } }, { task })
   const rules = [EM_DASHES, TRUE_FACTS].map(({ id, description, severity, metadata }) => ({ id, description, severity, metadata }))
-  expect(checks).toEqual([{ path: '/work/Claude.md', session: 'test-session', tool: 'Write', rules }, { path: '/work/Claude.md', session: 'test-session', task, agentType: 'Explore', tool: 'Write', rules }])
+  expect(checks).toEqual([{ path: '/work/CLAUDE.md', session: 'test-session', tool: 'Write', rules }, { path: '/work/CLAUDE.md', session: 'test-session', task, agentType: 'Explore', tool: 'Write', rules }])
   expect(asked(tested, 'call').map(({ input }) => [input.rules, input.agent_id, input.agent_type])).toEqual([[{ 'global/require-true-facts': 'off' }, undefined, undefined], [{}, task, 'Explore']])
 })
 
@@ -273,15 +273,15 @@ test('an ask from rulebook asks the person through Claude Code’s permission ch
 })
 
 test('warnings from rulebook reach the agent beside the edit', async () => {
-  const tested = serving({ rules: LISTING, call: { note: 'Edit to Claude.md allowed with warnings:', ...NOTHING } })
-  expect(await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'x' } })).toEqual({ note: 'Edit to Claude.md allowed with warnings:' })
+  const tested = serving({ rules: LISTING, call: { note: 'Edit to CLAUDE.md allowed with warnings:', ...NOTHING } })
+  expect(await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/CLAUDE.md', content: 'x' } })).toEqual({ note: 'Edit to CLAUDE.md allowed with warnings:' })
 })
 
 test('a rule that did not run goes to the Log as a warning with no toast, and the edit goes on with its note', async () => {
-  const skipped = 'global/block-domain-words-for-code did not run on Claude.md: it ran past 30 s'
-  const note = `Edit to Claude.md allowed, but not every rule checked it:\n\n${skipped}`
+  const skipped = 'global/block-domain-words-for-code did not run on CLAUDE.md: it ran past 30 s'
+  const note = `Edit to CLAUDE.md allowed, but not every rule checked it:\n\n${skipped}`
   const tested = serving({ rules: LISTING, call: { note, failures: [skipped], findings: [] } })
-  expect(await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: 'x' } })).toEqual({ note })
+  expect(await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/CLAUDE.md', content: 'x' } })).toEqual({ note })
   await tested.settle()
   expect(tested.shown.debug).toContainEqual(expect.stringContaining(skipped))
   expect(tested.shown.toasts.filter(({ type }) => type !== 'success')).toEqual([])
@@ -289,7 +289,7 @@ test('a rule that did not run goes to the Log as a warning with no toast, and th
 
 test('a check the rulebook server fails shows an error toast with its message, and lets the call through unchecked', async () => {
   const tested = serving({ rules: LISTING, call: new Failed('/work/rulebook.config.ts: "lint" is not a rulebook config key.') })
-  expect(await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/Claude.md', content: `Run it ${EM_DASH} now.` } })).toBeUndefined()
+  expect(await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/CLAUDE.md', content: `Run it ${EM_DASH} now.` } })).toBeUndefined()
   await tested.settle()
   expect(tested.shown.toasts.filter(({ type }) => type === 'error')).toEqual([expect.objectContaining({ description: expect.stringContaining('rulebook call failed: /work/rulebook.config.ts: "lint" is not a rulebook config key.') })])
 })
@@ -299,7 +299,7 @@ test("a call to a tool a message's tools match is refused before it runs when it
   const proposal = { title: `Ship it ${EM_DASH} today.`, problems: [{ title: 'Slow checks', solutions: [{ ideas: ['Cache the rules.'] }] }], urgent: true }
   expect(await tested.raise.beforeToolCall({ name: 'mcp__inbox__propose', input: proposal })).toEqual({ refuse: REFUSAL(`Ship it ${EM_DASH} today.`) })
   expect(await tested.raise.beforeToolCall({ name: 'mcp__notes__add', input: { text: `Ship it ${EM_DASH} today.` } })).toBeUndefined()
-  expect(await tested.raise.beforeToolCall({ name: 'Read', input: { file_path: '/work/Claude.md' } })).toBeUndefined()
+  expect(await tested.raise.beforeToolCall({ name: 'Read', input: { file_path: '/work/CLAUDE.md' } })).toBeUndefined()
   expect(asked(tested, 'call').map(({ input }) => input.tool_name)).toEqual(['mcp__inbox__propose'])
 })
 
@@ -346,12 +346,12 @@ test('each tool result asks the record question with whether it passed and its o
 
 test('/rulebook lists every finding in the Sidebar', async () => {
   const tested = testMod(rulebook)
-  const reports = [{ path: 'Claude.md', findings: [{ rule: 'global/block-em-dashes', line: 3, level: 'error', message: 'Split the sentence at the em dash.', isExisting: false }], failures: [] }]
+  const reports = [{ path: 'CLAUDE.md', findings: [{ rule: 'global/block-em-dashes', line: 3, level: 'error', message: 'Split the sentence at the em dash.', isExisting: false }], failures: [] }]
   const failure = '/work/rules/block-x.ts: a rule needs a description.'
   tested.fakes.process.run = async () => printed(JSON.stringify({ reports, failures: [failure] }), 1)
   await tested.type('/rulebook')
   await Bun.sleep(10)
-  expect(await tested.shown.view.lines()).toEqual(['1 error, 0 warnings in 1 file', '', failure, '', 'Claude.md', '  3  error  global/block-em-dashes  Split the sentence at the em dash.'])
+  expect(await tested.shown.view.lines()).toEqual(['1 error, 0 warnings in 1 file', '', failure, '', 'CLAUDE.md', '  3  error  global/block-em-dashes  Split the sentence at the em dash.'])
 })
 
 test('a rule that failed to load shows a warning toast when a rules listing names it, and a listing that no longer names it shows nothing', async () => {

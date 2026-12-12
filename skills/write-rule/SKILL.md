@@ -124,7 +124,7 @@ Its body is the check. It runs as a forked Skill in a subagent in the project, `
 description: Name code with code words, never Domain.md words.
 model: haiku
 effort: low
-files: ["**/Claude.md"]
+files: ["**/CLAUDE.md"]
 ---
 
 Report each sentence that names a file, method, or class with a Domain.md word.

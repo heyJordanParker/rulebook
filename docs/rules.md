@@ -115,7 +115,7 @@ One server checks every session's calls, so a rule finds the session, the agent,
 
 ## Agentic rules
 
-An agentic rule is a `.md` file. Its frontmatter is Claude Code's Skill frontmatter without `name` and `context`, plus rulebook's `message`, `files`, `severity`, `runs`, `timeout`, and `threshold`, and its body is the check. `metadata` is the Skill frontmatter's own key. Each finding shows the text its subagent writes for it. Unless its `model` is `jev`, rulebook runs it the way Claude Code runs any `context: fork` Skill: in a subagent in the project, which reads the project's Claude.md files. `agent` picks the subagent, whose own frontmatter applies, its preloaded Skills included.
+An agentic rule is a `.md` file. Its frontmatter is Claude Code's Skill frontmatter without `name` and `context`, plus rulebook's `message`, `files`, `severity`, `runs`, `timeout`, and `threshold`, and its body is the check. `metadata` is the Skill frontmatter's own key. Each finding shows the text its subagent writes for it. Unless its `model` is `jev`, rulebook runs it the way Claude Code runs any `context: fork` Skill: in a subagent in the project, which reads the project's CLAUDE.md files. `agent` picks the subagent, whose own frontmatter applies, its preloaded Skills included.
 
 ```md
 ---
@@ -128,7 +128,7 @@ runs: manual
 timeout: 600000
 ---
 
-Check each Fact in this Claude.md against the code, folders, and commands it names.
+Check each Fact in this CLAUDE.md against the code, folders, and commands it names.
 Report each Fact the code contradicts, with what the code shows instead.
 ```
 

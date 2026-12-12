@@ -206,7 +206,7 @@ function missingTarget(span: string, targets: ReadonlySet<string> | undefined): 
   return `\`${span}\` runs the make target ${named}, which the Makefile does not hold.`
 }
 
-const INSTRUCTION_FILES = ['CLAUDE.md', 'Claude.md', 'CLAUDE.local.md', 'AGENTS.md', 'GEMINI.md']
+const INSTRUCTION_FILES = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'GEMINI.md']
 const MIN_PARAGRAPH_CHARACTERS = 60
 const MIN_PARAGRAPH_WORDS = 10
 

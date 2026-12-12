@@ -10,13 +10,13 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 
 ## The mod and the server
 - `node_modules/@cmodjs/core/docs/` documents the installed cmod, from `index.md`. Read it before cmod work, because training data is out of date.
-- `cli/` is the `rulebook` program, a Rust workspace copied from tracer. `cli/Claude.md` holds its facts.
+- `cli/` is the `rulebook` program, a Rust workspace copied from tracer. `cli/CLAUDE.md` holds its facts.
 - The repository root is the mod, `src/mod.tsx`. It asks the server over the socket that cmod's `singleInstance` `program` job, `rulebook __run_server`, prints, because starting `rulebook hook` cost 4 ms of CPU per call. Every check lives in `engine/src/`, and `cli/src/hook/` only turns each other harness's payload into the same questions.
 - The mod keeps only what a hook cannot do: the rules listing, `rulebook/Rules`, an `ask` kept by `callId`, and the once-per-turn refusal.
 - The server answers in worker threads, one per project root and `ENVIRONMENT` values, so no project's configs answer for another. A worker stops after 15 idle minutes, as eslint_d does.
 - ast-grep frees a tree only after two garbage collections, and JavaScriptCore never counts its memory, so `collectTrees` collects after every 500,000 parsed characters. Without it the server held 8 GB of trees.
 - After each answer a worker names every path its state read, failed tries too. Before each question the server stats them and replaces the worker when one changed, because a process cannot unload a module.
-- A worker caches the imported set, because `git ls-files` took seconds in large repositories. A checked write to a Claude.md or rules file joins `watchImportSource`, so the worker is replaced after the write lands, never before.
+- A worker caches the imported set, because `git ls-files` took seconds in large repositories. A checked write to a CLAUDE.md or rules file joins `watchImportSource`, so the worker is replaced after the write lands, never before.
 - `Bun.spawn` and `Bun.which` read the process's environment, not a worker's, so every spawn passes `process.env`. `serve.ts` passes `idleTimeout: 0`, because Bun 1.4.4 closes a quiet request after 10 s.
 - `engine/src/state.ts` alone reads and writes rulebook's state, so the program never computes the state folder.
 - `sessions.current.beforeTurnEnd` hears only the main agent and has no `answer` yet, so the mod checks the turn's last `Reply` and sends `stop_hook_active` once `memory.refusedTurn` holds the turn.
@@ -26,7 +26,7 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 ## Checks
 - `rulebook check` copies Biome's flags. It asks the server about files and stdin, as eslint_d does, and a full run or `--staged` starts a fresh engine, whose minutes of work would slow a worker's checks.
 - `engine/tests/ask.ts` answers a question in a fresh process, so the tests compare the server's answers with it.
-- A Claude.md, or a markdown file one imports, reaches a rule as Claude Code reads it, with a blank line for each hidden line. `linesWritten` counts every line written past 1,000 changed lines, because the diff's cost grows with length times change.
+- A CLAUDE.md, or a markdown file one imports, reaches a rule as Claude Code reads it, with a blank line for each hidden line. `linesWritten` counts every line written past 1,000 changed lines, because the diff's cost grows with length times change.
 - `@command`'s `ast` is a `Shell` from `parseShell` of `@cmodjs/core`, because the ast-grep bash tree missed `sudo`, `bash -c`, and full paths. `shellOf` resolves each command's `folder` from the call's `cwd`, as cmod's `callEffects` does, because a rule that resolved `''` read the server's own folder.
 - `--staged` lints a `git archive` of the staged tree and, only when that has an error, of `HEAD`'s, one after the other because runs share a cache folder.
 
@@ -36,7 +36,7 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 - A script rule is an ESLint 9.7 rule. `visited` runs its visitors from one ast-grep `findAll`, because visiting every node took 45 times as long, so it offers no selectors or `:exit` visitors.
 - An agentic rule runs as the one Skill of a temporary plugin through `claude -p` with hooks off, its Skill the first argument, because `claude -p` waits 3 s for stdin.
 - `model: jev` sends one `noul` question per line, in windows of `WINDOW` characters, because Jev refused 1,100 lines at once. It sends `jev-latest`, because TypeSafe refuses `jev`. The key is the cmod secret `jev`.
-- `engine/src/claude-md.ts` reads Claude.md files, rules folders, and imports the way Claude Code 2.1.317 does, with `marked` pinned at Claude Code's 15.0.0, because 15.0.12 and later lex images and loose lists differently. It alone reads `CLAUDE_CONFIG_DIR`.
+- `engine/src/claude-md.ts` reads CLAUDE.md files, rules folders, and imports the way Claude Code 2.1.317 does, with `marked` pinned at Claude Code's 15.0.0, because 15.0.12 and later lex images and loose lists differently. It alone reads `CLAUDE_CONFIG_DIR`.
 
 ## Linters
 - Pint is Composer's `laravel/pint`, never Homebrew's `pint`.

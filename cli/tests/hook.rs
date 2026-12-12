@@ -14,7 +14,7 @@ impl Home {
         let home = Home { dir };
         fs::create_dir_all(home.project()).unwrap();
         Command::new("git").args(["init", "-q"]).current_dir(home.project()).status().unwrap();
-        home.write("config/rulebook/rulebook.config.ts", "export default { plugins: { global: './rules' }, files: ['**/Claude.md'] }\n");
+        home.write("config/rulebook/rulebook.config.ts", "export default { plugins: { global: './rules' }, files: ['**/CLAUDE.md'] }\n");
         home.write("config/rulebook/rules/block-npx.ts", "export default { description: 'Run the project scripts, never npx.', files: ['@command'], create: (context) => ({ Command: (command) => { if (command.program === 'npx') context.report({ node: command }) } }) }\n");
         home.write("config/rulebook/rules/ask-before-pushing.ts", "export default { description: 'Ask before pushing.', files: ['@command'], severity: 'ask', create: (context) => ({ Command: (command) => { if (command.program === 'git' && command.args[0] === 'push') context.report({ node: command }) } }) }\n");
         home.write("config/rulebook/rules/block-maybe.ts", "export default { description: 'State what you checked.', files: ['@reply'], create: (context) => { context.sourceCode.lines.forEach((text, index) => { if (text.includes('maybe')) context.report({ loc: { start: { line: index + 1, column: 0 } } }) }); return {} } }\n");

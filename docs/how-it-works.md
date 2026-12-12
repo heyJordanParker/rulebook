@@ -4,14 +4,14 @@
 
 One rulebook server checks for the whole computer. Every `rulebook hook`, `rulebook check` of files or stdin, `rulebook inspect rules`, `status`, `log`, `approve`, and `doctor`, and the Claude Code mod, reach it over its Unix socket, `$TMPDIR/rulebook-<uid>/engine-<version>-<engine>.sock`, and starts it when none runs, so a hook answers in about 10 ms where a fresh process took 800 to 970 ms. `<engine>` is the hash of the engine built into the program, or with `RULEBOOK_ENGINE` a hash of its source files' names and times, so a rebuilt program never asks a server an older engine runs. The server stops after 30 idle minutes. It keeps each project's configs, rules, ast-grep parsers, and Stylelint loaded in that project's own worker, so a check skips the load a fresh `rulebook` pays. A changed config or rule file, or a new config on the way up from the file, replaces that project's worker before the next check, so an edit to a rule applies to the next write. So does a plugin folder or `extends` file that a config names, once it appears or changes, so a config that failed because one was missing or did not parse answers as soon as it is fixed.
 
-The worker also keeps the set of files the project's Claude.md files import, so an edit to an existing file skips the walk over every file of the project. A changed, new, or deleted Claude.md, rules link, or import that the walk read replaces the worker too, and so does a Claude.md or rules file a checked write creates, once the write lands, so the next check walks again. A Claude.md created outside any checked write, such as by `git checkout`, counts at the next worker replacement. So does an approval of imports from outside the project in `~/.claude.json`, because Claude Code writes that file so often that watching it would replace the worker before nearly every check.
+The worker also keeps the set of files the project's CLAUDE.md files import, so an edit to an existing file skips the walk over every file of the project. A changed, new, or deleted CLAUDE.md, rules link, or import that the walk read replaces the worker too, and so does a CLAUDE.md or rules file a checked write creates, once the write lands, so the next check walks again. A CLAUDE.md created outside any checked write, such as by `git checkout`, counts at the next worker replacement. So does an approval of imports from outside the project in `~/.claude.json`, because Claude Code writes that file so often that watching it would replace the worker before nearly every check.
 
 These are the medians of 20 checks, a fresh `rulebook` process against the server, measured while other sessions held the computer's 1-minute load average at 31 to 33, and at 19 for the edits to an existing file:
 
 | Check | Fresh process | Server |
 | --- | --- | --- |
 | A Write no rule covers | 41.1 ms | 1.1 ms |
-| A Write to a Claude.md | 45.2 ms | 0.9 ms |
+| A Write to a CLAUDE.md | 45.2 ms | 0.9 ms |
 | A turn-end reply check | 39.3 ms | 0.5 ms |
 | A Biome write | 386.1 ms | 348.2 ms |
 | An edit to an existing file, 485-file repository | 52.9 ms | 0.6 ms |

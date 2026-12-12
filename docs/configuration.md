@@ -24,7 +24,7 @@ It turns on these built-in rules for every Prompt:
 | `rulebook/broken-links` | warn | A Markdown link to a relative path that does not exist. |
 | `rulebook/stale-references` | warn | In a Prompt outside a `skills`, `agents`, or `commands` folder, which describe whatever project they run in: a path in backticks under a folder that exists, a `npm run`, `pnpm run`, `yarn run`, or `bun run` script `package.json` does not hold, or a `make` target the Makefile does not hold. A line that says "for example", "such as", or "create" is left alone, because it shows a layout. |
 | `rulebook/toolchain-contradictions` | warn | A command in backticks that runs a package manager the project's one lockfile contradicts, such as `npm install` beside a `bun.lock`. |
-| `rulebook/duplicate-instructions` | warn | A paragraph of 10 words or more that the same Prompt or a Claude.md, AGENTS.md, or GEMINI.md in a folder above already holds. |
+| `rulebook/duplicate-instructions` | warn | A paragraph of 10 words or more that the same Prompt or a CLAUDE.md, AGENTS.md, or GEMINI.md in a folder above already holds. |
 
 Three more built-in rules stay off until a config sets their severity. `rulebook/no-suppressions` flags a comment that suppresses a linter's rule. `rulebook/unchecked-claims` flags each line of prose that says never, always, must, do not, or required, the instructions only the agent reading them enforces, so each one becomes a rule. `rulebook/no-self-approval` is always on and refuses an agent's `rulebook approve`. rulebook always registers the `@reply`, `@command`, and `@finish` messages, and flags a `rulebook-expect` comment outside a rule test as `rulebook/expect-comments`.
 
@@ -54,7 +54,7 @@ export default defineConfig({
 | --- | --- |
 | `extends` | The configs this one builds on: paths relative to the config, and config objects such as `recommended`. |
 | `plugins` | Each rule folder, by the name its rules carry, such as `app/require-owners`. |
-| `files` | The Prompts: the files every rule without its own `files` checks, relative to the config's folder. The global config's globs, and those of a config outside the project, are relative to the project root. Every markdown file a Claude.md or `.claude/rules/` file among them imports, four hops deep, counts too. Only a markdown file is a Prompt, so an imported code or text file is not. |
+| `files` | The Prompts: the files every rule without its own `files` checks, relative to the config's folder. The global config's globs, and those of a config outside the project, are relative to the project root. Every markdown file a CLAUDE.md or `.claude/rules/` file among them imports, four hops deep, counts too. Only a markdown file is a Prompt, so an imported code or text file is not. |
 | `tests` | The rule tests, relative to the config. |
 | `timeout` | How long an agentic rule or a linter run may take, in milliseconds, unless the rule sets its own. 30 000 by default. |
 | `existingErrors` | `warn`, the default, lets an edit through an error that was already in the file. `error` blocks it too. Either way, an edit's answer lists only the findings on lines the edit wrote, and counts the rest in one line that names the `rulebook check <file>` command that lists them. An edit that adds and removes more than 1,000 lines in all counts every line as written, because finding the lines it wrote took 18 s for a rewrite of a 10,000-line file. |
