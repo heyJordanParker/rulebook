@@ -27,7 +27,7 @@ const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'])
 const FAILURE_MARKERS = [/\b[1-9]\d* (?:failed|failing|failures?)\b/i, /^FAIL\b/m, /test result: FAILED/, /^not ok \d+/m, /\b[1-9]\d* (?:tests?|specs?) failed\b/i]
 
 type Answerer = {
-  root(input: unknown): string
+  root(input: unknown): string | undefined
   answer(input: unknown, root: string): Promise<unknown>
 }
 
@@ -47,7 +47,10 @@ const QUESTIONS: Readonly<Record<Question, Answerer>> = {
     },
   },
   record: {
-    root: (input) => callRoot(callOf(input)),
+    root: (input) => {
+      const call = callOf(input)
+      return existsSync(call.cwd) ? callRoot(call) : undefined
+    },
     answer: async (input, root) => {
       const call = callOf(input)
       const step = await stepOf(call, root, isRecord(input) && input.success === true, isRecord(input) && typeof input.output === 'string' ? input.output : '')
@@ -104,12 +107,12 @@ export function isQuestion(name: string): name is Question {
   return Object.hasOwn(QUESTIONS, name)
 }
 
-export function projectOf(question: Question, input: unknown): string {
+export function projectOf(question: Question, input: unknown): string | undefined {
   return QUESTIONS[question].root(input)
 }
 
-export function answer(question: Question, input: unknown, root: string): Promise<unknown> {
-  return QUESTIONS[question].answer(input, root)
+export async function answer(question: Question, input: unknown, root: string | undefined): Promise<unknown> {
+  return root === undefined ? {} : QUESTIONS[question].answer(input, root)
 }
 
 async function checkText({ name, text, cwd, call }: Text, root: string, severities: Severities): Promise<EditAnswer> {

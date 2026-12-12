@@ -2,6 +2,12 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.14.4]
+
+### Fixed
+- A tool result whose folder is gone, as when a command removes its own worktree, records nothing instead of logging a failure.
+- rulebook runs on cmod 20.10 and needs cmod 20.10.0 or later. It no longer logs "cmod is installing" while the cmod plugin starts.
+
 ## [0.14.3]
 
 ### Fixed

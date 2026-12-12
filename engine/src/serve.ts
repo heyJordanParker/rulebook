@@ -2,7 +2,7 @@ import { rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isRecord, isStrings } from './config.ts'
-import { isQuestion, projectOf, QUESTIONS_ASKED, type Question } from './questions.ts'
+import { answer, isQuestion, projectOf, QUESTIONS_ASKED, type Question } from './questions.ts'
 import type { Answered, Asked } from './worker.ts'
 
 const ENVIRONMENT = ['CLAUDE_CONFIG_DIR', 'HOME', 'JEV_BASE_URL', 'PATH', 'RULEBOOK_STATE_DIR', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME']
@@ -105,6 +105,7 @@ export async function serve({ socket = join(tmpdir(), `rulebook-${process.pid}.s
         const body: unknown = await request.json()
         if (!isRecord(body)) throw new Error('The rulebook server reads {"input", "environment"}.')
         const root = projectOf(question, body.input)
+        if (root === undefined) return Response.json(await answer(question, body.input, root))
         const environment = environmentOf(body.environment)
         const key = `${root}\0${JSON.stringify(environment)}`
         const answered = await ask(projectFor(key, root, environment), question, body.input, root)

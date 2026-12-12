@@ -123,6 +123,16 @@ test("the rulebook server answers call, stop, and rules with the same JSON a fre
   expect(await ask('rules', { cwd: project })).toEqual({ status: 200, answer: rulebook(['inspect', 'rules'], '') })
 })
 
+test('the rulebook server records nothing for a tool result whose folder was removed, as when the command removed its own worktree', async () => {
+  const worktree = join(home, 'worktree')
+  mkdirSync(worktree)
+  Bun.spawnSync(['git', 'init', '-q'], { cwd: worktree })
+  rmSync(worktree, { recursive: true })
+  const result = { tool_name: 'Bash', tool_input: { command: 'git worktree remove .' }, cwd: worktree, session_id: 'gone', success: true, output: '' }
+  expect(await ask('record', result)).toEqual({ status: 200, answer: {} })
+  expect(rulebook(['record'], JSON.stringify(result), project, ASK)).toEqual({})
+})
+
 test("the rulebook server answers text with each rule that covers the message's @-name, and a rule severity the question sends wins", async () => {
   write(join(project, 'rulebook.config.ts'), "export default { rules: { 'global/block-em-dashes': { files: ['@inbox/**'] } } }\n")
   const item = { cwd: project, name: '@inbox/6649fe37-12.md', text: `Ship it ${EM_DASH} today.` }
