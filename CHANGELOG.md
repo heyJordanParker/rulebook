@@ -2,10 +2,16 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.14.4]
+
+### Fixed
+- A tool result whose folder is gone, as when a command removes its own worktree, records nothing instead of logging a failure.
+- rulebook runs on cmod 20.10 and needs cmod 20.10.0 or later. It no longer logs "cmod is installing" while the cmod plugin starts.
+
 ## [0.14.3]
 
 ### Fixed
-- The rulebook server frees the syntax trees of the files it checks. It held up to 8 GB after a day of checks, and now stays under 100 MB.
+- The rulebook server frees the syntax trees of the files it checks. It held 8.3 GB after a day of checks, with a 42 GB peak. After an hour of checks it holds 500 MB, with a 627 MB peak.
 
 ## [0.14.2]
 
