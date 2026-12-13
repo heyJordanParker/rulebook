@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.14.5]
+
+### Fixed
+- rulebook runs on cmod 20.13 and needs cmod 20.13.0 or later. An idle session no longer spends 4.3% of a core polling for Skill, file, and agent changes.
+
 ## [0.14.4]
 
 ### Fixed
