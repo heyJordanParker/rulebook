@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.14.6]
+
+### Fixed
+- rulebook no longer repaints the conversation when nothing it draws changed, so an idle session redraws less.
+
 ## [0.14.5]
 
 ### Fixed
