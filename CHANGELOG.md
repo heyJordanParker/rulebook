@@ -2,6 +2,12 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.14.7]
+
+### Fixed
+- A reply rule reads which session wrote the reply from `context.call`, as a tool-call rule does, so a rule meant for one session no longer refuses every other session's replies.
+- An idle session checks who runs the rulebook server once a minute instead of every 5 seconds, so it spends less CPU while nothing happens.
+
 ## [0.14.6]
 
 ### Fixed
