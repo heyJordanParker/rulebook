@@ -1062,7 +1062,16 @@ test('a rule reads who makes the call, and a finding on the root of the file ref
   expect(toolCall({ tool_name: 'Edit', tool_input: { file_path: file, old_string: 'Two.', new_string: 'Three.' }, session_id: 'session', agent_type: 'reviewer' })).toEqual(NOTHING)
 })
 
-const LONG_RULE = "export default { description: 'Keep a note under 20 characters.', files: ['**/*.md'], create: ({ sourceCode, previous, report }) => { const { length } = sourceCode.text; if (length >= 20 && length > (previous?.text.length ?? 0)) report({ node: sourceCode.ast }); return {} } }\n"
+test('a reply rule reads which session wrote the reply, so a rule for one session refuses no other session', () => {
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
+  write(join(project, 'rules', 'require-tick-report.ts'), "export default { description: 'The orchestrator reports each tick.', files: ['@reply'], create: (context) => { if (context.call?.session === 'orchestrator' && context.call.transcriptPath === '/transcripts/orchestrator.jsonl' && !context.sourceCode.text.includes('Tick')) context.report({ node: context.sourceCode.ast }); return {} } }\n")
+  const stop = (input: Record<string, unknown>) => JSON.parse(rulebook(['stop'], JSON.stringify({ cwd: project, reply: 'Done.', ...input }), undefined, project, {}, ASK).stdout) as { refuse?: string }
+  expect(stop({ session_id: 'orchestrator', transcript_path: '/transcripts/orchestrator.jsonl' }).refuse).toContain('app/require-tick-report')
+  expect(stop({ session_id: 'builder', transcript_path: '/transcripts/builder.jsonl' }).refuse).toBeUndefined()
+  expect(stop({ session_id: 'orchestrator', transcript_path: '/transcripts/orchestrator.jsonl', reply: 'Tick 4 done.' }).refuse).toBeUndefined()
+})
+
+const LONG_RULE ="export default { description: 'Keep a note under 20 characters.', files: ['**/*.md'], create: ({ sourceCode, previous, report }) => { const { length } = sourceCode.text; if (length >= 20 && length > (previous?.text.length ?? 0)) report({ node: sourceCode.ast }); return {} } }\n"
 
 test('a rule reads the file before the write, so a rule about the whole file refuses only a write that makes it worse', () => {
   write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")

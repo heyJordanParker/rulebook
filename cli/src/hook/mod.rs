@@ -48,9 +48,10 @@ fn answer(moment: &Moment) -> Result<Answer> {
         Moment::BeforeTool(call) => engine::ask("call", call).map(|value| Answer::of(&value)),
         Moment::AfterTool(record) => engine::ask("record", record).map(|_| Answer::default()),
         Moment::Other => Ok(Answer::default()),
-        Moment::Stop { reply, cwd, session, rules, .. } => {
-            let mut input = json!({ "cwd": cwd });
-            for (key, value) in [("session_id", session.clone().map(Value::from)), ("reply", reply.clone().map(Value::from)), ("rules", rules.clone())] {
+        Moment::Stop { reply, cwd, caller, rules, .. } => {
+            let mut input = Value::Object(caller.clone());
+            input["cwd"] = json!(cwd);
+            for (key, value) in [("reply", reply.clone().map(Value::from)), ("rules", rules.clone())] {
                 if let Some(value) = value {
                     input[key] = value;
                 }

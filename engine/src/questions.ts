@@ -16,7 +16,7 @@ type Severities = Readonly<Record<string, Severity | 'off'>>
 
 type Text = { readonly name: string; readonly text: string; readonly cwd: string; readonly session?: string; readonly call?: Call }
 
-type Stop = { readonly cwd: string; readonly session?: string; readonly reply?: string }
+type Stop = { readonly call: Call; readonly reply?: string }
 
 type Checked = { readonly cwd: string; readonly skip: readonly string[]; readonly isJson: boolean; readonly files?: readonly string[]; readonly stdin?: Stdin; readonly base?: string }
 
@@ -130,8 +130,9 @@ async function checkToolCall(call: Call, root: string, severities: Severities): 
   return recorded(await checkText(text, root, severities), { session: call.session, subject: name === COMMAND ? text.text : name, root })
 }
 
-async function checkStop({ cwd, session, reply }: Stop, root: string, severities: Severities): Promise<EditAnswer> {
-  const checked = async (name: string, text: string) => recorded(await checkText({ name, text, cwd }, root, severities), { session, subject: name, root })
+async function checkStop({ call, reply }: Stop, root: string, severities: Severities): Promise<EditAnswer> {
+  const { cwd, session } = call
+  const checked = async (name: string, text: string) => recorded(await checkText({ name, text, cwd, call }, root, severities), { session, subject: name, root })
   const replied = reply === undefined ? undefined : await checked(REPLY, reply)
   if (replied?.refuse !== undefined) return replied
   const steps = finishText(session, root)
@@ -287,10 +288,9 @@ function textOf(input: unknown): Text {
 }
 
 function stopOf(input: unknown): Stop {
-  if (!isRecord(input) || typeof input.cwd !== 'string' || (input.reply !== undefined && typeof input.reply !== 'string')) throw new Error('The stop question reads {"cwd"}, with "session_id" and the "reply" the agent ended its turn with when there is one.')
-  const session = typeof input.session_id === 'string' && input.session_id !== '' ? { session: input.session_id } : {}
+  if (!isRecord(input) || typeof input.cwd !== 'string' || (input.reply !== undefined && typeof input.reply !== 'string')) throw new Error('The stop question reads {"cwd"}, with "session_id", "agent_type", "agent_id", "transcript_path", and the "reply" the agent ended its turn with when there is one.')
   const reply = typeof input.reply === 'string' && input.reply.trim() !== '' ? { reply: input.reply } : {}
-  return { cwd: input.cwd, ...session, ...reply }
+  return { call: { tool: 'Stop', input: {}, cwd: input.cwd, ...whoCalls(input) }, ...reply }
 }
 
 function messageText(name: string, input: Readonly<Record<string, unknown>>): string {

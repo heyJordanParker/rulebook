@@ -109,7 +109,7 @@ export default defineRule({
 })
 ```
 
-`context` also holds `root`, the project root's absolute path, `filename`, the file's absolute path or its `@` name, and `call`, the tool call being checked, when there is one: its `tool`, its `input`, its `cwd`, and the `session`, `agentType`, `agentId`, and `transcriptPath` the harness sends. A script rule is any TypeScript, so with `root` it can read other project files, ask git about uncommitted work, or run a program, the way a git hook does.
+`context` also holds `root`, the project root's absolute path, `filename`, the file's absolute path or its `@` name, and `call`, the tool call being checked, when there is one: its `tool`, its `input`, its `cwd`, and the `session`, `agentType`, `agentId`, and `transcriptPath` the harness sends. An `@reply` or `@finish` check gets a `call` whose `tool` is `Stop`, with an empty `input`, so a rule for one session reads `call.session` there too. A script rule is any TypeScript, so with `root` it can read other project files, ask git about uncommitted work, or run a program, the way a git hook does.
 
 One server checks every session's calls, so a rule finds the session, the agent, and the folder in `call`, never in `process.env`. The server starts with only `HOME`, `PATH`, `TMPDIR`, the locale and login names, and the `RULEBOOK_` and `XDG_` names, and each question brings the caller's `HOME`, `PATH`, `CLAUDE_CONFIG_DIR`, `JEV_BASE_URL`, `RULEBOOK_STATE_DIR`, and `XDG_` folders.
 

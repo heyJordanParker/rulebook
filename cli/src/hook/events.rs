@@ -15,7 +15,7 @@ const PATCH_TOOLS: &[&str] = &["apply_patch", "ApplyPatch"];
 pub enum Moment {
     BeforeTool(Value),
     AfterTool(Value),
-    Stop { reply: Option<String>, cwd: String, session: Option<String>, rules: Option<Value>, again: bool },
+    Stop { reply: Option<String>, cwd: String, caller: Map<String, Value>, rules: Option<Value>, again: bool },
     Other,
 }
 
@@ -102,18 +102,24 @@ fn call_of(harness: Harness, event: &str, payload: &Value) -> Option<Value> {
     call.insert("tool_name".into(), json!(tool_name));
     call.insert("tool_input".into(), tool_input);
     call.insert("cwd".into(), json!(cwd));
-    if let Some(session) = text(payload, &["session_id", "sessionId", "conversation_id", "conversationId", "trajectory_id", "sessionID", "thread_id"]).or_else(|| payload.pointer("/thread/id").and_then(Value::as_str).map(str::to_string)) {
-        call.insert("session_id".into(), json!(session));
-    }
-    for (from, to) in [("agent_type", "agent_type"), ("agent_id", "agent_id"), ("transcript_path", "transcript_path"), ("transcriptPath", "transcript_path")] {
-        if let Some(value) = text(payload, &[from]) {
-            call.insert(to.into(), json!(value));
-        }
-    }
+    call.extend(caller_of(payload));
     if let Some(rules) = rules_of(payload) {
         call.insert("rules".into(), rules);
     }
     Some(Value::Object(call))
+}
+
+fn caller_of(payload: &Value) -> Map<String, Value> {
+    let mut caller = Map::new();
+    if let Some(session) = text(payload, &["session_id", "sessionId", "conversation_id", "conversationId", "trajectory_id", "sessionID", "thread_id"]).or_else(|| payload.pointer("/thread/id").and_then(Value::as_str).map(str::to_string)) {
+        caller.insert("session_id".into(), json!(session));
+    }
+    for (from, to) in [("agent_type", "agent_type"), ("agent_id", "agent_id"), ("transcript_path", "transcript_path"), ("transcriptPath", "transcript_path")] {
+        if let Some(value) = text(payload, &[from]) {
+            caller.insert(to.into(), json!(value));
+        }
+    }
+    caller
 }
 
 fn claude_tool(tool: &str, input: &Value, cwd: &str) -> (String, Value) {
@@ -153,14 +159,13 @@ fn claude_tool(tool: &str, input: &Value, cwd: &str) -> (String, Value) {
 fn stop_of(harness: Harness, payload: &Value) -> Moment {
     let cwd = text(payload, &["cwd"]).or_else(|| first_workspace(payload)).or_else(|| first_root(payload)).or_else(|| std::env::current_dir().ok().map(|dir| dir.display().to_string()));
     let reply = text(payload, &["last_assistant_message", "prompt_response", "message"]).filter(|reply| !reply.trim().is_empty());
-    let session = text(payload, &["session_id", "sessionId", "conversation_id", "conversationId", "trajectory_id", "sessionID", "thread_id"]).or_else(|| payload.pointer("/thread/id").and_then(Value::as_str).map(str::to_string));
     let again = payload.get("stop_hook_active").and_then(Value::as_bool).unwrap_or(false)
         || payload.get("executionNum").and_then(Value::as_u64).is_some_and(|count| count > 0)
         || payload.get("continuationCount").and_then(Value::as_u64).is_some_and(|count| count > 0)
         || payload.get("loop_count").and_then(Value::as_u64).is_some_and(|count| count > 0)
         || (harness == Harness::Amp && text(payload, &["status"]).is_some_and(|status| status != "done"));
     match cwd {
-        Some(cwd) => Moment::Stop { reply, cwd, session, rules: rules_of(payload), again },
+        Some(cwd) => Moment::Stop { reply, cwd, caller: caller_of(payload), rules: rules_of(payload), again },
         None => Moment::Other,
     }
 }
@@ -227,8 +232,9 @@ mod tests {
 
     #[test]
     fn a_stop_checks_the_last_reply_once() {
-        let stop = moment(Harness::Claude, "Stop", &json!({ "last_assistant_message": "Done.", "cwd": "/repo", "session_id": "s", "stop_hook_active": false }));
-        assert_eq!(stop, Moment::Stop { reply: Some("Done.".into()), cwd: "/repo".into(), session: Some("s".into()), rules: None, again: false });
+        let stop = moment(Harness::Claude, "Stop", &json!({ "last_assistant_message": "Done.", "cwd": "/repo", "session_id": "s", "transcript_path": "/t/s.jsonl", "stop_hook_active": false }));
+        let caller = json!({ "session_id": "s", "transcript_path": "/t/s.jsonl" }).as_object().cloned().unwrap_or_default();
+        assert_eq!(stop, Moment::Stop { reply: Some("Done.".into()), cwd: "/repo".into(), caller, rules: None, again: false });
         let again = moment(Harness::Claude, "Stop", &json!({ "last_assistant_message": "Done.", "cwd": "/repo", "stop_hook_active": true }));
         assert!(matches!(again, Moment::Stop { again: true, .. }));
     }
