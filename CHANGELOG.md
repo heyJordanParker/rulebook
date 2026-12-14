@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.14.7]
+
+### Fixed
+- An idle session checks who runs the rulebook server once a minute instead of every 5 seconds, so it spends less CPU while nothing happens.
+
 ## [0.14.6]
 
 ### Fixed
