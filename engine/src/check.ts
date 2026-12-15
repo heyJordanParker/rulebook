@@ -67,6 +67,10 @@ export function displayPath(settings: Settings, file: string): string {
   return isInside(settings.root, file) ? relative(settings.root, file) : file
 }
 
+function isRulebookSource(settings: Settings, file: string): boolean {
+  return settings.configs.some((config) => config.file === file || Object.values(config.plugins).some((folder) => isInside(folder, file)))
+}
+
 export function isCovered(settings: Settings, rules: readonly LoadedRule[], file: string): boolean {
   const path = displayPath(settings, file)
   return rules.some((rule) => covers(rule, path, false))
@@ -125,9 +129,11 @@ export async function checkFile(settings: Settings, rules: readonly LoadedRule[]
   })).finally(() => clearTimeout(timer))
 
   const lints = await linting
-  const failures = [...runs.flatMap((run) => ('failure' in run ? [{ rule: run.rule.id, reason: run.failure }] : [])), ...lints.flatMap((lint) => lint.failures)]
+  const isGuarding = (rule: LoadedRule) => rule.failurePolicy === 'fail' && !isRulebookSource(settings, file)
+  const failures = [...runs.flatMap((run) => ('failure' in run && !isGuarding(run.rule) ? [{ rule: run.rule.id, reason: run.failure }] : [])), ...lints.flatMap((lint) => lint.failures)]
   const levelOfRule = ({ level }: LoadedRule): Level => (level === 'off' || (level === 'ask' && options.call === undefined) ? 'error' : level)
-  const found = [...runs.flatMap((run) => ('found' in run ? run.found.map(({ line, message, isWhole }) => ({ line, message: message ?? run.rule.message ?? run.rule.description, rule: run.rule.id, level: levelOfRule(run.rule), ...(run.rule.fix === undefined ? {} : { fix: run.rule.fix }), ...(isWhole === true ? { isWhole } : {}) })) : [])), ...lints.flatMap((lint) => lint.flags)]
+  const refused = runs.flatMap((run) => ('failure' in run && isGuarding(run.rule) ? [{ line: 1, message: `The rule did not run: ${run.failure}`, rule: run.rule.id, level: levelOfRule(run.rule), isWhole: true as const }] : []))
+  const found = [...refused, ...runs.flatMap((run) => ('found' in run ? run.found.map(({ line, message, isWhole }) => ({ line, message: message ?? run.rule.message ?? run.rule.description, rule: run.rule.id, level: levelOfRule(run.rule), ...(run.rule.fix === undefined ? {} : { fix: run.rule.fix }), ...(isWhole === true ? { isWhole } : {}) })) : [])), ...lints.flatMap((lint) => lint.flags)]
   const unscoped = new Set(rules.filter((rule) => !inScope(rule, options)).map(({ id }) => id))
   const flagged: readonly Flag[] = ruleTest ? ruleTestFindings(found, expectations.filter(({ rule }) => !unscoped.has(rule)), written.findLastIndex((line) => line.trim() !== '') + 1) : [...found, ...expectations.map((expectation) => ({ rule: 'rulebook/expect-comments', line: expectation.line, level: 'error' as const, message: 'A rulebook-expect comment works only in a rule test. Remove it.' }))]
 

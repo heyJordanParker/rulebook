@@ -1071,6 +1071,39 @@ test('a reply rule reads which session wrote the reply, so a rule for one sessio
   expect(stop({ session_id: 'orchestrator', transcript_path: '/transcripts/orchestrator.jsonl', reply: 'Tick 4 done.' }).refuse).toBeUndefined()
 })
 
+const BROKEN_INTAKE_RULE = (keys: string) => `export default { description: "Don't write the intake file from a shell command.", files: ['@command'], ${keys} create: () => { throw new Error('SHARP_LOOP is not set.') } }\n`
+
+test('a guard rule that throws refuses the call it covers when its failurePolicy is fail, so a broken setup never lets a guarded call through', () => {
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
+  write(join(project, 'rules', 'block-intake-shell-writes.ts'), BROKEN_INTAKE_RULE("failurePolicy: 'fail',"))
+  const sed = { tool_name: 'Bash', tool_input: { command: "sed -i '' 's/a/b/' $SHARP_LOOP/intake.md" } }
+  expect(toolCall(sed)?.refuse).toBe("Command refused. Fix every error, then send it again.\n\n  1  error  app/block-intake-shell-writes  The rule did not run: SHARP_LOOP is not set.\n     > sed -i '' 's/a/b/' $SHARP_LOOP/intake.md")
+  write(join(project, 'rules', 'block-intake-shell-writes.ts'), BROKEN_INTAKE_RULE(''))
+  expect(toolCall(sed)).toMatchObject({ failures: ['app/block-intake-shell-writes did not run on @command: SHARP_LOOP is not set.'] })
+  expect(toolCall(sed)?.refuse).toBeUndefined()
+})
+
+test('a rule checks its matchConditions before it runs, so a rule that fails refuses only the calls it is about', () => {
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
+  write(join(project, 'rules', 'block-intake-shell-writes.ts'), BROKEN_INTAKE_RULE("failurePolicy: 'fail', matchConditions: [{ name: 'names-intake', expression: (context) => context.sourceCode.text.includes('intake.md') }],"))
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'ln -s ../../.claude/settings.local.json .claude/settings.local.json' } })).toEqual(NOTHING)
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: "sed -i '' 's/a/b/' $SHARP_LOOP/intake.md" } })?.refuse).toContain('app/block-intake-shell-writes  The rule did not run: SHARP_LOOP is not set.')
+  write(join(project, 'rules', 'block-intake-shell-writes.ts'), BROKEN_INTAKE_RULE("failurePolicy: 'fail', matchConditions: [{ name: 'reads-loop', expression: () => { throw new Error('the loop folder is gone.') } }, { name: 'names-intake', expression: (context) => context.sourceCode.text.includes('intake.md') }],"))
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'ls' } })).toEqual(NOTHING)
+  expect(toolCall({ tool_name: 'Bash', tool_input: { command: 'cat intake.md' } })?.refuse).toContain('app/block-intake-shell-writes  The rule did not run: the match condition reads-loop failed: the loop folder is gone.')
+})
+
+test('a rule that failed never refuses a write to a rulebook config or rule file, and a rule that ran still checks them', () => {
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
+  write(join(project, 'rules', 'block-setup-specifics.ts'), "export default { description: 'Name no private setting.', files: ['**'], failurePolicy: 'fail', create: () => { throw new Error('SHARP_FROZEN is not set.') } }\n")
+  write(join(project, 'rules', 'block-rules-off.ts'), "export default { description: 'Turn no rule off.', files: ['rulebook.config.ts'], create: (context) => { context.sourceCode.lines.forEach((text, index) => { if (text.includes(\"'off'\")) context.report({ loc: { start: { line: index + 1, column: 0 } } }) }); return {} } }\n")
+  const config = "export default { plugins: { app: './rules' }, rules: { 'app/block-setup-specifics': { failurePolicy: 'ignore' } } }\n"
+  expect(edit('Write', { file_path: join(project, 'rulebook.config.ts'), content: config })).toEqual({ note: 'Edit to rulebook.config.ts allowed, but not every rule checked it:\n\napp/block-setup-specifics did not run on rulebook.config.ts: SHARP_FROZEN is not set.', failures: ['app/block-setup-specifics did not run on rulebook.config.ts: SHARP_FROZEN is not set.'], findings: [] })
+  expect(edit('Write', { file_path: join(project, 'rules', 'block-setup-specifics.ts'), content: "export default { description: 'Name no private setting.', files: ['**'], create: () => ({}) }\n" }).refuse).toBeUndefined()
+  expect(edit('Write', { file_path: join(project, 'notes.md'), content: 'Notes.\n' }).refuse).toContain('app/block-setup-specifics  The rule did not run: SHARP_FROZEN is not set.')
+  expect(edit('Write', { file_path: join(project, 'rulebook.config.ts'), content: "export default { plugins: { app: './rules' }, rules: { 'app/block-setup-specifics': 'off' } }\n" }).refuse).toContain('app/block-rules-off')
+})
+
 const LONG_RULE ="export default { description: 'Keep a note under 20 characters.', files: ['**/*.md'], create: ({ sourceCode, previous, report }) => { const { length } = sourceCode.text; if (length >= 20 && length > (previous?.text.length ?? 0)) report({ node: sourceCode.ast }); return {} } }\n"
 
 test('a rule reads the file before the write, so a rule about the whole file refuses only a write that makes it worse', () => {
@@ -1166,7 +1199,7 @@ test("existingErrors: 'error' refuses a commit for an error a staged file alread
 
 test('a script rule with a key rulebook does not read fails to load and names the key', () => {
   const rule = write(join(home, 'config', 'rulebook', 'rules', 'block-x.ts'), `export default { description: "Don't write x.", severty: 'warn', create: () => ({}) }\n`)
-  expect(rulebook(['check', '--skip=agentic'])).toEqual({ code: 1, stdout: `${rule}: rulebook does not read the key "severty". It reads description, message, fix, files, severity, runs, metadata, create. The rule global/block-x checks nothing until it loads.\n\n0 errors, 0 warnings in 0 files\n`, stderr: '' })
+  expect(rulebook(['check', '--skip=agentic'])).toEqual({ code: 1, stdout: `${rule}: rulebook does not read the key "severty". It reads description, message, fix, files, severity, runs, failurePolicy, metadata, matchConditions, create. The rule global/block-x checks nothing until it loads.\n\n0 errors, 0 warnings in 0 files\n`, stderr: '' })
 })
 
 test('a rule in each of the three kinds carries metadata that rulebook lists and never reads, and metadata that is not a map fails the rule', () => {

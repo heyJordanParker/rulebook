@@ -4,6 +4,8 @@ export type Severity = 'error' | 'warn' | 'ask' | 'shadow'
 
 export type Runs = 'always' | 'manual'
 
+export type FailurePolicy = 'fail' | 'ignore'
+
 export type Call = {
   readonly tool: string
   readonly input: Readonly<Record<string, unknown>>
@@ -62,6 +64,11 @@ export type Visitors = {
   readonly [kind: string]: ((node: SgNode) => void | Promise<void>) | ((command: Command) => void | Promise<void>) | undefined
 }
 
+export type MatchCondition = {
+  readonly name: string
+  expression(context: Context): boolean
+}
+
 export type Rule = {
   readonly description: string
   readonly message?: string
@@ -69,6 +76,8 @@ export type Rule = {
   readonly files?: readonly string[]
   readonly severity?: Severity
   readonly runs?: Runs
+  readonly failurePolicy?: FailurePolicy
+  readonly matchConditions?: readonly MatchCondition[]
   readonly metadata?: Readonly<Record<string, unknown>>
   create(context: Context): Visitors | Promise<Visitors>
 }
@@ -76,6 +85,7 @@ export type Rule = {
 export type RuleSettings = {
   readonly severity?: Severity | 'off'
   readonly runs?: Runs
+  readonly failurePolicy?: FailurePolicy
   readonly files?: readonly string[]
   readonly timeout?: number
   readonly agent?: string

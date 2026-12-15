@@ -10,15 +10,14 @@ description: Write or change a rulebook rule, a check rulebook runs on any file,
 - `~/.config/rulebook/rulebook.config.ts` applies to every project, and the nearest `rulebook.config.ts` at or above a file's folder merges over it.
 - `extends` merges config paths, `~` as home, and objects such as `recommended`, left to right, before the config's own keys.
 - `plugins` names each rule folder. A rule is a file at any depth, named `<plugin>/<path without extension>`: `rules/writing/block-em-dashes.ts` under `global` is `global/writing/block-em-dashes`.
-- `rules` sets a rule to `'off'`, a severity, or an object that also overrides `files`, `runs`, an agentic rule's `timeout`, `agent`, `model`, `effort`, and `threshold`, and gives the `reason` a rule is weaker for `rulebook check --ci`.
+- `rules` sets a rule to `'off'`, a severity, or an object that also overrides `files`, `runs`, `failurePolicy`, an agentic rule's `timeout`, `agent`, `model`, `effort`, and `threshold`, and gives the `reason` a rule is weaker for `rulebook check --ci`.
 - No rule is on by default. `extends: [recommended]` turns on `rulebook/imports`, `broken-links`, `stale-references`, `toolchain-contradictions`, and `duplicate-instructions`. `no-suppressions` and `unchecked-claims` wait for a severity. A plugin's rules apply only when a config extends its `rulebook.config.ts`.
 - `files` lists the Prompts a rule without `files` checks, and `tests` the rule tests, relative to the config's folder.
 - `messages` registers a message: `tools` checks each matching tool call as `@<name>`, and `folder` makes a full run check its files as `@<name>/<path>`. `@reply`, `@command`, and `@finish` are built in.
-- `linters` lists the linters to run: `mago`, `pint`, `oxlint`, `biome`, `stylelint`, `tsc`, `ruff`, `selene`, `shellcheck`.
+- `linters` lists the linters to run, and a name rulebook does not run fails with the list.
 
 IF you move or rename a rule:
 ### Rename it in every config setting and `rulebook-expect` comment
-A setting or comment that names the old path fails with an error.
 
 ## 2. Name the rule for what it does
 
@@ -30,7 +29,7 @@ Example: `description: Don't write em dashes.` with `message: Split the sentence
 
 ## 3. Pick the fastest kind of rule that can catch the mistake
 
-The extension picks the kind. A pattern or script rule takes a millisecond, a Jev rule under a second, and a Claude Code rule seconds to minutes:
+A pattern or script rule takes a millisecond, a Jev rule under a second, and a Claude Code rule seconds to minutes:
 
 - `.yml` is a pattern rule, which matches a syntax tree, a command, a line, or a turn's last edits
 - `.ts` is a script rule, which runs your TypeScript on the text and syntax tree
@@ -47,14 +46,6 @@ Example: `files: ['**', '@reply', '@inbox/**']`
 ## 4. Write a pattern rule when the code's shape decides
 
 It flags each match at its first line, never inside a comment or a string. `language` is `typescript`, `tsx`, `javascript`, `html`, `css`, `php`, `python`, `bash`, `lua`, `json`, `yaml`, `toml`, `markdown`, or `rust`, and `rule` is any ast-grep rule object.
-
-```yaml
-description: Don't log to the console.
-language: typescript
-files: ['**/*.ts']
-rule:
-  pattern: console.log($$$ARGS)
-```
 
 IF the language is PHP:
 ### Give the pattern a `<?php` context and a selector
@@ -97,19 +88,10 @@ export default defineRule({
 IF the rule checks shell commands:
 ### Cover `@command` and visit `Command`
 Use a `command` pattern rule when words decide. `ast` is a `Shell` with `commands`, `reads`, `writes`, and `fetches`. `Command` visits every program, even inside `sudo`, `bash -c`, or a pipe, with `program`, `args`, `argv`, `folder`, `input`, and `runner`, the index of the command running it.
-Example: `Command(command) { if (command.program === 'herdr-app' && command.args[0] === 'feedback') context.report({ node: command }) }`
 
 IF the rule judges the whole write, such as who makes it or the file's length:
 ### Report the root inside `create`
 A finding on `context.sourceCode.ast` refuses the write whatever lines it changed. A rule about who writes reads `context.call`, because a NotebookEdit reaches `create` with no text. A rule about the file compares with `context.previous`, absent for a new file and in a full run.
-Example:
-```ts
-create({ sourceCode, previous, report }) {
-  const { length } = sourceCode.text
-  if (length >= 10_000 && length > (previous?.text.length ?? 0)) report({ node: sourceCode.ast })
-  return {}
-},
-```
 
 IF several rules share code:
 ### Put the shared module beside the plugin folder and import it by relative path
@@ -132,7 +114,7 @@ Report each sentence that names a file, method, or class with a Domain.md word.
 
 IF one line shows the mistake by itself, such as a metaphor or a hedge:
 ### Run the rule on Jev with `model: jev`
-Jev judges each line in under a second and flags each line below `threshold`, 0.7 by default. It reads only the rule and the file, takes no `agent`, `effort`, or tool keys, and needs `cmod secret store rulebook jev`.
+Jev flags each line below `threshold`, 0.7 by default. It reads only the rule and the file, takes no `agent`, `effort`, or tool keys, and needs `cmod secret store rulebook jev`.
 
 ## 7. Set when it runs
 
@@ -140,6 +122,12 @@ Jev judges each line in under a second and flags each line below `threshold`, 0.
 - `metadata` is a map rulebook passes to other mods, such as `{ mode: 'propose' }`.
 - `runs` is `always`, the default, or `manual`, which runs only in `rulebook check`: commits, full runs, `/rulebook`, and CI.
 - `timeout` is an agentic rule's milliseconds, 30 000 by default. A file's agentic rules share the longest one.
+- `failurePolicy` is `ignore`, the default, which lets the call through when the rule fails, or `fail`, which refuses it at the rule's `severity`.
+
+IF a `fail` rule's `create` reads setup, such as an environment variable:
+### Give it `matchConditions` that read only the call
+A condition that returns `false` skips the rule, so a broken setup refuses only the calls the rule is about.
+Example: `matchConditions: [{ name: 'names-intake', expression: (context) => context.sourceCode.text.includes('intake.md') }]`
 
 IF an agentic rule takes longer than an edit can wait:
 ### Make it manual with a `timeout` past one run on its largest file

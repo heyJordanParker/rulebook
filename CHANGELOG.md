@@ -2,6 +2,13 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.15.0]
+
+### Added
+- A rule's `failurePolicy` decides what happens when the rule throws or times out. `ignore`, the default, lets the call through with a note, as before. `fail` refuses the write, command, reply, or commit at the rule's severity, so a guard with a broken setup no longer lets the calls it guards through.
+- A script rule's `matchConditions` run before `create`, so a rule whose setup breaks refuses only the calls it is about.
+- A rule that fails never refuses a write to a rulebook config or rule file, so a broken rule can always be fixed.
+
 ## [0.14.8]
 
 ### Fixed

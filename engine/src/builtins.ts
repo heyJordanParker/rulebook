@@ -8,7 +8,7 @@ import { COMMAND, type Settings } from './config.ts'
 import { LINTERS } from './linters.ts'
 import type { CheckedFile, Finding, StaticRule } from './rules.ts'
 
-const BUILT_IN = { source: 'rulebook', kind: 'static', message: undefined, fix: undefined, level: 'off', runs: 'always', files: undefined, metadata: {} } as const
+const BUILT_IN = { source: 'rulebook', kind: 'static', message: undefined, fix: undefined, level: 'off', runs: 'always', failurePolicy: 'ignore', files: undefined, metadata: {} } as const
 
 const SKIPPED_FOLDERS = new Set(['node_modules', 'dist', 'build', 'target', 'out', 'coverage', 'vendor', '.git'])
 const ILLUSTRATION = /\b(?:e\.g\.|for example|such as|like|create|creates|new|add|if present|removed|deleted|renamed|upstream|placeholder)\b/i

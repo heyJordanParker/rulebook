@@ -3,10 +3,10 @@ import { basename, extname, join, resolve } from 'node:path'
 import type { NapiConfig, SgNode } from '@ast-grep/napi'
 import { parseShell, type ParsedShell } from '@cmodjs/core/shell.js'
 import picomatch from 'picomatch/posix'
-import type { Call, Command, Context, Node, Rule, RuleSettings, Runs, Severity, Shell, SourceCode, Visitors } from './api.ts'
+import type { Call, Command, Context, FailurePolicy, MatchCondition, Node, Rule, RuleSettings, Runs, Severity, Shell, SourceCode, Visitors } from './api.ts'
 import { brokenLinksRule, duplicateInstructionsRule, importsRule, noSelfApprovalRule, noSuppressionsRule, staleReferencesRule, toolchainContradictionsRule, uncheckedClaimsRule } from './builtins.ts'
 import type { Import } from './claude-md.ts'
-import { COMMAND, FINISH, isRecord, isRuns, isSeverity, isStrings, isThreshold, isTimeout, rootRelative, type Settings } from './config.ts'
+import { COMMAND, FINISH, isFailurePolicy, isRecord, isRuns, isSeverity, isStrings, isThreshold, isTimeout, rootRelative, type Settings } from './config.ts'
 import { isJev } from './jev.ts'
 import { cacheFolder } from './linters.ts'
 import { importDefault } from './modules.ts'
@@ -32,6 +32,7 @@ type Common = {
   readonly fix: string | undefined
   readonly level: Level | 'off'
   readonly runs: Runs
+  readonly failurePolicy: FailurePolicy
   readonly files: readonly string[] | undefined
   readonly metadata: Readonly<Record<string, unknown>>
 }
@@ -62,9 +63,11 @@ export type LoadedRule = StaticRule | AgenticRule
 
 export type Rules = { readonly rules: readonly LoadedRule[]; readonly failures: readonly string[] }
 
+export const DEFAULT_FAILURE_POLICY: FailurePolicy = 'ignore'
+
 const RULE_FILES = new Bun.Glob('**/*.{ts,md,yml}')
-const COMMON_KEYS = ['description', 'message', 'fix', 'files', 'severity', 'runs', 'metadata']
-const SCRIPT_KEYS = new Set([...COMMON_KEYS, 'create'])
+const COMMON_KEYS = ['description', 'message', 'fix', 'files', 'severity', 'runs', 'failurePolicy', 'metadata']
+const SCRIPT_KEYS = new Set([...COMMON_KEYS, 'matchConditions', 'create'])
 const FRONTMATTER_KEYS = new Set([...COMMON_KEYS, 'timeout', 'threshold', 'agent', 'model', 'effort', 'allowed-tools', 'disallowed-tools'])
 const CLAUDE_KEYS = ['agent', 'effort', 'allowed-tools', 'disallowed-tools'] as const
 const PATTERN_KEYS = new Set([...COMMON_KEYS, 'language', 'rule', 'command', 'regex', 'finish', 'valid', 'invalid'])
@@ -153,10 +156,33 @@ async function scriptRule(id: string, source: string): Promise<StaticRule> {
   if (!isRecord(rule) || typeof rule.create !== 'function') throw new Error(`${source}: the default export is not a rule. Export defineRule({ description, create }).`)
   for (const key of Object.keys(rule)) if (!SCRIPT_KEYS.has(key)) throw new Error(`${source}: rulebook does not read the key "${key}". It reads ${[...SCRIPT_KEYS].join(', ')}.`)
   const create = rule.create as Rule['create']
-  return { ...commonOf(id, source, rule), kind: 'static', check: (file) => visited(source, create, file) }
+  const conditions = matchConditionsOf(source, rule.matchConditions)
+  return { ...commonOf(id, source, rule), kind: 'static', check: (file) => visited(source, conditions, create, file) }
 }
 
-async function visited(source: string, create: Rule['create'], file: CheckedFile): Promise<readonly Finding[]> {
+function matchConditionsOf(source: string, conditions: unknown): readonly MatchCondition[] {
+  if (conditions === undefined) return []
+  const isCondition = (condition: unknown): condition is MatchCondition => isRecord(condition) && typeof condition.name === 'string' && condition.name.trim() !== '' && typeof condition.expression === 'function'
+  if (!Array.isArray(conditions) || !conditions.every(isCondition)) throw new Error(`${source}: matchConditions is a list of { name, expression }, where expression takes the rule's context and returns true or false.`)
+  return conditions
+}
+
+function isMatched(conditions: readonly MatchCondition[], context: Context): boolean {
+  const results = conditions.map(({ name, expression }) => {
+    try {
+      const result: unknown = expression(context)
+      return typeof result === 'boolean' ? result : new Error(`the match condition ${name} returned ${String(result)}, not true or false.`)
+    } catch (error) {
+      return new Error(`the match condition ${name} failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  })
+  if (results.includes(false)) return false
+  const failure = results.find((result) => result instanceof Error)
+  if (failure !== undefined) throw failure
+  return true
+}
+
+async function visited(source: string, conditions: readonly MatchCondition[], create: Rule['create'], file: CheckedFile): Promise<readonly Finding[]> {
   const found: Finding[] = []
   const language = languageOf(file.path, file.text)
   const sourceCode = await sourceCodeOf(file, language)
@@ -170,6 +196,7 @@ async function visited(source: string, create: Rule['create'], file: CheckedFile
       found.push('loc' in problem ? { line: problem.loc.start.line } : findingOf(problem.node))
     },
   }
+  if (!isMatched(conditions, context)) return found
   const visitors: Visitors = await create(context)
   if (!isRecord(visitors)) throw new Error(`${source}: create returns an object of visitors, such as { call_expression(call) { … } }.`)
   const kinds = Object.keys(visitors).filter((key) => key !== 'Command')
@@ -464,12 +491,13 @@ function commonOf(id: string, source: string, keys: Readonly<Record<string, unkn
   const fail = (problem: string): never => {
     throw new Error(`${source}: ${problem}`)
   }
-  const { description, message, fix, severity, runs, metadata = {} } = keys
+  const { description, message, fix, severity, runs, failurePolicy, metadata = {} } = keys
   if (typeof description !== 'string' || description.trim() === '' || description.trim().includes('\n')) return fail('a rule needs a description: the Rule in one line of plain words, such as "Don\'t write em dashes."')
   if (message !== undefined && (typeof message !== 'string' || message.trim() === '')) fail('message is the text of each finding, a string. Leave it out to show the description.')
   if (fix !== undefined && (typeof fix !== 'string' || fix.trim() === '' || fix.trim().includes('\n'))) fail('fix is one line that says what to do instead, such as "Run bun install."')
   if (severity !== undefined && !isSeverity(severity)) fail('severity is "error", "warn", "ask", or "shadow".')
   if (runs !== undefined && !isRuns(runs)) fail('runs is "always" or "manual".')
+  if (failurePolicy !== undefined && !isFailurePolicy(failurePolicy)) fail('failurePolicy is "fail" or "ignore".')
   if (!isRecord(metadata)) return fail('metadata is a map of keys, such as { mode: "propose" }, that rulebook passes on and never reads.')
   return {
     id,
@@ -479,6 +507,7 @@ function commonOf(id: string, source: string, keys: Readonly<Record<string, unkn
     fix: typeof fix === 'string' ? fix.trim() : undefined,
     level: levelOf((severity as Severity | undefined) ?? 'error'),
     runs: (runs as Runs | undefined) ?? 'always',
+    failurePolicy: (failurePolicy as FailurePolicy | undefined) ?? DEFAULT_FAILURE_POLICY,
     files: filesOf(source, keys.files),
     metadata,
   }
@@ -516,8 +545,8 @@ function yamlOf(source: string, text: string): unknown {
 
 function overridden(rule: LoadedRule, override: RuleSettings | undefined): LoadedRule {
   if (override === undefined) return rule
-  const { severity, runs, files } = override
-  const common = { ...rule, ...(severity === undefined ? {} : { level: severity === 'off' ? 'off' as const : levelOf(severity) }), ...(runs === undefined ? {} : { runs }), ...(files === undefined ? {} : { files }) }
+  const { severity, runs, failurePolicy, files } = override
+  const common = { ...rule, ...(severity === undefined ? {} : { level: severity === 'off' ? 'off' as const : levelOf(severity) }), ...(runs === undefined ? {} : { runs }), ...(failurePolicy === undefined ? {} : { failurePolicy }), ...(files === undefined ? {} : { files }) }
   if (common.kind === 'static') {
     for (const key of ['agent', 'model', 'effort', 'timeout', 'threshold'] as const) if (override[key] !== undefined) throw new Error(`A rulebook config sets ${key} on ${rule.id}, a static rule, which runs no agent.`)
     return common

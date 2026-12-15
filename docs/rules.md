@@ -18,7 +18,7 @@ The file's extension picks the kind of rule.
 
 ## Pattern rules
 
-A pattern rule is a `.yml` file. Its keys are `description`, `message`, `fix`, `files`, `severity`, `runs`, `metadata`, `valid`, `invalid`, and one check: `rule`, `command`, `regex`, `finish`, or none.
+A pattern rule is a `.yml` file. Its keys are `description`, `message`, `fix`, `files`, `severity`, `runs`, `failurePolicy`, `metadata`, `valid`, `invalid`, and one check: `rule`, `command`, `regex`, `finish`, or none.
 
 `rule` matches the file's syntax tree with [ast-grep](https://ast-grep.github.io), so it never flags a comment or a string, and flags each match at its first line. `language` is `typescript`, `tsx`, `javascript`, `html`, `css`, `php`, `python`, `bash`, `lua`, `json`, `yaml`, `toml`, `markdown`, or `rust`, and `rule` is any ast-grep rule object.
 
@@ -55,7 +55,7 @@ invalid: ['run bun test -> edit src/a.ts']
 
 ## Script rules
 
-A script rule is a `.ts` file laid out as an ESLint rule. `create` receives the `context` and returns a visitor for each kind of node the rule checks. A visitor reports a node it flags with `context.report({ node })`, and a rule reports a line with `context.report({ loc: { start: { line, column } } })`. Its keys are `description`, `message`, `files`, `severity`, `runs`, `metadata`, and `create`, and rulebook refuses to load a rule with any other key.
+A script rule is a `.ts` file laid out as an ESLint rule. `create` receives the `context` and returns a visitor for each kind of node the rule checks. A visitor reports a node it flags with `context.report({ node })`, and a rule reports a line with `context.report({ loc: { start: { line, column } } })`. Its keys are `description`, `message`, `files`, `severity`, `runs`, `failurePolicy`, `matchConditions`, `metadata`, and `create`, and rulebook refuses to load a rule with any other key.
 
 ```ts
 import { defineRule, type SgNode } from '@cmodjs/rulebook'
@@ -115,7 +115,7 @@ One server checks every session's calls, so a rule finds the session, the agent,
 
 ## Agentic rules
 
-An agentic rule is a `.md` file. Its frontmatter is Claude Code's Skill frontmatter without `name` and `context`, plus rulebook's `message`, `files`, `severity`, `runs`, `timeout`, and `threshold`, and its body is the check. `metadata` is the Skill frontmatter's own key. Each finding shows the text its subagent writes for it. Unless its `model` is `jev`, rulebook runs it the way Claude Code runs any `context: fork` Skill: in a subagent in the project, which reads the project's CLAUDE.md files. `agent` picks the subagent, whose own frontmatter applies, its preloaded Skills included.
+An agentic rule is a `.md` file. Its frontmatter is Claude Code's Skill frontmatter without `name` and `context`, plus rulebook's `message`, `files`, `severity`, `runs`, `failurePolicy`, `timeout`, and `threshold`, and its body is the check. `metadata` is the Skill frontmatter's own key. Each finding shows the text its subagent writes for it. Unless its `model` is `jev`, rulebook runs it the way Claude Code runs any `context: fork` Skill: in a subagent in the project, which reads the project's CLAUDE.md files. `agent` picks the subagent, whose own frontmatter applies, its preloaded Skills included.
 
 ```md
 ---
@@ -157,6 +157,30 @@ Without it, the rule does not run, and the write lands with a note that names th
 `runs` decides when a rule runs. A rule runs `always` by default: on every agent write, every tool call, and every `rulebook check`. A rule too slow for an agent's write, such as an agentic rule that reads the whole project, runs `manual`. An agent's write never runs it, and every `rulebook check` does, whatever starts it: a person, a git hook, or CI. [Run the manual rules](commands.md#run-the-manual-rules) shows where to run them.
 
 Only an agentic rule has a `timeout`, because the deadline stops only agentic sessions. The agentic rules of one file share one deadline, the longest `timeout` among them, so many agentic rules never hold an edit past it. Every agentic rule of a run starts at once, and the deadline starts with them. A rule still running at the deadline stops, and the edit lands with a note that names it.
+
+## When a rule fails
+
+`failurePolicy` decides what a rule that fails does to the call it covers, as a Kubernetes admission webhook's `failurePolicy` does. A rule fails when it throws, when an agentic or Jev rule runs past its `timeout`, or when its Claude Code or Jev run fails. `ignore`, the default, lets the write, tool call, reply, or commit through with a note that the rule did not run. `fail` handles it as a finding of the rule's `severity` on the whole file, `The rule did not run: <reason>`, so an `error` rule refuses it. A rule that fails never refuses a write to a rulebook config or to a file in a plugin folder, so a broken rule can always be fixed or set to `ignore`. A rule that runs checks those files as it checks any other.
+
+A script rule whose `create` reads setup, such as an environment variable or a settings file, lists `matchConditions`, so a broken setup refuses only the calls the rule is about. rulebook runs each condition's `expression` on the rule's `context` before `create`. A condition that returns `false` skips the rule. When every condition returns `true`, `create` runs. A condition that throws, when none returns `false`, fails the rule. A condition reads only the call, never the setup `create` reads:
+
+```ts
+export default defineRule({
+  description: "Don't write the intake file from a shell command.",
+  files: ['@command'],
+  failurePolicy: 'fail',
+  matchConditions: [{ name: 'names-intake', expression: (context) => context.sourceCode.text.includes('intake.md') }],
+  create(context) {
+    const loop = process.env.SHARP_LOOP
+    if (loop === undefined) throw new Error('SHARP_LOOP is not set.')
+    return {
+      Command(command) {
+        if (command.program === 'sed' && command.args.some((arg) => arg.includes(`${loop}/intake.md`))) context.report({ node: command })
+      },
+    }
+  },
+})
+```
 
 ## Test a rule
 

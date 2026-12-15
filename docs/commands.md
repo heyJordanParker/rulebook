@@ -63,7 +63,7 @@ src/checkout.ts
 
 Git holds neither copy's dependencies, so each copy links the ignored `node_modules`, `vendor`, and `.venv` folders of the working tree, and each ignored folder a `mago.toml` lists in `includes`, the third-party code Mago reads for its symbols, and no other ignored file. Another agent's unstaged work never reaches either copy. rulebook lints one copy after the other, and deletes both when the check ends. In a repository with no commit yet, every error counts.
 
-A rule or linter that did not run lists why, and lets the commit through, as it lets a write through. A linter that did not run on `HEAD`'s copy, listed as `HEAD:<config>`, leaves nothing to compare, so each of its errors shows as a warning and none refuses the commit. With `existingErrors: 'error'`, an error a staged file already had refuses the commit too.
+A linter, or a rule whose `failurePolicy` is `ignore`, that did not run lists why, and lets the commit through, as it lets a write through. A rule whose `failurePolicy` is `fail` refuses the commit. A linter that did not run on `HEAD`'s copy, listed as `HEAD:<config>`, leaves nothing to compare, so each of its errors shows as a warning and none refuses the commit. With `existingErrors: 'error'`, an error a staged file already had refuses the commit too.
 
 ## Run the manual rules
 

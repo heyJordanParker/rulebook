@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
-import type { Config, LinterName, RuleSettings, Runs, Severity } from './api.ts'
+import type { Config, FailurePolicy, LinterName, RuleSettings, Runs, Severity } from './api.ts'
 import { LINTERS } from './linters.ts'
 import { importDefault } from './modules.ts'
 
@@ -35,7 +35,7 @@ export type Settings = {
 }
 
 const KEYS = new Set(['extends', 'plugins', 'files', 'tests', 'timeout', 'existingErrors', 'rules', 'linters', 'programs', 'messages'])
-const RULE_KEYS = new Set(['severity', 'runs', 'files', 'timeout', 'agent', 'model', 'effort', 'threshold', 'reason'])
+const RULE_KEYS = new Set(['severity', 'runs', 'failurePolicy', 'files', 'timeout', 'agent', 'model', 'effort', 'threshold', 'reason'])
 const MESSAGE_KEYS = new Set(['tools', 'folder'])
 export const COMMAND = '@command'
 export const FINISH = '@finish'
@@ -223,6 +223,7 @@ function validOverride(file: string, id: string, override: unknown): void {
   for (const key of Object.keys(override)) if (!RULE_KEYS.has(key)) fail(`sets "${key}", which no rule has. A rule's settings are ${[...RULE_KEYS].join(', ')}.`)
   if (override.severity !== undefined && override.severity !== 'off' && !isSeverity(override.severity)) fail('severity is "error", "warn", "ask", "shadow", or "off".')
   if (override.runs !== undefined && !isRuns(override.runs)) fail('runs is "always" or "manual".')
+  if (override.failurePolicy !== undefined && !isFailurePolicy(override.failurePolicy)) fail('failurePolicy is "fail" or "ignore".')
   if (override.files !== undefined && !isStrings(override.files)) fail('files is a list of globs.')
   if (override.timeout !== undefined && !isTimeout(override.timeout)) fail('timeout is a whole number of milliseconds above 0.')
   if (override.threshold !== undefined && !isThreshold(override.threshold)) fail('threshold is a probability above 0 and at most 1.')
@@ -249,6 +250,10 @@ export function isStrings(value: unknown): value is string[] {
 
 export function isSeverity(value: unknown): value is Severity {
   return value === 'error' || value === 'warn' || value === 'ask' || value === 'shadow'
+}
+
+export function isFailurePolicy(value: unknown): value is FailurePolicy {
+  return value === 'fail' || value === 'ignore'
 }
 
 export function isRuns(value: unknown): value is Runs {
