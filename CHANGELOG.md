@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.16.0]
+
+### Changed
+- A rule that throws or times out refuses the call it covers by default, as Kubernetes admission webhooks do in v1. A rule sets `failurePolicy: 'ignore'` to let the call through with a note, as before.
+
 ## [0.15.0]
 
 ### Added

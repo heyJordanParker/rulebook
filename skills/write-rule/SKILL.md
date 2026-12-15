@@ -122,9 +122,9 @@ Jev flags each line below `threshold`, 0.7 by default. It reads only the rule an
 - `metadata` is a map rulebook passes to other mods, such as `{ mode: 'propose' }`.
 - `runs` is `always`, the default, or `manual`, which runs only in `rulebook check`: commits, full runs, `/rulebook`, and CI.
 - `timeout` is an agentic rule's milliseconds, 30 000 by default. A file's agentic rules share the longest one.
-- `failurePolicy` is `ignore`, the default, which lets the call through when the rule fails, or `fail`, which refuses it at the rule's `severity`.
+- `failurePolicy` is `fail`, the default, which refuses the call at the rule's `severity` when the rule fails, or `ignore`, which lets it through.
 
-IF a `fail` rule's `create` reads setup, such as an environment variable:
+IF the rule's `create` reads setup, such as an environment variable:
 ### Give it `matchConditions` that read only the call
 A condition that returns `false` skips the rule, so a broken setup refuses only the calls the rule is about.
 Example: `matchConditions: [{ name: 'names-intake', expression: (context) => context.sourceCode.text.includes('intake.md') }]`
