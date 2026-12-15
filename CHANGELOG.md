@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.14.8]
+
+### Fixed
+- rulebook runs on cmod 20.21.9, so right after an install its setup reads the session's real metadata, and a call that reaches rulebook while it installs waits for it instead of failing with "is installing".
+
 ## [0.14.7]
 
 ### Fixed
