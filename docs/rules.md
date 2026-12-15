@@ -150,17 +150,17 @@ A Jev rule reads your TypeSafe API key from rulebook's cmod secret. Store it onc
 printf '%s' "$TYPESAFE_API_KEY" | cmod secret store rulebook jev
 ```
 
-Without it, the rule does not run, and the write lands with a note that names the command. `JEV_BASE_URL` sends the requests to a gateway instead of `https://api.typesafe.ai`.
+Without it, the rule does not run, and its `failurePolicy` decides whether the write is refused or lands with a note, each naming the command. `JEV_BASE_URL` sends the requests to a gateway instead of `https://api.typesafe.ai`.
 
 ## When a rule runs
 
 `runs` decides when a rule runs. A rule runs `always` by default: on every agent write, every tool call, and every `rulebook check`. A rule too slow for an agent's write, such as an agentic rule that reads the whole project, runs `manual`. An agent's write never runs it, and every `rulebook check` does, whatever starts it: a person, a git hook, or CI. [Run the manual rules](commands.md#run-the-manual-rules) shows where to run them.
 
-Only an agentic rule has a `timeout`, because the deadline stops only agentic sessions. The agentic rules of one file share one deadline, the longest `timeout` among them, so many agentic rules never hold an edit past it. Every agentic rule of a run starts at once, and the deadline starts with them. A rule still running at the deadline stops, and the edit lands with a note that names it.
+Only an agentic rule has a `timeout`, because the deadline stops only agentic sessions. The agentic rules of one file share one deadline, the longest `timeout` among them, so many agentic rules never hold an edit past it. Every agentic rule of a run starts at once, and the deadline starts with them. A rule still running at the deadline stops and fails, so its `failurePolicy` refuses the edit or lands it with a note that names the rule.
 
 ## When a rule fails
 
-`failurePolicy` decides what a rule that fails does to the call it covers, as a Kubernetes admission webhook's `failurePolicy` does. A rule fails when it throws, when an agentic or Jev rule runs past its `timeout`, or when its Claude Code or Jev run fails. `ignore`, the default, lets the write, tool call, reply, or commit through with a note that the rule did not run. `fail` handles it as a finding of the rule's `severity` on the whole file, `The rule did not run: <reason>`, so an `error` rule refuses it. A rule that fails never refuses a write to a rulebook config or to a file in a plugin folder, so a broken rule can always be fixed or set to `ignore`. A rule that runs checks those files as it checks any other.
+`failurePolicy` decides what a rule that fails does to the call it covers, as a Kubernetes admission webhook's `failurePolicy` does. A rule fails when it throws, when an agentic or Jev rule runs past its `timeout`, or when its Claude Code or Jev run fails. `fail`, the default, handles it as a finding of the rule's `severity` on the whole file, `The rule did not run: <reason>`, so an `error` rule refuses the write, tool call, reply, or commit. `ignore` lets it through with a note that the rule did not run. A rule that fails never refuses a write to a rulebook config or to a file in a plugin folder, so a broken rule can always be fixed or set to `ignore`. A rule that runs checks those files as it checks any other.
 
 A script rule whose `create` reads setup, such as an environment variable or a settings file, lists `matchConditions`, so a broken setup refuses only the calls the rule is about. rulebook runs each condition's `expression` on the rule's `context` before `create`. A condition that returns `false` skips the rule. When every condition returns `true`, `create` runs. A condition that throws, when none returns `false`, fails the rule. A condition reads only the call, never the setup `create` reads:
 

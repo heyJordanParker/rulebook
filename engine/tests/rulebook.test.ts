@@ -362,8 +362,8 @@ test('a threshold on a Claude rule or outside 0 to 1 fails to load, and a config
 
 test('two agentic rules with timeouts of 300 and 600 ms end within one 600 ms deadline, and the edit lands', () => {
   write(join(project, 'rulebook.config.ts'), `export default { timeout: 300, rules: { 'global/require-true-facts': { timeout: 600 } } }\n`)
-  agenticRule('block-domain-words-for-code', 'model: haiku')
-  agenticRule('require-true-facts', 'timeout: 450')
+  agenticRule('block-domain-words-for-code', 'model: haiku\nfailurePolicy: ignore')
+  agenticRule('require-true-facts', 'timeout: 450\nfailurePolicy: ignore')
   const started = performance.now()
   const answer = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'Each Slice is a commit.\n' }, fakeClaude('{}', 5))
   expect(performance.now() - started).toBeLessThan(3_000)
@@ -1073,12 +1073,14 @@ test('a reply rule reads which session wrote the reply, so a rule for one sessio
 
 const BROKEN_INTAKE_RULE = (keys: string) => `export default { description: "Don't write the intake file from a shell command.", files: ['@command'], ${keys} create: () => { throw new Error('SHARP_LOOP is not set.') } }\n`
 
-test('a guard rule that throws refuses the call it covers when its failurePolicy is fail, so a broken setup never lets a guarded call through', () => {
+test('a guard rule that throws refuses the call it covers unless its failurePolicy is ignore, so a broken setup never lets a guarded call through', () => {
   write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
   write(join(project, 'rules', 'block-intake-shell-writes.ts'), BROKEN_INTAKE_RULE("failurePolicy: 'fail',"))
   const sed = { tool_name: 'Bash', tool_input: { command: "sed -i '' 's/a/b/' $SHARP_LOOP/intake.md" } }
   expect(toolCall(sed)?.refuse).toBe("Command refused. Fix every error, then send it again.\n\n  1  error  app/block-intake-shell-writes  The rule did not run: SHARP_LOOP is not set.\n     > sed -i '' 's/a/b/' $SHARP_LOOP/intake.md")
   write(join(project, 'rules', 'block-intake-shell-writes.ts'), BROKEN_INTAKE_RULE(''))
+  expect(toolCall(sed)?.refuse).toContain('app/block-intake-shell-writes  The rule did not run: SHARP_LOOP is not set.')
+  write(join(project, 'rules', 'block-intake-shell-writes.ts'), BROKEN_INTAKE_RULE("failurePolicy: 'ignore',"))
   expect(toolCall(sed)).toMatchObject({ failures: ['app/block-intake-shell-writes did not run on @command: SHARP_LOOP is not set.'] })
   expect(toolCall(sed)?.refuse).toBeUndefined()
 })
@@ -1239,7 +1241,7 @@ test("the rules a question names override every config for that one check, as a 
 test('a rule whose visitor names no node kind of any language fails to run and names what a visitor names', () => {
   const rule = write(join(home, 'config', 'rulebook', 'rules', 'block-x.ts'), `export default { description: "Don't write x.", create: () => ({ call_expresion: () => {} }) }\n`)
   write(join(project, 'CLAUDE.md'), 'Run it.\n')
-  expect(rulebook(['check', '--skip=agentic']).stdout).toContain(`global/block-x did not run on CLAUDE.md: ${rule}: create returns the visitor "call_expresion", which names no node. A visitor names Command or a node kind of typescript, tsx, javascript, html, css, php, python, bash, lua, json, yaml, toml, markdown, rust.`)
+  expect(rulebook(['check', '--skip=agentic']).stdout).toContain(`global/block-x  The rule did not run: ${rule}: create returns the visitor "call_expresion", which names no node. A visitor names Command or a node kind of typescript, tsx, javascript, html, css, php, python, bash, lua, json, yaml, toml, markdown, rust.`)
 })
 
 test("a rule reads a Markdown file's tree, so a prose rule can leave code blocks alone", () => {

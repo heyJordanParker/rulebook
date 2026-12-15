@@ -63,7 +63,7 @@ export type LoadedRule = StaticRule | AgenticRule
 
 export type Rules = { readonly rules: readonly LoadedRule[]; readonly failures: readonly string[] }
 
-export const DEFAULT_FAILURE_POLICY: FailurePolicy = 'ignore'
+export const DEFAULT_FAILURE_POLICY: FailurePolicy = 'fail'
 
 const RULE_FILES = new Bun.Glob('**/*.{ts,md,yml}')
 const COMMON_KEYS = ['description', 'message', 'fix', 'files', 'severity', 'runs', 'failurePolicy', 'metadata']

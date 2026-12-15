@@ -349,14 +349,14 @@ test('a Jev answer that fails with a page that is not JSON lands the edit with a
   environment.JEV_BASE_URL = `http://127.0.0.1:${jev.port}/`
   fakeCmod()
   write(join(home, 'jev-key'), 'stored-key')
-  jevRule('model: jev')
+  jevRule('model: jev\nfailurePolicy: ignore')
   expect(await ask('call', written(join(project, 'CLAUDE.md'), 'Each Slice is a commit.\n'))).toEqual({ status: 200, answer: { failures: ['global/block-domain-words did not run on CLAUDE.md: Jev answered 502: <html>502 Bad Gateway</html>'], findings: [], note: expect.any(String) } })
 })
 
 test("a Jev rule reads its key from rulebook's cmod secret, and the first check after the key is stored runs without a restart", async () => {
   const requests = fakeJev()
   rmSync(join(home, 'jev-key'))
-  jevRule('model: jev')
+  jevRule('model: jev\nfailurePolicy: ignore')
   const edit = written(join(project, 'CLAUDE.md'), 'Each Slice is a commit.\n')
   expect(await ask('call', edit)).toMatchObject({ answer: { failures: ['global/block-domain-words did not run on CLAUDE.md: global/block-domain-words runs on Jev, and rulebook has no Jev key. Store your TypeSafe API key with `cmod secret store rulebook jev`, which reads it on stdin.'] } })
   write(join(home, 'jev-key'), 'stored-key')
