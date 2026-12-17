@@ -317,14 +317,16 @@ test('a reply that breaks a rule is refused once with the refusal, and the turn 
   expect(tested.shown.toasts.filter(({ type }) => type === 'warning')).toEqual([])
 })
 
-test('a rewrite that still breaks a rule ends the turn with a warning toast, and the next turn can be refused again', async () => {
+test('a rewrite that still breaks a rule ends the turn with its refusal in the Log and no toast, and the next turn can be refused again', async () => {
   const tested = serving({ rules: LISTING, stop: refusing })
   await tested.add({ type: Prompt, text: 'Ship it' })
   await tested.add({ type: Reply, text: `Shipped ${EM_DASH} it works.` })
   expect(await tested.raise.beforeTurnEnd()).toHaveProperty('refuse')
   await tested.add({ type: Reply, text: `Shipped ${EM_DASH} as asked.` })
   expect(await tested.raise.beforeTurnEnd()).toBeUndefined()
-  expect(tested.shown.toasts.filter(({ type }) => type === 'warning').map(({ message }) => message)).toEqual([`rulebook still refuses this, and the turn ends anyway, because it refused once already.\n\n${REFUSAL(`Shipped ${EM_DASH} as asked.`)}`])
+  await tested.settle()
+  expect(tested.shown.debug).toContainEqual(expect.stringContaining(`rulebook still refuses this, and the turn ends anyway, because it refused once already.\n\n${REFUSAL(`Shipped ${EM_DASH} as asked.`)}`))
+  expect(tested.shown.toasts.filter(({ type }) => type !== 'success')).toEqual([])
   await tested.endTurn()
   await tested.add({ type: Prompt, text: 'Ship the next one' })
   await tested.add({ type: Reply, text: `Shipped ${EM_DASH} again.` })
@@ -354,7 +356,7 @@ test('/rulebook lists every finding in the Sidebar', async () => {
   expect(await tested.shown.view.lines()).toEqual(['1 error, 0 warnings in 1 file', '', failure, '', 'CLAUDE.md', '  3  error  global/block-em-dashes  Split the sentence at the em dash.'])
 })
 
-test('a rule that failed to load shows a warning toast when a rules listing names it, and a listing that no longer names it shows nothing', async () => {
+test('a rule that failed to load goes to the Log with no toast when a rules listing names it, and a listing that no longer names it logs nothing', async () => {
   const failure = '/work/rules/block-x.ts: a rule needs a description. The rule app/block-x checks nothing until it loads.'
   const ticks: (() => void)[] = []
   let modifiedAt = 1
@@ -372,7 +374,8 @@ test('a rule that failed to load shows a warning toast when a rules listing name
   expect(await read(tested, '/work/notes.md')).toBeUndefined()
   await tested.settle()
   expect(inspections(tested)).toBe(2)
-  expect(tested.shown.toasts.filter(({ type }) => type !== 'success').map(({ type, message }) => ({ type, message }))).toEqual([{ type: 'warning', message: failure }])
+  expect(tested.shown.debug.filter((line) => line.includes(failure))).toHaveLength(1)
+  expect(tested.shown.toasts.filter(({ type }) => type !== 'success')).toEqual([])
 })
 
 test('a rules listing that failed loads again on the next check, so the message checks go on once rulebook answers', async () => {

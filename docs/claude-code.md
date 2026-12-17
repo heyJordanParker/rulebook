@@ -12,7 +12,7 @@ The mod asks the same rulebook server that `rulebook hook` asks, over its Unix s
 
 `RULEBOOK=0` in the session's environment turns every check off, as it turns off `rulebook hook`.
 
-A refusal refuses the call, an `ask` makes Claude Code ask you before the call runs, and a note reaches the agent beside the result. A linter, or a rule whose `failurePolicy` is `ignore`, that did not run goes to the Log in cmod's Settings as a warning, with no toast. A rule whose `failurePolicy` is `fail` refuses the call instead. A check that fails, such as on a config that does not load, shows an error toast, and the call goes through unchecked. A turn end refused once ends the next time, and a rewrite that still breaks a rule shows as a warning toast.
+A refusal refuses the call, an `ask` makes Claude Code ask you before the call runs, and a note reaches the agent beside the result. A linter, or a rule whose `failurePolicy` is `ignore`, that did not run goes to the Log in cmod's Settings as a warning, with no toast. A rule whose `failurePolicy` is `fail` refuses the call instead. A check that fails, such as on a config that does not load, shows an error toast, and the call goes through unchecked. A turn end refused once ends the next time, and a rewrite that still breaks a rule goes to the Log as a warning.
 
 ## Agents read the rules first
 
