@@ -8225,7 +8225,7 @@ function oneLine(error) {
 // node_modules/@cmodjs/core/path.js
 import { basename as basename6, dirname as dirname3, extname, isAbsolute, join, normalize, relative, resolve as resolve7 } from "./cmod-vendor.js";
 
-// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-32Age3/release/src/views/results.tsx
+// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-99F5cU/release/src/views/results.tsx
 var resultsView = {
   id: "results",
   title: "rulebook",
@@ -8274,10 +8274,10 @@ function Results({ reports, failures }) {
   }, `  ${failure.rule} did not run: ${failure.reason}`)))));
 }
 
-// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-32Age3/release/src/state.ts
+// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-99F5cU/release/src/state.ts
 var initialState = { memory: { run: { status: "idle" }, shown: {}, refusedTurn: undefined } };
 
-// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-32Age3/release/src/mod.tsx
+// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-99F5cU/release/src/mod.tsx
 var rulebook = defineMod({
   name: "rulebook",
   state: initialState,
@@ -8333,8 +8333,9 @@ var rulebook = defineMod({
       listing = loading;
       loading.then((loaded) => {
         sources = loaded.sources;
-        for (const failure of loaded.failures)
-          mod.toast.warning(failure);
+        if (loaded.failures.length > 0)
+          mod.log(loaded.failures.join(`
+`), { level: "warning" });
       }, () => {
         if (listing === loading)
           listing = undefined;
@@ -8445,9 +8446,9 @@ ${covered}`;
       if (answer.refuse === undefined)
         return;
       if (mod.state.memory.refusedTurn === turn.prompt.id) {
-        mod.toast.warning(`rulebook still refuses this, and the turn ends anyway, because it refused once already.
+        mod.log(`rulebook still refuses this, and the turn ends anyway, because it refused once already.
 
-${answer.refuse}`);
+${answer.refuse}`, { level: "warning" });
         return;
       }
       mod.state.memory.refusedTurn = turn.prompt.id;
@@ -8531,7 +8532,7 @@ function displayPath(root, file) {
   return path.startsWith("..") || isAbsolute(path) ? file : path;
 }
 
-// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-32Age3/release/hooks/register.ts
+// ../../../../../private/var/folders/jn/h2s6tv791h76hrvb66f711gm0000gn/T/cmod-publish-rulebook-99F5cU/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, rulebook, options);
   registerPermissionCheck(addHook);

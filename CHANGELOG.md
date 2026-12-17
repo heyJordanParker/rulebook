@@ -2,6 +2,12 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.16.1]
+
+### Changed
+- A rule file that fails to load goes to the Log in cmod's Settings as a warning, with no toast. It is logged once, in the first session that loads the rules after it broke.
+- A reply that still breaks a rule after its rewrite ends the turn, and its findings go to the Log as a warning, with no toast.
+
 ## [0.16.0]
 
 ### Changed

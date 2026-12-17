@@ -84,7 +84,7 @@ export const rulebook = defineMod({
       listing = loading
       void loading.then((loaded) => {
         sources = loaded.sources
-        for (const failure of loaded.failures) mod.toast.warning(failure)
+        if (loaded.failures.length > 0) mod.log(loaded.failures.join('\n'), { level: 'warning' })
       }, () => {
         if (listing === loading) listing = undefined
       }).then(watch)
@@ -183,7 +183,7 @@ export const rulebook = defineMod({
         if (answer.failures.length > 0) mod.log(answer.failures.join('\n'), { level: 'warning' })
         if (answer.refuse === undefined) return undefined
         if (mod.state.memory.refusedTurn === turn.prompt.id) {
-          mod.toast.warning(`rulebook still refuses this, and the turn ends anyway, because it refused once already.\n\n${answer.refuse}`)
+          mod.log(`rulebook still refuses this, and the turn ends anyway, because it refused once already.\n\n${answer.refuse}`, { level: 'warning' })
           return undefined
         }
         mod.state.memory.refusedTurn = turn.prompt.id
