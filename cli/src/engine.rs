@@ -86,7 +86,59 @@ fn program() -> Result<PathBuf> {
     fs::write(&partial, bytes).with_context(|| format!("write {}", partial.display()))?;
     fs::set_permissions(&partial, fs::Permissions::from_mode(0o755))?;
     fs::rename(&partial, &file).with_context(|| format!("move the engine to {}", file.display()))?;
+    prune(folder, paths::VERSION);
     Ok(file)
+}
+
+fn prune(folder: &Path, version: &str) {
+    let Ok(entries) = fs::read_dir(folder) else { return };
+    let names: Vec<String> = entries.filter_map(|entry| entry.ok()).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    let own = version_of(version);
+    let mut held_versions = Vec::new();
+    let mut doomed = Vec::new();
+    for name in &names {
+        if let Some(rest) = name.strip_prefix("engine-") {
+            let Some((engine_version, _)) = rest.split_once('-') else { continue };
+            if is_held(name) {
+                held_versions.push(engine_version.to_string());
+            } else if version_of(engine_version) < own {
+                doomed.push(name.clone());
+                if let Ok(lock) = paths::engine_lock(name) {
+                    let _ = fs::remove_file(lock);
+                }
+            }
+        } else if let Some(pid) = name.strip_prefix(".engine-").and_then(|rest| rest.split_once('.')).and_then(|(pid, _)| pid.parse::<i32>().ok()) {
+            if unsafe { libc::kill(pid, 0) } != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+                doomed.push(name.clone());
+            }
+        }
+    }
+    for name in &names {
+        if version_of(name) != (0, 0, 0) && version_of(name) < own && !held_versions.contains(name) {
+            doomed.push(name.clone());
+        }
+    }
+    for name in doomed {
+        let path = folder.join(&name);
+        let removed = if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
+        if let Err(error) = removed {
+            eprintln!("rulebook could not delete {} from its cache: {error}", path.display());
+        }
+    }
+}
+
+fn version_of(name: &str) -> (u64, u64, u64) {
+    let mut parts = name.split('.').map(|part| part.parse::<u64>());
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(Ok(major)), Some(Ok(minor)), Some(Ok(patch)), None) => (major, minor, patch),
+        _ => (0, 0, 0),
+    }
+}
+
+fn is_held(engine_file: &str) -> bool {
+    let Ok(path) = paths::engine_lock(engine_file) else { return false };
+    let Ok(lock) = OpenOptions::new().write(true).open(path) else { return false };
+    !try_lock(&lock)
 }
 
 pub fn run(args: &[OsString]) -> Result<ExitCode> {
@@ -209,5 +261,37 @@ mod tests {
         let edited = File::options().write(true).open(dir.path().join("questions.ts")).unwrap();
         edited.set_modified(SystemTime::now() + Duration::from_secs(5)).unwrap();
         assert_ne!(source_identity(&main).unwrap(), before);
+    }
+
+    #[test]
+    fn an_unpack_deletes_only_older_versions_no_server_holds() {
+        let cache = tempfile::tempdir().unwrap();
+        let pid = std::process::id();
+        let held = format!("engine-0.1.0-held{pid}");
+        let lock = OpenOptions::new().create(true).truncate(false).write(true).open(paths::engine_lock(&held).unwrap()).unwrap();
+        assert!(try_lock(&lock));
+        let mut finished = Command::new("true").spawn().unwrap();
+        let dead = finished.id();
+        finished.wait().unwrap();
+        let files = [held.as_str(), "engine-0.1.0-idle", "engine-0.2.0-idle", "engine-0.3.0-own", "engine-0.3.0-rebuilt", "engine-0.4.0-newer", "notes"];
+        for name in files {
+            fs::write(cache.path().join(name), "x").unwrap();
+        }
+        let partials = [format!(".engine-{dead}.gone"), format!(".engine-{pid}.writing")];
+        for name in &partials {
+            fs::write(cache.path().join(name), "x").unwrap();
+        }
+        for version in ["0.1.0", "0.2.0", "0.3.0", "0.4.0"] {
+            fs::create_dir(cache.path().join(version)).unwrap();
+            fs::write(cache.path().join(version).join("linters"), "x").unwrap();
+        }
+        prune(cache.path(), "0.3.0");
+        let mut left: Vec<String> = fs::read_dir(cache.path()).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        let mut expected = vec![held.clone(), partials[1].clone(), "0.1.0".into(), "0.3.0".into(), "0.4.0".into(), "engine-0.3.0-own".into(), "engine-0.3.0-rebuilt".into(), "engine-0.4.0-newer".into(), "notes".into()];
+        expected.sort();
+        assert_eq!(left, expected);
+        drop(lock);
+        fs::remove_file(paths::engine_lock(&held).unwrap()).unwrap();
     }
 }

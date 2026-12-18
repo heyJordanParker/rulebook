@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.16.3]
+
+### Fixed
+- rulebook deletes the engines and linters of older versions it unpacked, once no running server uses them. It kept every one before, which had grown to 15 GB.
+
 ## [0.16.2]
 
 ### Changed

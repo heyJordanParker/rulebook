@@ -26,7 +26,11 @@ pub fn socket(engine: &str) -> Result<PathBuf> {
 }
 
 pub fn server_lock(engine: &str) -> Result<PathBuf> {
-    runtime_dir(&format!("engine-{VERSION}-{engine}.lock"))
+    engine_lock(&format!("engine-{VERSION}-{engine}"))
+}
+
+pub fn engine_lock(engine_file: &str) -> Result<PathBuf> {
+    runtime_dir(&format!("{engine_file}.lock"))
 }
 
 pub fn cache_dir() -> PathBuf {
