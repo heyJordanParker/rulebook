@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     branches: [main]
+    paths-ignore: ['.claude-plugin/marketplace.json', 'Formula/rulebook.rb']
 
 permissions:
   contents: write
