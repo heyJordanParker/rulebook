@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.16.2]
+
+### Changed
+- Every release ships from a commit whose full test suite passed on macOS, because a commit reaches `main` only after its CI run is green.
+
 ## [0.16.1]
 
 ### Changed
