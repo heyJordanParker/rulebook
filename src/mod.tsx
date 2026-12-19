@@ -48,14 +48,17 @@ export const rulebook = defineMod({
         return environment
       })
     }
+    let address: ReturnType<typeof server.ready> | undefined
     const asked = async <Answered,>(question: string, input: object, signal?: AbortSignal): Promise<Answered> => {
       const body = JSON.stringify({ input, environment: await environmentNow() })
       const sent = async () => {
-        const { url, socketPath } = await server.ready()
+        address ??= server.ready()
+        const { url, socketPath } = await address
         return http.fetch(`${url}/${question}`, { method: 'POST', body, ...(socketPath === undefined ? {} : { socketPath }), ...(signal === undefined ? {} : { signal }) })
       }
       const response = await sent().catch((error: unknown) => {
         if (signal?.aborted === true) throw error
+        address = undefined
         return sent()
       })
       if (!response.ok) throw new Error(`rulebook ${question} failed: ${response.text}`)
