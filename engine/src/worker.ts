@@ -3,6 +3,7 @@ import { isAbsolute, join } from 'node:path'
 import { claudeConfigFolder, userMemoryPaths } from './claude-md.ts'
 import { settingsSources } from './config.ts'
 import { importSources } from './files.ts'
+import { linterConfigs } from './linters.ts'
 import { answer, type Question } from './questions.ts'
 import { collectTrees } from './rules.ts'
 
@@ -24,7 +25,7 @@ self.onmessage = async ({ data: { id, question, input, root } }: MessageEvent<As
 
 function watchedPaths(): readonly string[] {
   const modules = Object.keys(require.cache).filter((path) => isAbsolute(path))
-  const sources = [...settingsSources(), ...importSources()].flatMap((path) => [path, ...entriesUnder(path)])
+  const sources = [...settingsSources(), ...importSources(), ...linterConfigs()].flatMap((path) => [path, ...entriesUnder(path)])
   const memory = [join(claudeConfigFolder(), 'CLAUDE.md'), join(claudeConfigFolder(), 'rules'), ...userMemoryPaths()]
   return [...new Set([...modules, ...sources, ...memory])]
 }

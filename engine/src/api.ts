@@ -95,7 +95,7 @@ export type RuleSettings = {
   readonly reason?: string
 }
 
-export type LinterName = 'mago' | 'oxlint' | 'biome' | 'stylelint' | 'ruff' | 'selene' | 'shellcheck' | 'pint' | 'tsc'
+export type LinterName = 'mago' | 'oxlint' | 'biome' | 'stylelint' | 'ruff' | 'selene' | 'shellcheck' | 'pint' | 'sharp' | 'tsc'
 
 export type Config = {
   readonly extends?: readonly (string | Config)[]

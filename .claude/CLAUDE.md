@@ -40,9 +40,11 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 
 ## Linters
 - Pint is Composer's `laravel/pint`, never Homebrew's `pint`.
-- `mago analyze` and `tsc` run only over the whole project, because one analyzed write took up to 105 s.
-- oxlint has no stdin, and Biome's stdin lint prints nothing, so `engine/src/lsp.ts` reads both from their language servers. A write also runs `biome format`, because Biome's server skips formatting, and `assist/` findings are errors, as `biome check` makes them.
-- oxlint and Stylelint run under rulebook's own Bun, because oxlint starts several times faster than under Node. oxlint's napi and Biome's JS API ignore config files on disk, so both start per write.
+- `mago analyze` runs only over the whole project, because one analyzed write took up to 105 s.
+- oxlint has no stdin, Biome's stdin lint prints nothing, and oxlint's napi and Biome's JS API ignore config files on disk, so `engine/src/lsp.ts` reads both, and `tsc`, from language servers each worker keeps per folder, because starting Biome per write cost 400 ms. Each write opens and closes its document, so a refused text never reaches another file's check. `assist/` findings are errors, as `biome check` makes them.
+- rulebook declares no file watching to `tsc --lsp`, because a client that does must send every change, and `tsc` then watches the disk itself, 50 to 200 ms behind.
+- A worker watches every linter config a write read, so an edited config replaces the worker and its servers.
+- oxlint and Stylelint run under rulebook's own Bun, because oxlint starts several times faster than under Node.
 - Linter output goes to temp files, because Bun leaves a child's stdout non-blocking. Biome's socket path must stay under 104 bytes, so test homes live under `/tmp`.
 
 ## Build and release

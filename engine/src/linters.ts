@@ -5,7 +5,7 @@ import packageJson from '../package.json' with { type: 'json' }
 import type { LinterName } from './api.ts'
 import type { Level } from './rules.ts'
 import { existingFolder, isStrings } from './config.ts'
-import { oneLine, openedDiagnostics, seconds, type Diagnostic, type Server } from './lsp.ts'
+import { checkedDocument, oneLine, seconds, within, type Diagnostic, type Document } from './lsp.ts'
 
 type LinterFinding = { readonly file: string; readonly line: number; readonly level: Level; readonly rule: string; readonly message: string }
 
@@ -55,8 +55,8 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
     },
     inputs: (config) => [magoConfig(config)?.linter?.baseline, magoConfig(config)?.analyzer?.baseline].filter((baseline) => typeof baseline === 'string'),
     program: 'mago',
-    lintText: async (program, folder, file, text, timeout) => magoFindings(folder, 'lint', await run(program, ['lint', '--stdin-input', ...MAGO_REPORT, file], folder, text, timeout, [0, 1])),
-    lintFolder: async (program, folder, _files, timeout) => (await Promise.all((['lint', 'analyze'] as const).map(async (command) => magoFindings(folder, command, await run(program, [command, ...MAGO_REPORT], folder, undefined, timeout, [0, 1]))))).flat(),
+    lintText: async (program, folder, file, text, timeout) => magoFindings('mago', folder, 'lint', await run(program, ['lint', '--stdin-input', ...MAGO_REPORT, file], folder, text, timeout, [0, 1])),
+    lintFolder: async (program, folder, _files, timeout) => (await Promise.all((['lint', 'analyze'] as const).map(async (command) => magoFindings('mago', folder, command, await run(program, [command, ...MAGO_REPORT], folder, undefined, timeout, [0, 1]))))).flat(),
   },
   oxlint: {
     extensions: SCRIPTS,
@@ -65,7 +65,7 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
     isBuiltIn: true,
     runsOnBun: true,
     program: 'oxlint',
-    lintText: async (program, folder, file, text, timeout) => diagnosticFindings(file, await openedDiagnostics([...program.command, '--lsp'], program.env, folder, file, text, timeout), oxlintRule),
+    lintText: async (program, folder, file, text, timeout) => diagnosticFindings(file, await checkedDocument([...program.command, '--lsp'], program.env, folder, file, text, timeout, (document) => document.open()), oxlintRule),
     lintFolder: async (program, folder, _files, timeout) => {
       const { stdout } = await run(program, ['--format', 'json'], folder, undefined, timeout, [0, 1])
       const { diagnostics } = JSON.parse(stdout) as { diagnostics: readonly { code?: string; severity: string; message: string; help?: string; filename: string; labels: readonly { span: { line: number } }[] }[] }
@@ -78,13 +78,15 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
     copies: [`${BIOME}/biome`, `${BIOME}-musl/biome`],
     isBuiltIn: true,
     program: 'biome',
-    lintText: async (program, folder, file, text, timeout) => {
-      let isIgnored = false
-      const isIgnoredByServer = async (server: Server): Promise<boolean> => (isIgnored = await isIgnoredByBiome(server, folder, file))
-      const [diagnostics, unformatted] = await Promise.all([openedDiagnostics([...program.command, 'lsp-proxy'], program.env, folder, file, text, timeout, isIgnoredByServer), biomeFormatFindings(program, folder, file, text, timeout)])
-      if (isIgnored) return []
-      return [...diagnosticFindings(file, diagnostics, biomeRule).map((finding) => (finding.rule.startsWith('biome/assist/') ? { ...finding, level: 'error' as const } : finding)), ...unformatted]
-    },
+    lintText: (program, folder, file, text, timeout) =>
+      checkedDocument([...program.command, 'lsp-proxy'], program.env, folder, file, text, timeout, async (document) => {
+        if (await isIgnoredByBiome(document, folder, file)) return []
+        const published = document.open()
+        const edits = (await document.server.request('textDocument/formatting', { textDocument: { uri: document.uri }, options: { tabSize: 2, insertSpaces: true } })) as readonly { readonly range: Diagnostic['range'] }[] | null
+        const diagnostics = await published
+        const unformatted = edits === null || edits.length === 0 ? [] : [biomeFormatFinding(file, Math.min(...edits.map(({ range }) => range.start.line)) + 1)]
+        return [...diagnosticFindings(file, diagnostics, biomeRule).map((finding) => (finding.rule.startsWith('biome/assist/') ? { ...finding, level: 'error' as const } : finding)), ...unformatted]
+      }),
     lintFolder: async (program, folder, _files, timeout) => {
       const { stdout } = await run(program, ['check', '--reporter', 'github', '--max-diagnostics', 'none'], folder, undefined, timeout, [0, 1])
       const found = stdout.split('\n').flatMap((line): readonly LinterFinding[] => {
@@ -142,12 +144,26 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
     lintText: (program, folder, file, text, timeout) => pintFindings(program, folder, { file, text }, timeout),
     lintFolder: (program, folder, _files, timeout) => pintFindings(program, folder, undefined, timeout),
   },
+  sharp: {
+    extensions: ['.sharp'],
+    configs: ['composer.json'],
+    copies: ['vendor/bin/sharp'],
+    program: 'sharp',
+    lintText: async (program, folder, file, text, timeout) => magoFindings('sharp', folder, 'analyze', await run(program, ['build', '--stdin-input', relative(folder, file), ...MAGO_REPORT], folder, text, timeout, [0, 1])).filter((finding) => finding.file === file),
+    lintFolder: async (program, folder, _files, timeout) => magoFindings('sharp', folder, 'analyze', await run(program, ['build', ...MAGO_REPORT], folder, undefined, timeout, [0, 1])),
+  },
   tsc: {
     extensions: SCRIPTS,
     configs: ['tsconfig.json'],
     copies: ['node_modules/typescript/bin/tsc'],
     runsOnBun: true,
     program: 'tsc',
+    lintText: (program, folder, file, text, timeout) =>
+      checkedDocument([...program.command, '--lsp', '--stdio'], program.env, folder, file, text, timeout, async (document) => {
+        void document.open()
+        const { items } = (await document.server.request('textDocument/diagnostic', { textDocument: { uri: document.uri } })) as { items: readonly Diagnostic[] }
+        return diagnosticFindings(file, items.filter(({ severity }) => severity === 1), (code) => `tsc/TS${code}`)
+      }),
     lintFolder: async (program, folder, _files, timeout) => tscFindings(folder, await run(program, ['-b', '--noEmit', '--pretty', 'false'], folder, undefined, timeout, [0, 1, 2])),
   },
 }
@@ -201,8 +217,15 @@ export function projectLinters(names: readonly LinterName[], programs: Partial<R
   })
 }
 
+const checkedConfigs = new Set<string>()
+
+export function linterConfigs(): readonly string[] {
+  return [...checkedConfigs]
+}
+
 export async function lintText(linter: Covering, file: string, text: string, timeout: number): Promise<readonly LinterFinding[]> {
   const check = LINTERS[linter.name].lintText
+  if (linter.config !== undefined) checkedConfigs.add(linter.config)
   return check === undefined ? [] : check(await programOf(linter), linter.folder, file, text, timeout)
 }
 
@@ -282,7 +305,7 @@ async function extractedLinters(): Promise<string> {
   return folder
 }
 
-async function run(program: Program, args: readonly string[], cwd: string, stdin: string | undefined, timeout: number, passing: readonly number[]): Promise<{ readonly stdout: string; readonly stderr: string }> {
+async function run(program: Program, args: readonly string[], cwd: string, stdin: string | undefined, timeout: number, passing: readonly number[]): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
   const output = mkdtempSync(join(tmpdir(), 'rulebook-linter-'))
   try {
     const [stdoutFile, stderrFile] = [join(output, 'stdout'), join(output, 'stderr')]
@@ -292,7 +315,7 @@ async function run(program: Program, args: readonly string[], cwd: string, stdin
     const [stdout, stderr] = [stdoutFile, stderrFile].map((file) => (existsSync(file) ? readFileSync(file, 'utf8') : '')) as [string, string]
     if (child.signalCode !== null) throw new Error(performance.now() - started >= timeout ? `it ran past ${seconds(timeout)}` : `it stopped on ${child.signalCode}`)
     if (!passing.includes(code)) throw new Error(`it exited ${code}: ${oneLine(stderr) || oneLine(stdout)}`)
-    return { stdout, stderr }
+    return { code, stdout, stderr }
   } finally {
     rmSync(output, { recursive: true, force: true })
   }
@@ -321,13 +344,22 @@ async function biomeFormatFindings(program: Program, folder: string, file: strin
   const written = text.split('\n')
   const formatted = stdout.split('\n')
   const changed = written.findIndex((line, index) => line !== formatted[index])
-  return [{ file, line: changed === -1 ? written.length : changed + 1, level: 'error', rule: 'biome/format', message: "The file breaks Biome's formatting, and Biome's first change is on this line. Run biome format on the file to fix it." }]
+  return [biomeFormatFinding(file, changed === -1 ? written.length : changed + 1)]
 }
 
-async function isIgnoredByBiome(server: Server, folder: string, file: string): Promise<boolean> {
-  await server.asked('client/registerCapability')
-  const { projectKey } = (await server.request('biome/open_project', { path: folder, openUninitialized: true })) as { projectKey: number }
-  return (await server.request('biome/is_path_ignored', { projectKey, path: file, features: ['lint'], ignoreKind: 'ancestors' })) === true
+function biomeFormatFinding(file: string, line: number): LinterFinding {
+  return { file, line, level: 'error', rule: 'biome/format', message: "The file breaks Biome's formatting, and Biome's first change is on this line. Run biome format on the file to fix it." }
+}
+
+const biomeProjects = new WeakMap<Document['server'], Promise<number>>()
+
+async function isIgnoredByBiome({ server }: Document, folder: string, file: string): Promise<boolean> {
+  const project = biomeProjects.get(server) ?? (async () => {
+    await server.asked('client/registerCapability')
+    return ((await server.request('biome/open_project', { path: folder, openUninitialized: true })) as { projectKey: number }).projectKey
+  })()
+  biomeProjects.set(server, project)
+  return (await server.request('biome/is_path_ignored', { projectKey: await project, path: file, features: ['lint'], ignoreKind: 'ancestors' })) === true
 }
 
 type MagoSection = { readonly [key: string]: unknown }
@@ -340,7 +372,8 @@ function magoConfig(text: string): { readonly source?: MagoSection; readonly lin
   }
 }
 
-function magoFindings(folder: string, command: 'lint' | 'analyze', { stdout }: { readonly stdout: string }): readonly LinterFinding[] {
+function magoFindings(name: 'mago' | 'sharp', folder: string, command: 'lint' | 'analyze', { code, stdout, stderr }: { readonly code: number; readonly stdout: string; readonly stderr: string }): readonly LinterFinding[] {
+  if (stdout.trim() === '' && code !== 0) throw new Error(`it exited ${code} and reported no issues: ${oneLine(stderr)}`)
   if (stdout.trim() === '') return []
   const config = join(folder, 'mago.toml')
   const settings = existsSync(config) ? magoConfig(readFileSync(config, 'utf8')) : undefined
@@ -349,7 +382,7 @@ function magoFindings(folder: string, command: 'lint' | 'analyze', { stdout }: {
   const { issues } = JSON.parse(stdout) as { issues: readonly { level: string; code: string; message: string; annotations: readonly { kind: string; message?: string; span: { file_id: { name: string }; start: { line: number } } }[] }[] }
   return issues.flatMap(({ level, code, message, annotations }) => {
     const primary = annotations.find(({ kind }) => kind === 'Primary') ?? annotations[0]
-    return primary === undefined ? [] : [{ file: resolve(folder, primary.span.file_id.name), line: primary.span.start.line + 1, level: MAGO_LEVELS.indexOf(level.toLowerCase()) >= failing ? 'error' : 'warning', rule: `mago/${code}`, message: oneLine(primary.message === undefined ? message : `${message} ${primary.message}`) }]
+    return primary === undefined ? [] : [{ file: resolve(folder, primary.span.file_id.name), line: primary.span.start.line + 1, level: MAGO_LEVELS.indexOf(level.toLowerCase()) >= failing ? 'error' : 'warning', rule: `${name}/${code}`, message: oneLine(primary.message === undefined ? message : `${message} ${primary.message}`) }]
   })
 }
 
@@ -361,18 +394,6 @@ function stylelintFindings({ stdout, stderr }: { readonly stdout: string; readon
 
 function stylelintWarnings(results: readonly StylelintResult[]): readonly LinterFinding[] {
   return results.flatMap(({ source = '', warnings }) => warnings.map(({ line, rule, severity, text }) => ({ file: source, line, level: levelOf(severity), rule: `stylelint/${rule}`, message: oneLine(text.replace(` (${rule})`, '')) })))
-}
-
-async function within<T>(work: Promise<T>, timeout: number): Promise<T> {
-  let timer: Timer | undefined
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`it ran past ${seconds(timeout)}`)), timeout)
-  })
-  try {
-    return await Promise.race([work, late])
-  } finally {
-    clearTimeout(timer)
-  }
 }
 
 function ruffFindings({ stdout }: { readonly stdout: string }): readonly LinterFinding[] {

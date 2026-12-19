@@ -35,6 +35,7 @@ const SUPPRESSIONS: Readonly<Record<LinterName, RegExp>> = {
   selene: /--#?\s*selene:\s*allow\(/,
   shellcheck: /#\s*shellcheck\s.*\bdisable=/,
   pint: /(?:\/\/|\*)\s*@php-cs-fixer-ignore\b/,
+  sharp: /(?:\/\/|#|\*)\s*@mago-(?:expect|ignore)\b/,
   tsc: /(?:\/\/|\/\*)\s*@ts-(?:expect-error|ignore|nocheck)\b/,
 }
 

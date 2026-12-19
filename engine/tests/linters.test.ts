@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 const MAIN = join(import.meta.dir, '..', 'src', 'main.ts')
@@ -113,7 +113,7 @@ test('the pending text is linted, not the file on disk', () => {
 test('linters in a config is a list of linter names, and any other shape fails the config', () => {
   write(join(project, 'rulebook.config.ts'), "export default { linters: { oxlint: 'off' } }\n")
   const run = rulebook(['check', '--stdin-file-path=src/app.ts'], 'export const total = 2\n')
-  expect(run.stderr).toBe(`rulebook: ${join(project, 'rulebook.config.ts')}: linters is a list of the linters to run, such as ['oxlint', 'biome']. The linters are mago, oxlint, biome, stylelint, ruff, selene, shellcheck, pint, tsc.\n`)
+  expect(run.stderr).toBe(`rulebook: ${join(project, 'rulebook.config.ts')}: linters is a list of the linters to run, such as ['oxlint', 'biome']. The linters are mago, oxlint, biome, stylelint, ruff, selene, shellcheck, pint, sharp, tsc.\n`)
   expect(run.code).toBe(2)
 })
 
@@ -259,6 +259,30 @@ test('mago is not installed here, so a write it covers lands with the missing-pr
   expect(answer.note).toStartWith('Edit to src/Total.php allowed, but not every rule checked it:')
 })
 
+test("sharp checks a .sharp write's pending text as PHP#'s stdin build, and refuses it on each error in the written file", () => {
+  withLinters('sharp')
+  write(join(project, 'composer.json'), '{ "require": { "heyjordanparker/php-sharp-composer": "0.24.26" } }\n')
+  const asked = join(home, 'sharp-args')
+  const issue = { level: 'Error', code: 'invalid-return-statement', message: 'Invalid return statement.', annotations: [{ kind: 'Primary', span: { file_id: { name: 'app/Total.sharp' }, start: { line: 1 } } }] }
+  const elsewhere = { level: 'Error', code: 'law-unproven', message: 'The law is not proven.', annotations: [{ kind: 'Primary', span: { file_id: { name: 'app/Module.sharp' }, start: { line: 0 } } }] }
+  const sharp = write(join(project, 'vendor', 'bin', 'sharp'), `#!/bin/sh\necho "$@" > ${asked}\nif grep -q '"one"'; then echo '${JSON.stringify({ issues: [issue, elsewhere] })}'; exit 1; fi\necho '${JSON.stringify({ issues: [elsewhere] })}'\n`)
+  Bun.spawnSync(['chmod', '+x', sharp])
+  const file = join(project, 'app', 'Total.sharp')
+  expect(edit('Write', { file_path: file, content: 'class Total {\n  public int total() => 1;\n}\n' })).toEqual({ failures: [], findings: [] })
+  expect(readFileSync(asked, 'utf8')).toBe('build --stdin-input app/Total.sharp --reporting-format json\n')
+  expect(edit('Write', { file_path: file, content: 'class Total {\n  public int total() => "one";\n}\n' }).refuse).toBe('Edit to app/Total.sharp refused. Fix every error, then edit again.\n\n  2  error  sharp/invalid-return-statement  Invalid return statement.\n     > public int total() => "one";')
+})
+
+test('a sharp that refuses to run, such as one older than the project pins, lands the write with its refusal as a failure', () => {
+  withLinters('sharp')
+  write(join(project, 'composer.json'), '{ "require": { "heyjordanparker/php-sharp-composer": "0.24.26" } }\n')
+  const sharp = write(join(project, 'vendor', 'bin', 'sharp'), "#!/bin/sh\necho 'error: this project pins PHP# 0.24.26, and this sharp is 0.16.54. Install sharp 0.24.26.' >&2\nexit 1\n")
+  Bun.spawnSync(['chmod', '+x', sharp])
+  const answer = edit('Write', { file_path: join(project, 'app', 'Total.sharp'), content: 'class Total {}\n' })
+  expect(answer.refuse).toBeUndefined()
+  expect(answer.failures).toEqual(['sharp did not run on app/Total.sharp: it exited 1 and reported no issues: error: this project pins PHP# 0.24.26, and this sharp is 0.16.54. Install sharp 0.24.26.'])
+})
+
 test('selene is not installed here, so a write it covers lands with the missing-program failure', () => {
   withLinters('selene')
   write(join(project, 'selene.toml'), 'std = "lua51"\n')
@@ -339,16 +363,21 @@ test("a full run gives every file the findings an edit gives it, under its own n
   ].join('\n'))
 })
 
-test("tsc type-checks the nearest tsconfig.json's program on a full run, and a single write runs no tsc", () => {
+test("tsc refuses a write that breaks a type against the project's other files, and a full run of the nearest tsconfig.json's program gives the same finding", () => {
   withLinters('tsc')
   write(join(project, 'tsconfig.json'), '{ "compilerOptions": { "strict": true } }\n')
-  const ran = join(home, 'project-tsc-ran')
-  write(join(project, 'node_modules', 'typescript', 'bin', 'tsc'), `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(ran)}, '')\nawait import(${JSON.stringify(OWN_TSC)})\n`)
+  write(join(project, 'node_modules', 'typescript', 'bin', 'tsc'), `await import(${JSON.stringify(OWN_TSC)})\n`)
+  write(join(project, 'src', 'price.ts'), "export const price = 'two'\n")
   const file = join(project, 'src', 'app.ts')
-  const text = "export function total(): number {\n  const value: number = 'two'\n  return value\n}\n"
-  expect(edit('Write', { file_path: file, content: text })).toEqual({ failures: [], findings: [] })
-  expect(existsSync(ran)).toBe(false)
+  const text = "import { price } from './price'\n\nexport const total: number = price\n"
+  expect(edit('Write', { file_path: file, content: text }).refuse).toBe("Edit to src/app.ts refused. Fix every error, then edit again.\n\n  3  error  tsc/TS2322  Type 'string' is not assignable to type 'number'.\n     > export const total: number = price")
   write(file, text)
-  expect(rulebook(['check']).stdout).toBe("src/app.ts\n  2  error  tsc/TS2322  Type 'string' is not assignable to type 'number'.\n     > const value: number = 'two'\n\n1 error, 0 warnings in 1 file\n")
-  expect(existsSync(ran)).toBe(true)
+  expect(rulebook(['check']).stdout).toBe("src/app.ts\n  3  error  tsc/TS2322  Type 'string' is not assignable to type 'number'.\n     > export const total: number = price\n\n1 error, 0 warnings in 1 file\n")
+})
+
+test("tsc's hints and suggestions, such as an unused variable, never reach a write", () => {
+  withLinters('tsc')
+  write(join(project, 'tsconfig.json'), '{ "compilerOptions": { "strict": true } }\n')
+  write(join(project, 'node_modules', 'typescript', 'bin', 'tsc'), `await import(${JSON.stringify(OWN_TSC)})\n`)
+  expect(edit('Write', { file_path: join(project, 'src', 'app.ts'), content: 'export function total(): number {\n  const unused = 1\n  return 2\n}\n' })).toEqual({ failures: [], findings: [] })
 })

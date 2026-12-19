@@ -65,7 +65,7 @@ export default defineConfig({
 
 ## Run the project's linters
 
-rulebook runs each linter a config's `linters` lists on every write, on the text the write will leave, before it lands. Type checks are the exception: one file cannot be type-checked alone, so `tsc` and `mago analyze` run only over the whole project, in a full run and in a commit, never on a write. A project whose configs list no linter runs none, whatever linter configs it holds. Its findings join the same answer as rulebook's own, named `<linter>/<rule>`, such as `mago/no-eval`, at the severity the linter gives them. The linter's config and baseline stay the only place its rules live.
+rulebook runs each linter a config's `linters` lists on every write, on the text the write will leave, before it lands. `tsc` checks a write's types against the project's other files as they are on disk. `mago analyze` runs only over the whole project, in a full run and in a commit, never on a write. A project whose configs list no linter runs none, whatever linter configs it holds. Its findings join the same answer as rulebook's own, named `<linter>/<rule>`, such as `mago/no-eval`, at the severity the linter gives them. The linter's config and baseline stay the only place its rules live.
 
 | Linter | Files | Its config |
 | --- | --- | --- |
@@ -76,16 +76,19 @@ rulebook runs each linter a config's `linters` lists on every write, on the text
 | `ruff` | `.py` and `.pyi` | `ruff.toml`, `.ruff.toml`, or a `pyproject.toml` that holds `[tool.ruff]` |
 | `selene` | `.lua` | `selene.toml` |
 | `shellcheck` | `.sh`, `.bash`, `.ksh`, `.dash`, and a file with no extension whose first line is an sh, bash, dash, or ksh shebang | none: it checks every shell script |
+| `sharp` | `.sharp` | `composer.json`, whose `extra.sharp` holds PHP#'s settings. rulebook runs `sharp build --stdin-input` on a write, PHP#'s check of an editor's unsaved file, which writes nothing in the project's `.sharp` folder, and `sharp build` in a full run and a commit, which compiles into it as `sharp build` always does. Each issue is `sharp/<code>`. A write gets only the issues in its own file, and a full run and a commit get every file's. |
 | `pint` | `.php` | `pint.json`. rulebook runs `pint --test`, which changes no file, and names each fixer Pint would apply, such as `pint/braces_position`, on the first line Pint would change. |
-| `tsc` | JavaScript and TypeScript | `tsconfig.json`. rulebook runs `tsc -b --noEmit` in a full run and a commit, never on a write. |
+| `tsc` | JavaScript and TypeScript | `tsconfig.json`. rulebook asks TypeScript 7's language server, `tsc --lsp`, on a write, and runs `tsc -b --noEmit` in a full run and a commit. |
 
 rulebook finds a listed linter's config in the file's folder or the nearest folder above it in the project, and runs the linter in that folder, so the linter reads its own config, ignore files, and baseline for the real path. A listed linter runs the way its own command line runs in that folder: with its config when it finds one, and with its own defaults when it finds none. A linter that refuses to run without a config, such as Stylelint, lands the write with a note that quotes its refusal.
 
-rulebook runs the project's own copy first, so the linter matches the version the project's CI runs: `vendor/bin/mago`, `vendor/bin/pint`, `node_modules/oxlint`, `node_modules/stylelint`, and `node_modules/typescript` under Bun, Biome's native program in `node_modules/@biomejs/cli-<os>-<arch>`, and `.venv/bin/ruff`. rulebook brings its own oxlint 1.86.0, Biome 2.6.4, and Stylelint 17.15.0, built into the program, and runs them when the project has none. For Mago, Pint, `tsc`, ruff, selene, and shellcheck, rulebook runs the program on `PATH` next, and when neither copy exists the write lands with a note that names the missing program.
+rulebook runs the project's own copy first, so the linter matches the version the project's CI runs: `vendor/bin/mago`, `vendor/bin/sharp`, `vendor/bin/pint`, `node_modules/oxlint`, `node_modules/stylelint`, and `node_modules/typescript` under Bun, Biome's native program in `node_modules/@biomejs/cli-<os>-<arch>`, and `.venv/bin/ruff`. rulebook brings its own oxlint 1.86.0, Biome 2.6.4, and Stylelint 17.15.0, built into the program, and runs them when the project has none. For Mago, `sharp`, Pint, `tsc`, ruff, selene, and shellcheck, rulebook runs the program on `PATH` next, and when neither copy exists the write lands with a note that names the missing program.
 
 Pint reads only files on disk, so on a write rulebook copies the pending text to the file's path inside a temporary folder outside the project and runs `pint --test` there with the project's `pint.json`. Its `exclude`, `notName`, and `notPath` apply to that path as they do in the project, and nothing lands in the project folder. A file Pint cannot parse is a `pint/error` finding on the line Pint names.
 
-`tsc` runs `tsc -b --noEmit` from the outermost folder that holds a `tsconfig.json`, so a root `tsconfig.json` that lists every project in its `references` checks them all, as `tsc -b` does there. It writes no JavaScript, and keeps its `.tsbuildinfo` files as `tsc -b` does. Each error is `tsc/TS<code>` on its file and line. A `tsc` that reports an error outside every JavaScript and TypeScript file, such as a broken `tsconfig.json`, or that finds no `tsconfig.json`, lands the run with a note that quotes it.
+`tsc` runs `tsc -b --noEmit` from the outermost folder that holds a `tsconfig.json`, so a root `tsconfig.json` that lists every project in its `references` checks them all, as `tsc -b` does there. It writes no JavaScript, and keeps its `.tsbuildinfo` files as `tsc -b` does. Each error is `tsc/TS<code>` on its file and line. A `tsc` that reports an error outside every JavaScript and TypeScript file, such as a broken `tsconfig.json`, or that finds no `tsconfig.json`, lands the run with a note that quotes it. On a write, `tsc` reports only errors, as `tsc -b` does, never its suggestions, such as an unused variable.
+
+The server keeps one language server running for each project folder that `tsc`, Biome, and oxlint check, and asks it about each write, so a write waits only for the check and never for the linter to start. The first write after the server starts a worker waits for the start, about 1 s for `tsc` on a large project. A language server stops with its worker, and an edit to its linter's config replaces the worker, so the next write reads the new config. `tsc`'s language server reads the project's other files from disk itself, up to about 200 ms after they change.
 
 An error on a line that was already in the file is a warning, as with rulebook's own rules. Every finding a linter reports reaches the agent: an error refuses the write, and everything else, such as shellcheck's info and style, is a warning. A Mago issue is an error at or above the `minimum-fail-level` that `mago.toml` sets for `[linter]` or `[analyzer]`, `error` by default, so rulebook refuses what `mago` itself fails on. Each linter run may take the config's `timeout`.
 
@@ -110,6 +113,7 @@ It flags each line that holds a suppression comment of a linter rulebook runs, w
 | `oxlint` | `oxlint-disable`, `oxlint-disable-line`, `oxlint-disable-next-line`, and the same `eslint-disable` forms |
 | `biome` | `biome-ignore`, `biome-ignore-all`, and `biome-ignore-start` |
 | `mago` | `@mago-expect` and `@mago-ignore` |
+| `sharp` | `@mago-expect` and `@mago-ignore` |
 | `ruff` | `noqa`, `ruff: noqa`, `flake8: noqa`, `ruff: ignore[`, `ruff: disable[`, and `ruff: file-ignore[` |
 | `shellcheck` | `shellcheck disable=` |
 | `stylelint` | `stylelint-disable`, `stylelint-disable-line`, and `stylelint-disable-next-line` |
