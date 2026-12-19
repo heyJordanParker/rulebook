@@ -1,6 +1,6 @@
 import { dlopen, ptr } from 'bun:ffi'
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 const MAIN = join(import.meta.dir, '..', 'src', 'main.ts')
@@ -98,6 +98,15 @@ function rulebook(args: readonly string[], stdin: string, cwd = project, entry =
 
 function written(file: string, content: string, cwd = project) {
   return { tool_name: 'Write', tool_input: { file_path: file, content }, cwd }
+}
+
+function descendants(pid: number): readonly string[] {
+  const processes = Bun.spawnSync(['ps', '-axww', '-o', 'pid=,ppid=,command=']).stdout.toString().split('\n').flatMap((line) => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)
+    return match === null ? [] : [{ pid: Number(match[1]), parent: Number(match[2]), command: match[3] ?? '' }]
+  })
+  const children = (parent: number): readonly string[] => processes.filter((child) => child.parent === parent).flatMap((child) => [child.command, ...children(child.pid)])
+  return children(pid)
 }
 
 function footprintKilobytes(pid: number): number {
@@ -244,6 +253,24 @@ test('an edited stylelint.config.mjs takes effect on the next request, though th
   expect(await rulesOf()).toEqual(['stylelint/color-no-invalid-hex'])
   write(config, "export default { rules: { 'block-no-empty': true } }\n")
   expect(await rulesOf()).toEqual(['stylelint/block-no-empty'])
+})
+
+test('one tsc, Biome, and oxlint language server per project answers every write, and an edited biome.json takes effect on the next write', async () => {
+  write(join(project, 'rulebook.config.ts'), "export default { linters: ['tsc', 'biome', 'oxlint'] }\n")
+  write(join(project, 'tsconfig.json'), '{ "compilerOptions": { "strict": true } }\n')
+  mkdirSync(join(project, 'node_modules'))
+  symlinkSync(join(import.meta.dir, '..', 'node_modules', 'typescript'), join(project, 'node_modules', 'typescript'))
+  const biome = write(join(project, 'biome.json'), '{ "formatter": { "indentStyle": "space" }, "linter": { "rules": { "suspicious": { "noDebugger": "error" } } } }\n')
+  const app = (content: string) => written(join(project, 'src', 'app.ts'), content)
+  const rulesOf = async (call: unknown) => ((await ask('call', call)).answer as { findings: { rule: string; line: number }[] }).findings.map(({ rule, line }) => `${line} ${rule}`)
+  expect(await rulesOf(app('export const total: number = 2;\n'))).toEqual([])
+  expect(await rulesOf(app('export const total: number = "two";\n'))).toEqual(['1 tsc/TS2322'])
+  expect(await rulesOf(app('export function total(): number {\n  debugger;\n  return  2;\n}\n'))).toEqual(['2 biome/suspicious/noDebugger', '2 oxlint/no-debugger', '3 biome/format'])
+  expect(await rulesOf(app('export const total: number = 2;\n'))).toEqual([])
+  expect(descendants(server.pid).filter((command) => command.endsWith('--lsp --stdio'))).toHaveLength(1)
+  write(biome, '{ "formatter": { "indentStyle": "tab" } }\n')
+  expect(await rulesOf(app('export const total: number = 2;\n'))).toEqual([])
+  expect(await rulesOf(app('export function total(): number {\n  return 2;\n}\n'))).toEqual(['2 biome/format'])
 })
 
 test('a broken config fails the answer with its reason, and the fixed config answers on the next request', async () => {

@@ -2,6 +2,15 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.17.0]
+
+### Added
+- `tsc` checks every write's types against the project's other files, and refuses the write on an error. It ran only in full runs and commits before.
+- The `sharp` linter checks every `.sharp` write with PHP#'s own `sharp build --stdin-input`, and a full run and a commit with `sharp build`. Its issues are `sharp/<code>`.
+
+### Changed
+- `tsc`, Biome, and oxlint keep one language server running per project, so a write no longer waits for them to start. A Biome check of a write took 413 to 435 ms before, most of it starting Biome twice.
+
 ## [0.16.3]
 
 ### Fixed

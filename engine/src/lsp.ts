@@ -12,7 +12,24 @@ export type Server = {
   asked(method: string): Promise<void>
 }
 
+export type Document = {
+  readonly server: Server
+  readonly uri: string
+  open(): Promise<readonly Diagnostic[]>
+}
+
 type Message = { readonly id?: number | string; readonly method?: string; readonly params?: unknown; readonly result?: unknown; readonly error?: { readonly message: string } }
+
+type Resident = {
+  readonly server: Server
+  readonly ready: Promise<unknown>
+  readonly ended: Promise<never>
+  readonly published: Map<string, { readonly version: number; readonly resolve: (diagnostics: readonly Diagnostic[]) => void }>
+  readonly turns: Map<string, Promise<unknown>>
+  send(message: object): void
+  stop(): void
+  lastVersion: number
+}
 
 const LANGUAGES: Readonly<Record<string, string>> = {
   '.js': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript', '.jsx': 'javascriptreact',
@@ -20,34 +37,77 @@ const LANGUAGES: Readonly<Record<string, string>> = {
   '.css': 'css', '.json': 'json', '.jsonc': 'jsonc',
 }
 
-export async function openedDiagnostics(command: readonly string[], env: Readonly<Record<string, string>>, folder: string, file: string, text: string, timeout: number, isIgnored?: (server: Server) => Promise<boolean>): Promise<readonly Diagnostic[]> {
-  const started = performance.now()
-  const child = Bun.spawn([...command], { cwd: folder, env: { ...process.env, ...env }, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', timeout })
+const residents = new Map<string, Resident>()
+
+export function checkedDocument<T>(command: readonly string[], env: Readonly<Record<string, string>>, folder: string, file: string, text: string, timeout: number, check: (document: Document) => Promise<T>): Promise<T> {
+  const key = JSON.stringify([command, folder])
+  const resident = residents.get(key) ?? started(key, command, env, folder)
+  const uri = Bun.pathToFileURL(file).href
+  const checked = async (): Promise<T> => {
+    let opened = false
+    const document: Document = {
+      server: resident.server,
+      uri,
+      open: () => {
+        resident.lastVersion += 1
+        const version = resident.lastVersion
+        const published = Promise.withResolvers<readonly Diagnostic[]>()
+        resident.published.set(uri, { version, resolve: published.resolve })
+        resident.send({ method: 'textDocument/didOpen', params: { textDocument: { uri, languageId: LANGUAGES[extname(file)] ?? 'plaintext', version, text } } })
+        opened = true
+        return published.promise
+      },
+    }
+    try {
+      await resident.ready
+      return await check(document)
+    } finally {
+      resident.published.delete(uri)
+      if (opened) resident.send({ method: 'textDocument/didClose', params: { textDocument: { uri } } })
+    }
+  }
+  const turn = (resident.turns.get(uri) ?? Promise.resolve()).then(checked, checked)
+  resident.turns.set(uri, turn.catch(() => undefined))
+  return within(Promise.race([turn, resident.ended]), timeout, () => {
+    resident.stop()
+    residents.delete(key)
+  })
+}
+
+function started(key: string, command: readonly string[], env: Readonly<Record<string, string>>, folder: string): Resident {
+  const begun = performance.now()
+  const child = Bun.spawn([...command], { cwd: folder, env: { ...process.env, ...env }, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
   let stderr = ''
   void (async () => {
-    for await (const chunk of child.stderr) stderr += Buffer.from(chunk).toString()
+    for await (const chunk of child.stderr) stderr = `${stderr}${Buffer.from(chunk).toString()}`.slice(-4000)
   })()
-  const uri = Bun.pathToFileURL(file).href
   const answers = new Map<number, PromiseWithResolvers<unknown>>()
   const asks = new Map<string, PromiseWithResolvers<void>>()
   const ask = (method: string): PromiseWithResolvers<void> => asks.get(method) ?? asks.set(method, Promise.withResolvers<void>()).get(method) as PromiseWithResolvers<void>
-  const published = Promise.withResolvers<readonly Diagnostic[]>()
   let lastId = 0
-
   const send = (message: object): void => {
     const body = JSON.stringify({ jsonrpc: '2.0', ...message })
     void child.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`)
     void child.stdin.flush()
   }
-  const server: Server = {
-    request: (method, params) => {
-      lastId += 1
-      const answer = Promise.withResolvers<unknown>()
-      answers.set(lastId, answer)
-      send({ id: lastId, method, params })
-      return answer.promise
-    },
-    asked: (method) => ask(method).promise,
+  const request = (method: string, params: unknown): Promise<unknown> => {
+    lastId += 1
+    const answer = Promise.withResolvers<unknown>()
+    answers.set(lastId, answer)
+    send({ id: lastId, method, params })
+    return answer.promise
+  }
+  const ended = Promise.withResolvers<never>()
+  ended.promise.catch(() => undefined)
+  const resident: Resident = {
+    server: { request, asked: (method) => ask(method).promise },
+    ready: Promise.race([request('initialize', { processId: process.pid, rootUri: Bun.pathToFileURL(folder).href, workspaceFolders: [{ uri: Bun.pathToFileURL(folder).href, name: 'rulebook' }], capabilities: { textDocument: { diagnostic: {}, publishDiagnostics: { versionSupport: true } } } }).then(() => send({ method: 'initialized', params: {} })), ended.promise]),
+    ended: ended.promise,
+    published: new Map(),
+    turns: new Map(),
+    send,
+    stop: () => child.kill(),
+    lastVersion: 0,
   }
   const receive = (message: Message): void => {
     if (message.method !== undefined && message.id !== undefined) {
@@ -55,30 +115,23 @@ export async function openedDiagnostics(command: readonly string[], env: Readonl
       send({ id: message.id, result: message.method === 'workspace/configuration' ? items.map(() => null) : null })
       ask(message.method).resolve()
     } else if (message.method === 'textDocument/publishDiagnostics') {
-      const params = message.params as { uri: string; diagnostics: readonly Diagnostic[] }
-      if (params.uri === uri) published.resolve(params.diagnostics)
+      const params = message.params as { uri: string; version?: number; diagnostics: readonly Diagnostic[] }
+      const waiting = resident.published.get(params.uri)
+      if (waiting !== undefined && waiting.version === params.version) waiting.resolve(params.diagnostics)
     } else if (typeof message.id === 'number') {
       const answer = answers.get(message.id)
+      answers.delete(message.id)
       if (message.error === undefined) answer?.resolve(message.result)
       else answer?.reject(new Error(message.error.message))
     }
   }
-  const ended = Promise.withResolvers<never>()
-  ended.promise.catch(() => undefined)
   read(child.stdout, receive).catch(ended.reject)
-  void child.exited.then((code) => ended.reject(new Error(child.signalCode === null ? `it exited ${code}: ${oneLine(stderr)}` : performance.now() - started >= timeout ? `it ran past ${seconds(timeout)}` : `it stopped on ${child.signalCode}`)))
-  const beforeEnd = <T>(work: Promise<T>): Promise<T> => Promise.race([work, ended.promise])
-
-  try {
-    const root = Bun.pathToFileURL(folder).href
-    await beforeEnd(server.request('initialize', { processId: process.pid, rootUri: root, workspaceFolders: [{ uri: root, name: 'rulebook' }], capabilities: {} }))
-    send({ method: 'initialized', params: {} })
-    if (isIgnored !== undefined && (await beforeEnd(isIgnored(server)))) return []
-    send({ method: 'textDocument/didOpen', params: { textDocument: { uri, languageId: LANGUAGES[extname(file)] ?? 'plaintext', version: 1, text } } })
-    return await beforeEnd(published.promise)
-  } finally {
-    child.kill()
-  }
+  void child.exited.then((code) => {
+    if (residents.get(key) === resident) residents.delete(key)
+    ended.reject(new Error(child.signalCode === null ? `its server exited ${code} after ${seconds(Math.round(performance.now() - begun))}: ${oneLine(stderr)}` : `its server stopped on ${child.signalCode}`))
+  })
+  residents.set(key, resident)
+  return resident
 }
 
 async function read(stream: ReadableStream<Uint8Array>, receive: (message: Message) => void): Promise<void> {
@@ -93,6 +146,21 @@ async function read(stream: ReadableStream<Uint8Array>, receive: (message: Messa
       receive(JSON.parse(buffer.subarray(header + 4, header + 4 + length).toString()) as Message)
       buffer = buffer.subarray(header + 4 + length)
     }
+  }
+}
+
+export async function within<T>(work: Promise<T>, timeout: number, late?: () => void): Promise<T> {
+  let timer: Timer | undefined
+  const ranPast = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      late?.()
+      reject(new Error(`it ran past ${seconds(timeout)}`))
+    }, timeout)
+  })
+  try {
+    return await Promise.race([work, ranPast])
+  } finally {
+    clearTimeout(timer)
   }
 }
 
