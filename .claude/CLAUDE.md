@@ -11,15 +11,15 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 ## The mod and the server
 - `node_modules/@cmodjs/core/docs/` documents the installed cmod, from `index.md`. Read it before cmod work, because training data is out of date.
 - `cli/` is the `rulebook` program, a Rust workspace copied from tracer. `cli/CLAUDE.md` holds its facts.
-- The repository root is the mod, `src/mod.tsx`. It asks the server over the socket that cmod's `singleInstance` `program` job, `rulebook __run_server`, prints, because starting `rulebook hook` cost 4 ms of CPU per call. Every check lives in `engine/src/`, and `cli/src/hook/` only turns each other harness's payload into the same questions.
+- The repository root is the mod, `src/mod.tsx`. It asks the server over the socket that cmod's `singleInstance` `program` job, `rulebook __run_server`, prints, because a warm server answers faster than a started program (Decision 0001). Every check lives in `engine/src/`, and `cli/src/hook/` only turns each other harness's payload into the same questions.
 - The mod keeps only what a hook cannot do: the rules listing, `rulebook/Rules`, an `ask` kept by `callId`, and the once-per-turn refusal.
 - The server answers in worker threads, one per project root and `ENVIRONMENT` values, so no project's configs answer for another. A worker stops after 15 idle minutes, as eslint_d does.
-- ast-grep frees a tree only after two garbage collections, and JavaScriptCore never counts its memory, so `collectTrees` collects after every 500,000 parsed characters. Without it the server held 8 GB of trees.
+- ast-grep frees a tree only after two garbage collections, and JavaScriptCore never counts its memory, so `collectTrees` collects after every 500,000 parsed characters (Decision 0002).
 - After each answer a worker names every path its state read, failed tries too. Before each question the server stats them and replaces the worker when one changed, because a process cannot unload a module.
 - A worker caches the imported set, because `git ls-files` took seconds in large repositories. A checked write to a CLAUDE.md or rules file joins `watchImportSource`, so the worker is replaced after the write lands, never before.
-- `Bun.spawn` and `Bun.which` read the process's environment, not a worker's, so every spawn passes `process.env`. `serve.ts` passes `idleTimeout: 0`, because Bun 1.4.4 closes a quiet request after 10 s.
+- `Bun.spawn` and `Bun.which` read the process's environment, not a worker's, so every spawn passes `process.env` and every `Bun.which` its `PATH`. `serve.ts` passes `idleTimeout: 0`, because Bun otherwise closes a quiet request.
 - `engine/src/state.ts` alone reads and writes rulebook's state, so the program never computes the state folder.
-- `sessions.current.beforeTurnEnd` hears only the main agent and has no `answer` yet, so the mod checks the turn's last `Reply` and sends `stop_hook_active` once `memory.refusedTurn` holds the turn.
+- `sessions.current.beforeTurnEnd` hears only the main agent and has no `answer` yet, so the mod checks the turn's last `Reply`, refuses once per turn, and only logs a warning once `memory.refusedTurn` holds the turn.
 - The mod tests paths against `globRegExp` regular expressions, because Claude Code's hooks loader runs only relative ES modules and picomatch is CommonJS. `providers()` lists nothing during `setup`.
 - cmod's `beforeToolCall` cannot ask, so the mod keeps an `ask` answer by `callId` for `beforePermissionCheck`, which needs `"approve": true`.
 
@@ -33,23 +33,23 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 ## Rules and configs
 - `engine/` is the npm package `@cmodjs/rulebook`. `engine/src/api.ts` is its Public API, which `engine/src/modules.ts` serves at runtime, because a rule folder has no `node_modules`.
 - `loadSettings` merges configs as ESLint 10 does, walking up to the filesystem root. It reads no Claude Code plugin's config.
-- A script rule is an ESLint 9.7 rule. `visited` runs its visitors from one ast-grep `findAll`, because visiting every node took 45 times as long, so it offers no selectors or `:exit` visitors.
+- A script rule is an ESLint 9.7 rule. `visited` runs its visitors from one ast-grep `findAll`, because visiting every node is far slower (Decision 0004), so it offers no selectors or `:exit` visitors.
 - An agentic rule runs as the one Skill of a temporary plugin through `claude -p` with hooks off, its Skill the first argument, because `claude -p` waits 3 s for stdin.
-- `model: jev` sends one `noul` question per line, in windows of `WINDOW` characters, because Jev refused 1,100 lines at once. It sends `jev-latest`, because TypeSafe refuses `jev`. The key is the cmod secret `jev`.
+- `model: jev` sends one `noul` question per line, in windows of `WINDOW` characters, because Jev refuses long requests, and sends `jev-latest` (Decision 0005). The key is the cmod secret `jev`.
 - `engine/src/claude-md.ts` reads CLAUDE.md files, rules folders, and imports the way Claude Code 2.1.317 does, with `marked` pinned at Claude Code's 15.0.0, because 15.0.12 and later lex images and loose lists differently. It alone reads `CLAUDE_CONFIG_DIR`.
 
 ## Linters
 - Pint is Composer's `laravel/pint`, never Homebrew's `pint`.
-- `mago analyze` runs only over the whole project, because one analyzed write took up to 105 s.
-- oxlint has no stdin, Biome's stdin lint prints nothing, and oxlint's napi and Biome's JS API ignore config files on disk, so `engine/src/lsp.ts` reads both, and `tsc`, from language servers each worker keeps per folder, because starting Biome per write cost 400 ms. Each write opens and closes its document, so a refused text never reaches another file's check. `assist/` findings are errors, as `biome check` makes them.
-- rulebook declares no file watching to `tsc --lsp`, because a client that does must send every change, and `tsc` then watches the disk itself, 50 to 200 ms behind.
+- `mago analyze` runs only over the whole project, because analyzing a write is too slow for a write check (Decision 0003).
+- oxlint has no stdin, Biome's stdin lint prints nothing, and oxlint's napi and Biome's JS API ignore config files on disk, so `engine/src/lsp.ts` reads both, and `tsc`, from language servers each worker keeps per folder, because starting a linter per write is too slow (Decision 0003). Each write opens and closes its document, so a refused text never reaches another file's check. `assist/` findings are errors, as `biome check` makes them.
+- rulebook declares no file watching to `tsc --lsp`, because `tsc` then watches the disk itself and answers behind it (Decision 0003).
 - A worker watches every linter config a write read, so an edited config replaces the worker and its servers.
 - oxlint and Stylelint run under rulebook's own Bun, because oxlint starts several times faster than under Node.
 - Linter output goes to temp files, because Bun leaves a child's stdout non-blocking. Biome's socket path must stay under 104 bytes, so test homes live under `/tmp`.
 
 ## Build and release
-- `main` is the development branch, and `release`, which `cmod publish` writes, is the production branch. A builder rebases on `main`, pushes `land/<thread id>`, and pushes that commit to `main` once its `ci.yml` run is green, because `main`'s ruleset refuses a commit without a green `test` check. Only a deploy key bypasses it: `release.yml` pushes its own commits with the write deploy key in the `RELEASE_DEPLOY_KEY` secret, because GitHub lets no app bypass a ruleset on a personal account. A deploy key's push starts workflows, so `release.yml` ignores a push that changes only `marketplace.json` or the formula, whose run found npm not yet showing the version and failed to publish it again.
+- `main` is the development branch, and `release`, which `cmod publish` writes, is the production branch. A builder rebases on `main`, pushes `land/<thread id>`, and pushes that commit to `main` once its `ci.yml` run is green, because `main`'s ruleset refuses a commit without a green `test` check. Only a deploy key bypasses it: `release.yml` pushes its own commits with the write deploy key in the `RELEASE_DEPLOY_KEY` secret, because GitHub lets no app bypass a ruleset on a personal account. A deploy key's push starts workflows, so `release.yml` ignores a push that changes only `marketplace.json` or the formula (Decision 0007).
 - `engine/build.ts` packs linters with the system `tar`, because `Bun.Archive` writes every mode as 644. A compiled program finds the worker as `./src/worker.ts`.
 - `.claude-plugin/plugin.json`, `engine/package.json`, and `cli/Cargo.toml` carry one version. Raising all three and landing on `main` releases through `.github/workflows/release.yml`, on macOS because only a Mac builds the macOS programs, to cmod, npm, and `Formula/rulebook.rb`. The workflow rewrites the formula itself, because a release the workflow's token makes starts no other workflow.
-- `docs/` is the user documentation, and `README.md` links every page.
-- `bun test` in the root runs the engine and mod tests, and `cargo test` in `cli/` the program's. Each engine test file that starts `rulebook` or the linters sets `setDefaultTimeout`, as cmod's tests do, because a test that took 2.5 s at a load average of 100 ran past the default 5 s at 180, and Bun 1.4.4 ignores `bunfig.toml`'s `[test] timeout`. `bun run check` in `engine/` type-checks, after `cmod check` in a fresh clone. `cmod link` loads this checkout and builds `rulebook` into cmod's programs folder.
+- `docs/` is the user documentation, and `README.md` links every committed page outside `docs/architecture/decisions/`, which records the measurements behind these Facts.
+- `bun test` in the root runs the engine and mod tests, and `cargo test` in `cli/` the program's. Each engine test file that starts `rulebook` or the linters sets `setDefaultTimeout`, as cmod's tests do, because Bun's default timeout fails them on a loaded machine (Decision 0006). `bun run check` in `engine/` type-checks, after `cmod check` in a fresh clone. `cmod link` loads this checkout and builds `rulebook` into cmod's programs folder.

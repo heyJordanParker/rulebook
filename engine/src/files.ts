@@ -82,7 +82,7 @@ export function ruleTestFiles(settings: Settings): readonly string[] {
 }
 
 export async function listedFiles(folder: string): Promise<readonly string[] | undefined> {
-  const git = Bun.spawn(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--full-name', '--', ':/'], { cwd: folder, stdout: 'pipe', stderr: 'ignore' })
+  const git = Bun.spawn(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--full-name', '--', ':/'], { cwd: folder, env: process.env, stdout: 'pipe', stderr: 'ignore' })
   const [listed, exitCode] = await Promise.all([new Response(git.stdout).text(), git.exited])
   return exitCode === 0 ? listed.split('\0').filter((path) => path !== '') : undefined
 }
