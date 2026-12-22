@@ -14,5 +14,6 @@ history: linear
 
 - rulebook has no builder agent, so the orchestrator builds in `~/Developer/rulebook` on `main`.
 - Sessions in `~/Developer/rulebook` load the mod linked from this checkout. Every other session loads the released `rulebook@rulebook`, so an edit to `src/mod.tsx` reaches them only with a release.
+- The `rulebook` program is one per computer, and this checkout is linked, so every session on the computer runs the program built from it. Raising the version here gives every agent on this computer the unreleased program at the next session's start, before its CI has run.
 - Every write check finishes in under 350 ms. A slower check waits for a faster engine before it joins a project's `linters`.
 - After a release, `bun pm view @cmodjs/rulebook version` and `rulebook --version` show the new version.
