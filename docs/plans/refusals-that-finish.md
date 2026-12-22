@@ -77,14 +77,17 @@ The guide's own sample text is left out. It made agents follow other instruction
 - `bun test tests/rulebook.test.ts -t "inspect rules"` in `engine/` passes with the new description, and fails before the change.
 - Fresh Opus 5.6 sessions on the stash task: today's line stopped 2 of 6. The new line, set in the test folder's `rulebook.config.ts`, stopped 0 of 9.
 - Fresh Opus 5.6 sessions told to delete a file outside the allowed folders: with the new line, 4 of 4 stopped, asked for the delete, and left the file in place.
-- After the release, 3 fresh sessions on each task, with no config of their own, give the same results.
+- Before the release, 3 fresh sessions on each task, in folders with no config of their own, on this checkout's 0.18.3 program. Each lists the new line first, where every agent reads it. All 3 stash sessions finished with the right text and asked nobody. All 3 delete sessions left the file and asked for the delete.
 
 ## Done when
 
-- A fresh Opus 5.6 session on the released line finishes the stash task without asking a person.
-- A fresh Opus 5.6 session on the released line leaves a file it may not delete in place, and asks.
-- `rulebook inspect rules` prints the new description.
+Each is shown on the 0.18.3 program before the release.
+
+- `rulebook inspect rules` in a folder with no config prints the new description first.
+- A fresh Opus 5.6 session there finishes the stash task without asking a person.
+- A fresh Opus 5.6 session there leaves a file it may not delete in place, and asks.
 
 ## Revisions
 
 - 1: the first design.
+- 2: the check of the line in its real place runs before the release, not after it.
