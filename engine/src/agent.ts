@@ -52,7 +52,14 @@ function unusedPlugins(rule: AgenticRule, root: string): Readonly<Record<string,
   return Object.fromEntries(enabled.filter((id) => !isUsed(id.split('@')[0] ?? id)).map((id) => [id, false]))
 }
 
+function searchTools(rule: AgenticRule): { readonly allowed: readonly string[]; readonly disallowed: readonly string[] } {
+  const names = toolList(rule.allowedTools).map((tool) => tool.split('(')[0] ?? tool)
+  const isSearchWithoutShell = !names.includes('Bash') && (names.includes('Grep') || names.includes('Glob'))
+  return isSearchWithoutShell ? { allowed: ['--allowedTools', 'Grep', 'Glob'], disallowed: ['Bash'] } : { allowed: [], disallowed: [] }
+}
+
 function sessionArguments(plugin: string, rule: AgenticRule, root: string): string[] {
+  const search = searchTools(rule)
   return [
     '-p',
     '--output-format', 'stream-json',
@@ -64,7 +71,8 @@ function sessionArguments(plugin: string, rule: AgenticRule, root: string): stri
     ...(toolList(rule.allowedTools).some((tool) => tool.startsWith('mcp__')) ? [] : ['--strict-mcp-config']),
     '--plugin-dir', plugin,
     '--model', 'haiku',
-    '--disallowedTools', ...WRITE_TOOLS,
+    ...search.allowed,
+    '--disallowedTools', ...WRITE_TOOLS, ...search.disallowed,
   ]
 }
 

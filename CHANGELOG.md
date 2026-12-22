@@ -8,6 +8,7 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 - `rulebook check` runs its Claude Code sessions in turns. Every check on the computer shares one limit, half its processor cores, so checking several projects at once no longer fills the memory. A check of many files takes longer, and an agent's write waits for no turn.
 - A rule's `timeout` starts when its own session does, so waiting for a turn never fails a rule.
 - Each session starts without your plugins and MCP servers, except those its rule names.
+- A rule whose `allowed-tools` names `Grep` or `Glob` and not `Bash` searches with those tools and starts no shell. Claude Code on macOS and Linux left both tools out, so such a rule searched through Bash.
 
 ## [0.18.1]
 

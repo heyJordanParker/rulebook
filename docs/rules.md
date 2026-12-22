@@ -179,6 +179,8 @@ A `rulebook check` of a project, of named files, or of a commit runs its Claude 
 
 Each session starts without the plugins your settings turn on and without your MCP servers. A rule keeps the plugin its `agent` names, as in `<plugin>:<agent>`, and a rule whose `allowed-tools` names an `mcp__` tool keeps your MCP servers.
 
+A rule whose `allowed-tools` names `Grep` or `Glob` and leaves out `Bash` gets both search tools and no shell, as a Claude Code subagent with the same `tools` does. A rule that names neither searches through Bash.
+
 ## When a rule fails
 
 `failurePolicy` decides what a rule that fails does to the call it covers, as a Kubernetes admission webhook's `failurePolicy` does. A rule fails when it throws, when an agentic or Jev rule runs past its `timeout`, or when its Claude Code or Jev run fails. `fail`, the default, handles it as a finding of the rule's `severity` on the whole file, `The rule did not run: <reason>`, so an `error` rule refuses the write, tool call, reply, or commit. `ignore` lets it through with a note that the rule did not run. A rule that fails never refuses a write to a rulebook config or to a file in a plugin folder, so a broken rule can always be fixed or set to `ignore`. A rule that runs checks those files as it checks any other.

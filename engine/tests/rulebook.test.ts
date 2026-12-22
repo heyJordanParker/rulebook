@@ -471,6 +471,23 @@ test('an agentic session starts with every enabled plugin and MCP server off, ex
   expect(mcp).not.toContain('--strict-mcp-config')
 })
 
+test('an agentic session whose rule names Grep or Glob and no Bash gets those tools and no shell', () => {
+  const started = (allowed: string): string => {
+    rmSync(calls, { force: true })
+    agenticRule('require-true-facts', `allowed-tools: ${allowed}`)
+    edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'A fact.\n' }, fakeClaude('{"type":"result","is_error":false,"structured_output":{"findings":[]}}'))
+    return readFileSync(calls, 'utf8').split('\n')[0] ?? ''
+  }
+  const search = started('Read, Grep, Glob')
+  expect(search).toContain('--allowedTools Grep Glob')
+  expect(search).toContain('NotebookEdit Bash')
+  for (const allowed of ['Read', 'Read, Grep, Bash(git log *)']) {
+    const other = started(allowed)
+    expect(other).not.toContain('--allowedTools')
+    expect(other).not.toContain('NotebookEdit Bash')
+  }
+})
+
 test('a pattern rule flags each match of its ast-grep rule at its first line, and never a comment or a string', () => {
   write(join(project, 'rulebook.config.ts'), `export default { files: ['src/**/*.ts'] }\n`)
   write(join(home, 'config', 'rulebook', 'rules', 'block-console-log.yml'), "description: Don't log to the console.\nlanguage: typescript\nfiles: ['**/*.ts']\nrule:\n  pattern: console.log($$$ARGS)\n")
@@ -896,7 +913,7 @@ test('a later rules setting merges over an earlier one key by key, and a severit
 })
 
 function git(...args: readonly string[]): void {
-  const run = Bun.spawnSync(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: project, env: { ...process.env, HOME: home } })
+  const run = Bun.spawnSync(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: project, env: { ...process.env, HOME: home, GIT_CONFIG_COUNT: '0' } })
   expect(run.stderr.toString()).toBe('')
 }
 
