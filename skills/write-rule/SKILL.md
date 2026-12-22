@@ -121,7 +121,7 @@ Jev flags each line below `threshold`, 0.7 by default. It reads only the rule an
 - `severity` is `error`, the default, which refuses the write, tool call, or commit, `warn`, which lands with a note, `ask`, which asks the person first and refuses where nobody can answer, or `shadow`, which only `rulebook log` shows. Start a risky rule as `shadow`. An error on a line the write did not write is a warning, unless the config sets `existingErrors: 'error'`.
 - `metadata` is a map rulebook passes to other mods, such as `{ mode: 'propose' }`.
 - `runs` is `always`, the default, or `manual`, which runs only in `rulebook check`: commits, full runs, `/rulebook`, and CI.
-- `timeout` is an agentic rule's milliseconds, 30 000 by default. A file's agentic rules share the longest one.
+- `timeout` is an agentic rule's milliseconds, 30 000 by default. A write's agentic rules share the longest one.
 - `failurePolicy` is `fail`, the default, which refuses the call at the rule's `severity` when the rule fails, or `ignore`, which lets it through.
 
 IF the rule's `create` reads setup, such as an environment variable:
