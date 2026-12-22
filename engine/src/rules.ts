@@ -13,7 +13,7 @@ import { importDefault } from './modules.ts'
 
 export type Level = 'error' | 'warning' | 'ask' | 'shadow'
 
-export type Finding = { readonly line: number; readonly message?: string; readonly isWhole?: true }
+export type Finding = { readonly line: number; readonly message?: string; readonly data?: Readonly<Record<string, string>>; readonly isWhole?: true }
 
 type Text = { readonly text: string; readonly lines: readonly string[]; readonly shell?: ParsedShell }
 
@@ -193,7 +193,7 @@ async function visited(source: string, conditions: readonly MatchCondition[], cr
     ...(file.previous === undefined ? {} : { previous: await sourceCodeOf(file.previous, language) }),
     ...(file.call === undefined ? {} : { call: file.call }),
     report: (problem) => {
-      found.push('loc' in problem ? { line: problem.loc.start.line } : findingOf(problem.node))
+      found.push({ ...('loc' in problem ? { line: problem.loc.start.line } : findingOf(problem.node)), ...(problem.data === undefined ? {} : { data: problem.data }) })
     },
   }
   if (!isMatched(conditions, context)) return found

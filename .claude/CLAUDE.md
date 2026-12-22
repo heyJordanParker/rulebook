@@ -6,6 +6,9 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 - **Every write is checked before it lands, as fast as possible.** A broken rule refuses the write with the flagged line, and the fastest check that can catch a mistake catches it.
 - **A rule graduates from narrow to broad.** A rule starts in the narrowest scope that needs it and moves broader once it proves true there, so no project learns the same lesson twice.
 
+@../Module.md
+@../Capabilities.md
+
 # Facts
 
 ## The mod and the server
@@ -51,5 +54,5 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 - `main` is the development branch, and `release`, which `cmod publish` writes, is the production branch. A builder rebases on `main`, pushes `land/<thread id>`, and pushes that commit to `main` once its `ci.yml` run is green, because `main`'s ruleset refuses a commit without a green `test` check. Only a deploy key bypasses it: `release.yml` pushes its own commits with the write deploy key in the `RELEASE_DEPLOY_KEY` secret, because GitHub lets no app bypass a ruleset on a personal account. A deploy key's push starts workflows, so `release.yml` ignores a push that changes only `marketplace.json` or the formula (Decision 0007).
 - `engine/build.ts` packs linters with the system `tar`, because `Bun.Archive` writes every mode as 644. A compiled program finds the worker as `./src/worker.ts`.
 - `.claude-plugin/plugin.json`, `engine/package.json`, and `cli/Cargo.toml` carry one version. Raising all three and landing on `main` releases through `.github/workflows/release.yml`, on macOS because only a Mac builds the macOS programs, to cmod, npm, and `Formula/rulebook.rb`. The workflow rewrites the formula itself, because a release the workflow's token makes starts no other workflow.
-- `docs/` is the user documentation, and `README.md` links every committed page outside `docs/architecture/decisions/`, which records the measurements behind these Facts.
+- `docs/` is the user documentation, and `README.md` links every committed page outside `docs/plans/`, which holds each accepted Plan, and `docs/architecture/decisions/`, which records the measurements behind these Facts.
 - `bun test` in the root runs the engine and mod tests, and `cargo test` in `cli/` the program's. Each engine test file that starts `rulebook` or the linters sets `setDefaultTimeout`, as cmod's tests do, because Bun's default timeout fails them on a loaded machine (Decision 0006). `bun run check` in `engine/` type-checks, after `cmod check` in a fresh clone. `cmod link` loads this checkout and builds `rulebook` into cmod's programs folder.

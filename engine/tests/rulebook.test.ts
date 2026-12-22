@@ -1446,3 +1446,35 @@ test('a Skill names paths of the project it runs in, and a link with a placehold
   expect(edit('Write', { file_path: join(project, '.claude', 'skills', 'ship', 'SKILL.md'), content: 'Write `docs/release.md` first.\n' })).toEqual(NOTHING)
   expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'Link each note as [name](topics/<topic>/<file>).\n' })).toEqual(NOTHING)
 })
+
+const UNPARSED_RULE = "export default {\n  description: 'Say it's done.',\n  files: ['**/*.txt'],\n  create: () => ({}),\n}\n"
+const UNPARSED = "rules/block-x.ts\n  2  error  rulebook/syntax-errors  Expected \"}\" but found \"s\"\n     > description: 'Say it's done.',"
+
+test('a rule file with a syntax error refuses the write and the commit at its line, and a check counts it', () => {
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
+  mkdirSync(join(project, 'rules'))
+  const rule = join(project, 'rules', 'block-x.ts')
+  expect(edit('Write', { file_path: rule, content: UNPARSED_RULE }).refuse).toBe(`Edit to rules/block-x.ts refused. Fix every error, then edit again.\n\n${UNPARSED.slice(UNPARSED.indexOf('\n') + 1)}`)
+  expect(edit('Write', { file_path: rule, content: UNPARSED_RULE.replace("it's", 'it is') })).toEqual(NOTHING)
+  write(rule, UNPARSED_RULE)
+  const unloaded = `${rule}: Expected "}" but found "s" at ${rule}:2. The rule app/block-x checks nothing until it loads.`
+  expect(rulebook(['check', 'rules/block-x.ts'])).toEqual({ code: 1, stdout: `${UNPARSED}\n\n${unloaded}\n\n1 error, 0 warnings in 1 file\n`, stderr: '' })
+  git('add', 'rules/block-x.ts')
+  expect(rulebook(['check', '--staged'])).toEqual({ code: 1, stdout: `Commit refused. Fix every error, stage the fix, then commit again.\n\n${UNPARSED}\n\n${unloaded}\n\n1 error, 0 warnings in 1 file\n`, stderr: '' })
+})
+
+test('a project whose rule already has a syntax error commits its other files, and an edit may fix one of two errors', () => {
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
+  const rule = write(join(project, 'rules', 'block-x.ts'), `${UNPARSED_RULE}const later = 'it's'\n`)
+  git('add', '-A')
+  git('commit', '-q', '-m', 'first')
+  write(join(project, 'CLAUDE.md'), 'Run it.\n')
+  git('add', 'CLAUDE.md')
+  expect(rulebook(['check', '--staged']).code).toBe(0)
+  expect(edit('Edit', { file_path: rule, old_string: "Say it's done.", new_string: 'Say it is done.' }).refuse).toBeUndefined()
+})
+
+test("a rule names what it found in its message and its fix, and a name it gave no data stays as written", () => {
+  write(join(home, 'config', 'rulebook', 'rules', 'block-x.ts'), `export default { description: "Don't leave sessions running.", message: 'These still run: {{ sessions }}. {{unknown}}', fix: 'end {{sessions}}', create: ({ sourceCode, report }) => { report({ node: sourceCode.ast, data: { sessions: 'one, two' } }); return {} } }\n`)
+  expect(edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'Run it.\n' }).refuse).toBe('Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  1  error  global/block-x  These still run: one, two. {{unknown}}\n     > Run it.\n     fix: end one, two')
+})

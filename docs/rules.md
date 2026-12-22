@@ -94,6 +94,23 @@ export default defineRule({
 })
 ```
 
+A rule names what it found with `data`, as ESLint's message placeholders do. Each `{{ name }}` in the rule's `message`, or its `description` when it has none, and in its `fix` shows the value `data` holds for that name, and a name with no value stays as written:
+
+```ts
+export default defineRule({
+  description: 'Import each package once.',
+  files: ['**/*.ts'],
+  message: '{{ name }} is imported on line {{ line }} already.',
+  create: (context) => ({
+    import_statement(node) {
+      const name = node.field('source')?.text() ?? ''
+      const first = context.sourceCode.lines.findIndex((text) => text.includes(name)) + 1
+      if (first <= node.range().start.line) context.report({ node, data: { name, line: String(first) } })
+    },
+  }),
+})
+```
+
 A finding on `context.sourceCode.ast`, the root of the file, refuses a write whatever lines the write changed. A rule that judges the write as a whole, such as who makes it, reports the root inside `create`.
 
 `context.previous` is the file before the write, the text on disk before an edit and the `HEAD` text in a commit, in the same shape as `context.sourceCode`. It is absent for a new file and in a full `rulebook check`. So a rule about the whole file refuses only a write that makes the file worse, and a full run still flags every file that breaks it:

@@ -48,7 +48,7 @@ export type SourceCode = {
 
 export type Position = { readonly line: number; readonly column: number }
 
-export type Problem = { readonly node: Node } | { readonly loc: { readonly start: Position; readonly end?: Position } }
+export type Problem = ({ readonly node: Node } | { readonly loc: { readonly start: Position; readonly end?: Position } }) & { readonly data?: Readonly<Record<string, string>> }
 
 export type Context = {
   readonly root: string

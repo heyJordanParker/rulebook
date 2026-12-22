@@ -64,7 +64,7 @@ A `.yml` rule holds `rule`, or one of these checks:
 
 ## 5. Write a script rule when a program decides
 
-A script rule is an ESLint rule. `create(context)` returns a visitor per node kind, and reports with `context.report({ node })` or `context.report({ loc: { start: { line, column } } })`.
+A script rule is an ESLint rule. `create(context)` returns a visitor per node kind, and reports with `context.report({ node })` or `context.report({ loc: { start: { line, column } } })`. `data: { name }` beside either fills `{{ name }}` in `message` and `fix`.
 
 ```ts
 import { defineRule, type SgNode } from '@cmodjs/rulebook'
