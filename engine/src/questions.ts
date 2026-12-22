@@ -283,7 +283,7 @@ function whoCalls(input: Readonly<Record<string, unknown>>): Omit<Call, 'tool' |
 }
 
 function textOf(input: unknown): Text {
-  if (!isRecord(input) || typeof input.cwd !== 'string' || typeof input.name !== 'string' || !input.name.startsWith('@') || typeof input.text !== 'string') throw new Error('The text question reads {"cwd", "name", "text"}, with "session_id": the text a message holds and its @-name, such as @inbox/<id>.md.')
+  if (!isRecord(input) || typeof input.cwd !== 'string' || typeof input.name !== 'string' || !input.name.startsWith('@') || typeof input.text !== 'string') throw new Error('The text question reads {"cwd", "name", "text"}, with "session_id": the text a message holds and its @-name, such as @fetch.')
   return { cwd: input.cwd, name: input.name, text: input.text, ...(typeof input.session_id === 'string' && input.session_id !== '' ? { session: input.session_id } : {}) }
 }
 

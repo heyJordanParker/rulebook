@@ -2,7 +2,7 @@
 
 You write a rule once, and no Agent's work breaks it again. Every decision passes three tests:
 
-- **Agents know the rules before they write.** An Agent sees every rule that covers the file, reply, or inbox item it is about to write.
+- **Agents know the rules before they write.** An Agent sees every rule that covers the file, reply, or message it is about to write.
 - **Every write is checked before it lands, as fast as possible.** A broken rule refuses the write with the flagged line, and the fastest check that can catch a mistake catches it.
 - **A rule graduates from narrow to broad.** A rule starts in the narrowest scope that needs it and moves broader once it proves true there, so no project learns the same lesson twice.
 

@@ -61,7 +61,7 @@ export default defineConfig({
 | `rules` | A severity, `"off"`, or the settings of any rule: `severity`, `runs`, `failurePolicy`, `files`, and for an agentic rule `timeout`, `agent`, `model`, `effort`. `model: 'jev'` runs the rule on Jev, and `threshold` sets the probability a line needs to pass on Jev. `reason` says why a rule is weaker than at the base commit, for `rulebook check --ci`. |
 | `linters` | The linters to run on every write, every commit, and every full run, such as `['mago', 'oxlint']`. A linter no config lists never runs. |
 | `programs` | The command that runs a linter in place of the program rulebook finds, such as `{ mago: ['bun', 'scripts/mago.ts'] }`. It runs in the linter's folder, and rulebook adds its usual arguments, so a project's own wrapper can set the linter's arguments and environment, or build what the linter reads first. |
-| `messages` | Where rulebook finds a message by itself. `tools` checks each matching tool call, such as `['mcp__inbox__*']`, as `@<name>` before it runs. `folder` makes a full run check each file under that folder, relative to the config, as `@<name>/<path>`. A rule covers any `@` name without it. |
+| `messages` | Where rulebook finds a message by itself. `tools` checks each matching tool call as `@<name>` before it runs, so `fetch: { tools: ['WebFetch'] }` checks each WebFetch as `@fetch`. A call is checked under the first message that matches its tool, the global config's messages first. `folder` makes a full run check each file under that folder, relative to the config, as `@<name>/<path>`. A rule covers any `@` name without it. |
 
 ## Run the project's linters
 

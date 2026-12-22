@@ -198,7 +198,7 @@ function validConfig(file: string, value: unknown): Config {
     if (!Object.hasOwn(LINTERS, name)) fail(`programs names "${name}", which is not a linter rulebook runs. The linters are ${Object.keys(LINTERS).join(', ')}.`)
     if (!isStrings(command) || command.length === 0) fail(`programs["${name}"] is the command that runs ${name}, a list of words such as ['bun', 'scripts/${name}.ts'].`)
   }
-  if (value.messages !== undefined && !isRecord(value.messages)) fail('messages maps each message name, such as "inbox", to the tools and the folder its text comes from.')
+  if (value.messages !== undefined && !isRecord(value.messages)) fail('messages maps each message name, such as "fetch", to the tools and the folder its text comes from.')
   for (const [name, message] of Object.entries(isRecord(value.messages) ? value.messages : {})) validMessage(file, name, message)
   return value as Config
 }
@@ -210,7 +210,7 @@ function validMessage(file: string, name: string, message: unknown): void {
   if (!/^[a-z][a-z0-9-]*$/.test(name)) fail('is not a message name: use lowercase letters, digits, and "-".')
   if (!isRecord(message)) return fail('is an object of tools and a folder.')
   for (const key of Object.keys(message)) if (!MESSAGE_KEYS.has(key)) fail(`sets "${key}". A message sets ${[...MESSAGE_KEYS].join(' and ')}.`)
-  if (message.tools !== undefined && !isStrings(message.tools)) fail('tools is a list of tool name globs, such as "mcp__inbox__*".')
+  if (message.tools !== undefined && !isStrings(message.tools)) fail('tools is a list of tool name globs, such as "WebFetch".')
   if (message.folder !== undefined && typeof message.folder !== 'string') fail('folder is the path of a folder.')
 }
 

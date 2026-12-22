@@ -2,6 +2,12 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.18.1]
+
+### Fixed
+- Every example of a tool message names WebFetch, a tool built into Claude Code. The old examples named a retired mod, so a rule copied from them checked nothing.
+- The docs say that a tool call is checked under the first message that matches its tool, so a second message on the same tool checks nothing.
+
 ## [0.18.0]
 
 ### Added
