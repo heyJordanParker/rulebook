@@ -2,6 +2,15 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.18.0]
+
+### Added
+- A rule names what it found. `context.report` takes `data`, and each `{{ name }}` in the rule's `message` and `fix` shows its value, as ESLint's message placeholders do.
+- A write or a commit of a rule file with a syntax error is refused as `rulebook/syntax-errors`, at the line of the error. It landed before, and the rule then checked nothing in every session. A project whose rule is already broken still commits its other files.
+
+### Fixed
+- A rule that does not load names its syntax error and the line, in place of "3 errors building".
+
 ## [0.17.1]
 
 ### Fixed
