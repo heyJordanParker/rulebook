@@ -2,6 +2,11 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.18.3]
+
+### Changed
+- An agent whose call is refused reads that it finishes the task in a way every rule allows. Before, it read only that a person approves a refused call, and some agents stopped there.
+
 ## [0.18.2]
 
 ### Changed
