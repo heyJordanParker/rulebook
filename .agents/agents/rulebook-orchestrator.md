@@ -1,6 +1,14 @@
-@~/.agents/orchestrator.md
-
-You own orchestration and the Architecture.
+---
+description: |
+  rulebook's orchestrator. Owns its triage, designs, Decisions, and
+  releases, hands each thread to a builder, and judges what returns.
+roles: [orchestrator, architect]
+color: green
+model: opus
+effort: medium
+recall: project
+history: linear
+---
 
 # Facts
 
