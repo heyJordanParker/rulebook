@@ -2,8 +2,8 @@ name: Release
 
 on:
   push:
-    branches: [main]
-    paths-ignore: ['.claude-plugin/marketplace.json', 'Formula/rulebook.rb']
+    branches: ['release-*']
+    paths-ignore: ['.claude-plugin/marketplace.json']
 
 permissions:
   contents: write
@@ -35,17 +35,11 @@ jobs:
           [ "$engine" = "$version" ] || { echo "engine/package.json is $engine but .claude-plugin/plugin.json is $version"; exit 1; }
           program=$(sed -n 's/^version = "\(.*\)"$/\1/p' cli/Cargo.toml | head -1)
           [ "$program" = "$version" ] || { echo "cli/Cargo.toml is $program but .claude-plugin/plugin.json is $version"; exit 1; }
-          if npm view "@cmodjs/rulebook@$version" version > /dev/null 2>&1; then echo "npm=done" >> "$GITHUB_OUTPUT"; fi
-          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then echo "release=done" >> "$GITHUB_OUTPUT"; fi
-          git fetch --quiet origin main
-          newest=$(git show FETCH_HEAD:.claude-plugin/plugin.json | jq -r .version)
-          if [ "$newest" != "$version" ]; then
-            echo "::notice::main is on version $newest, and npm tags the last version published as latest, so the run for main releases"
-            echo "later=true" >> "$GITHUB_OUTPUT"
-          elif ! git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- .github/workflows; then
-            echo "::notice::main's .github/workflows changed since $GITHUB_SHA, and GitHub refuses this run's token a tag whose workflows differ from main's, so the run for main releases"
-            echo "later=true" >> "$GITHUB_OUTPUT"
-          fi
+          [ "$GITHUB_REF_NAME" = "release-$version" ] || { echo "The branch is $GITHUB_REF_NAME but its version is $version. Name it release-$version, or raise the version on it."; exit 1; }
+          latest=$(npm view @cmodjs/rulebook version)
+          [ "$(printf '%s\n' "$latest" "$version" | sort -V | tail -1)" = "$version" ] || { echo "npm already has $latest, and it tags the last version published as latest. Release a version above $latest."; exit 1; }
+          if [ "$latest" = "$version" ]; then echo "npm=done" >> "$GITHUB_OUTPUT"; fi
+          if git ls-remote --exit-code --tags origin "refs/tags/rulebook--v$version" > /dev/null; then echo "release=done" >> "$GITHUB_OUTPUT"; fi
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -58,6 +52,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
+          components: clippy
           targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-unknown-linux-gnu,x86_64-unknown-linux-gnu
 
       - name: Install zig and cargo-zigbuild, which build the Linux programs
@@ -81,28 +76,34 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun install --cwd engine --frozen-lockfile
+          bun run --cwd engine check
+          (cd cli && cargo clippy --locked --all-targets -- -D warnings)
           (cd cli && cargo test --locked)
           cmod check .
 
       - name: Release the mod and the rulebook programs on GitHub
-        if: steps.version.outputs.release != 'done' && steps.version.outputs.later != 'true'
+        if: steps.version.outputs.release != 'done'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           cmod publish
 
-      - name: Point Formula/rulebook.rb at the release, so brew install rulebook installs it
-        if: steps.version.outputs.release != 'done' && steps.version.outputs.later != 'true'
-        run: |
-          version=$(node -p "require('./.claude-plugin/plugin.json').version")
-          gh release download "v$version" --pattern SHA256SUMS --dir "$RUNNER_TEMP"
-          scripts/update-formula.sh "$version" "$RUNNER_TEMP/SHA256SUMS"
-          git add Formula/rulebook.rb
-          git diff --cached --quiet && exit 0
-          git commit --message "chore: brew install rulebook installs v$version"
-          git push origin HEAD:main
-
       - name: Publish @cmodjs/rulebook to npm
-        if: steps.version.outputs.npm != 'done' && steps.version.outputs.later != 'true'
+        if: steps.version.outputs.npm != 'done'
         working-directory: engine
         run: npm publish --provenance
+
+      - name: List the version on main, where Claude Code and Homebrew find the newest one
+        run: |
+          version=$(node -p "require('./.claude-plugin/plugin.json').version")
+          gh release download "v$version" --pattern SHA256SUMS --dir "$RUNNER_TEMP" --clobber
+          git fetch --quiet origin main
+          git checkout --quiet -B main FETCH_HEAD
+          git checkout --quiet "v$version" -- .claude-plugin/marketplace.json
+          scripts/update-formula.sh "$version" "$RUNNER_TEMP/SHA256SUMS"
+          git add .claude-plugin/marketplace.json Formula/rulebook.rb
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --message "chore: main lists rulebook $version"
+          git push origin main || { git pull --rebase origin main && git push origin main; }
