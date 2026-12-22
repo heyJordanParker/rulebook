@@ -8,6 +8,7 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 
 @../Module.md
 @../Capabilities.md
+@../Precedent.md
 
 # Facts
 

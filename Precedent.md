@@ -1,0 +1,8 @@
+# Precedent
+
+rulebook copies ESLint: https://eslint.org/docs/latest/
+
+- Deviation: a rule also checks a reply, a shell command, a tool call, and a Board post, each a file named with `@` <- An agent can have its final reply refused, so it writes the reply again.
+- Deviation: an agent reads each rule's description before it writes <- An agent can read every rule that covers a file before it writes that file.
+- Deviation: a rule is also a pattern file or a Markdown check an agent runs <- A rule author can write a rule as a pattern, a script, or a check an agent runs.
+- Deviation: a person lets one refused call through with `rulebook approve` <- A developer can let one refused call through once.

@@ -382,11 +382,12 @@ test('a config that sets timeout on a static rule fails and names the rule', () 
   expect(run.stderr).toBe('rulebook: A rulebook config sets timeout on global/block-em-dashes, a static rule, which runs no agent.\n')
 })
 
-function loggingClaude(sessionMs: number): { readonly claude: string; readonly log: string } {
+function loggingClaude(sessionMs: number, together = 1): { readonly claude: string; readonly log: string } {
   const log = join(home, 'claude-log')
   const claude = write(join(home, 'bin', 'claude'), `#!${process.execPath}
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 appendFileSync('${log}', 'start\\n')
+while (readFileSync('${log}', 'utf8').split('start').length <= ${together}) await Bun.sleep(20)
 await Bun.sleep(${sessionMs})
 appendFileSync('${log}', 'end\\n')
 console.log('{"type":"result","is_error":false,"structured_output":{"findings":[{"line":1,"message":"Checked."}]}}')
@@ -417,7 +418,7 @@ const SLOTS = Math.max(1, availableParallelism() >> 1)
 
 test('two projects checked at once run no more agentic sessions together than half the cores, and every file gets its answer', async () => {
   agenticRule('require-true-facts', 'runs: manual')
-  const { claude, log } = loggingClaude(400)
+  const { claude, log } = loggingClaude(400, SLOTS)
   const runs = [projectOfTwelve('one'), projectOfTwelve('two')].map((folder) => startCheck(folder, claude))
   const outputs = await Promise.all(runs.map((run) => new Response(run.stdout).text()))
   for (const output of outputs) expect(output).toEndWith('12 errors, 0 warnings in 12 files\n')
@@ -561,7 +562,7 @@ test('rulebook inspect rules lists, for the project folder, each rule that is on
       path: '',
       rules: [
         { id: 'rulebook/imports', description: 'Import only files that exist.', severity: 'error', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
-        { id: 'rulebook/no-self-approval', description: 'Only a person approves a refused call.', severity: 'error', metadata: {}, isEverywhere: true, files: [listed] },
+        { id: 'rulebook/no-self-approval', description: 'After a refusal, finish the task in a way every rule allows. Only a person approves the refused call.', severity: 'error', metadata: {}, isEverywhere: true, files: [listed] },
         { id: 'rulebook/broken-links', description: 'Link only files that exist.', severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
         { id: 'rulebook/stale-references', description: 'Name only files, scripts, and make targets that exist.', severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
         { id: 'rulebook/toolchain-contradictions', description: "Name the package manager this project's lockfile names.", severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
