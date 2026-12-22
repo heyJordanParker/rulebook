@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { claudeConfigFolder } from './claude-md.ts'
 import type { CheckedFile, Finding } from './rules.ts'
 import { isRecord } from './config.ts'
 import type { AgenticRule } from './rules.ts'
@@ -25,13 +26,33 @@ const SCHEMA = {
 
 const WRITE_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 
+const LIGHT_START = {
+  CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1',
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+  CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1',
+}
+
 function claudeProgram(): string {
   const program = Bun.which('claude', { PATH: process.env.PATH ?? '' })
   if (!program) throw new Error('rulebook runs agentic rules with Claude Code, and finds no claude on PATH.')
   return program
 }
 
-function sessionArguments(plugin: string): string[] {
+function toolList(tools: string | readonly string[] | undefined): readonly string[] {
+  return tools === undefined ? [] : typeof tools === 'string' ? tools.split(/[\s,]+/).filter((tool) => tool !== '') : tools
+}
+
+function unusedPlugins(rule: AgenticRule, root: string): Readonly<Record<string, false>> {
+  const files = [join(claudeConfigFolder(), 'settings.json'), join(root, '.claude', 'settings.json'), join(root, '.claude', 'settings.local.json')]
+  const enabled = files.filter((file) => existsSync(file)).flatMap((file) => {
+    const settings: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    return isRecord(settings) && isRecord(settings.enabledPlugins) ? Object.keys(settings.enabledPlugins) : []
+  })
+  const isUsed = (name: string): boolean => rule.agent?.startsWith(`${name}:`) === true || toolList(rule.allowedTools).some((tool) => tool.startsWith(`mcp__plugin_${name}_`))
+  return Object.fromEntries(enabled.filter((id) => !isUsed(id.split('@')[0] ?? id)).map((id) => [id, false]))
+}
+
+function sessionArguments(plugin: string, rule: AgenticRule, root: string): string[] {
   return [
     '-p',
     '--output-format', 'stream-json',
@@ -39,7 +60,8 @@ function sessionArguments(plugin: string): string[] {
     '--json-schema', JSON.stringify(SCHEMA),
     '--no-session-persistence',
     '--permission-prompts', 'none',
-    '--settings', JSON.stringify({ disableAllHooks: true }),
+    '--settings', JSON.stringify({ disableAllHooks: true, enabledPlugins: unusedPlugins(rule, root) }),
+    ...(toolList(rule.allowedTools).some((tool) => tool.startsWith('mcp__')) ? [] : ['--strict-mcp-config']),
     '--plugin-dir', plugin,
     '--model', 'haiku',
     '--disallowedTools', ...WRITE_TOOLS,
@@ -47,8 +69,7 @@ function sessionArguments(plugin: string): string[] {
 }
 
 function ruleSkill(rule: AgenticRule, file: CheckedFile, changed: readonly number[] | undefined): string {
-  const list = (tools: string | readonly string[] | undefined): string[] => (tools === undefined ? [] : typeof tools === 'string' ? tools.split(/[\s,]+/).filter((tool) => tool !== '') : [...tools])
-  const allowed = list(rule.allowedTools)
+  const allowed = toolList(rule.allowedTools)
   const frontmatter = {
     name: SKILL,
     description: rule.description,
@@ -57,7 +78,7 @@ function ruleSkill(rule: AgenticRule, file: CheckedFile, changed: readonly numbe
     ...(rule.model === undefined ? {} : { model: rule.model }),
     ...(rule.effort === undefined ? {} : { effort: rule.effort }),
     ...(allowed.length === 0 ? {} : { 'allowed-tools': allowed }),
-    'disallowed-tools': [...WRITE_TOOLS, ...list(rule.disallowedTools)],
+    'disallowed-tools': [...WRITE_TOOLS, ...toolList(rule.disallowedTools)],
   }
   const width = String(file.lines.length).length
   const numbered = file.lines.map((line, index) => `${String(index + 1).padStart(width)} | ${line}`).join('\n')
@@ -84,17 +105,17 @@ export async function runAgentic(rule: AgenticRule, file: CheckedFile, root: str
     writeFileSync(join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: PLUGIN, version: '0.0.0', description: `Runs ${rule.id} for rulebook.` }))
     mkdirSync(join(plugin, 'skills', SKILL), { recursive: true })
     writeFileSync(join(plugin, 'skills', SKILL, 'SKILL.md'), ruleSkill(rule, file, changed))
-    return await runSession(plugin, root, deadline)
+    return await runSession(sessionArguments(plugin, rule, root), root, deadline)
   } finally {
     rmSync(plugin, { recursive: true, force: true })
   }
 }
 
-async function runSession(plugin: string, root: string, deadline: AbortSignal): Promise<readonly Finding[]> {
+async function runSession(args: readonly string[], root: string, deadline: AbortSignal): Promise<readonly Finding[]> {
   deadline.throwIfAborted()
-  const child = Bun.spawn([claudeProgram(), `/${PLUGIN}:${SKILL}`, ...sessionArguments(plugin)], {
+  const child = Bun.spawn([claudeProgram(), `/${PLUGIN}:${SKILL}`, ...args], {
     cwd: root,
-    env: process.env,
+    env: { ...process.env, ...LIGHT_START },
     stdin: 'ignore',
     stdout: 'pipe',
     stderr: 'pipe',

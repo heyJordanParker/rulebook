@@ -35,4 +35,5 @@ The engine alone reads and writes rulebook's state, in `$RULEBOOK_STATE_DIR`, or
 | --- | --- |
 | `events.jsonl` | Each refusal, ask, warning, shadow finding, and approval, which `rulebook log` and `rulebook status` read. |
 | `sessions/<id>.jsonl` | Each session's edits and commands, which a `finish` rule checks as `@finish`, and the refusals that count each retry. |
+| `slots/*.sqlite` | One empty file for each Claude Code session `rulebook check` may run at once on the computer. A check locks one while its session runs, and the operating system frees it if the check dies. |
 | `approvals/*.json` | Each approval `rulebook approve` wrote, until a call uses it or its minutes run out. |

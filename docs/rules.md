@@ -173,7 +173,11 @@ Without it, the rule does not run, and its `failurePolicy` decides whether the w
 
 `runs` decides when a rule runs. A rule runs `always` by default: on every agent write, every tool call, and every `rulebook check`. A rule too slow for an agent's write, such as an agentic rule that reads the whole project, runs `manual`. An agent's write never runs it, and every `rulebook check` does, whatever starts it: a person, a git hook, or CI. [Run the manual rules](commands.md#run-the-manual-rules) shows where to run them.
 
-Only an agentic rule has a `timeout`, because the deadline stops only agentic sessions. The agentic rules of one file share one deadline, the longest `timeout` among them, so many agentic rules never hold an edit past it. Every agentic rule of a run starts at once, and the deadline starts with them. A rule still running at the deadline stops and fails, so its `failurePolicy` refuses the edit or lands it with a note that names the rule.
+Only an agentic rule has a `timeout`, because the deadline stops only agentic sessions. On an agent's write, every agentic rule starts at once and shares one deadline, the longest `timeout` among them, so many agentic rules never hold an edit past it. A rule still running at its deadline stops and fails, so its `failurePolicy` refuses the edit or lands it with a note that names the rule.
+
+A `rulebook check` of a project, of named files, or of a commit runs its Claude Code sessions in turns. Every such check on the computer shares one limit, half its processor cores, so checking several projects at once starts no more sessions than checking one. A rule's `timeout` starts when its session does, so waiting for a turn never fails a rule. An agent's write waits for no turn.
+
+Each session starts without the plugins your settings turn on and without your MCP servers. A rule keeps the plugin its `agent` names, as in `<plugin>:<agent>`, and a rule whose `allowed-tools` names an `mcp__` tool keeps your MCP servers.
 
 ## When a rule fails
 

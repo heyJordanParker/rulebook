@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { watch } from 'node:fs/promises'
+import { availableParallelism, tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
 
 setDefaultTimeout(60_000)
 
@@ -301,7 +302,7 @@ test('an agentic rule runs as a forked Skill with its own frontmatter, and its f
   const answer = edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'Each Slice is a commit.\n' }, claude)
   expect(answer.refuse).toContain('1  error  global/block-domain-words-for-code  Slice names a commit here.')
   const recorded = readFileSync(calls, 'utf8')
-  for (const part of ['-p', '--output-format stream-json', '--plugin-dir', '{"disableAllHooks":true}', '"context":"fork"', '"agent":"explorer"', '"model":"haiku"', '"effort":"low"', '"allowed-tools":["Read"]', '"disallowed-tools":["Edit","Write","MultiEdit","NotebookEdit"]', '1 | Each Slice is a commit.']) expect(recorded).toContain(part)
+  for (const part of ['-p', '--output-format stream-json', '--plugin-dir', '{"disableAllHooks":true,"enabledPlugins":{}}', '"context":"fork"', '"agent":"explorer"', '"model":"haiku"', '"effort":"low"', '"allowed-tools":["Read"]', '"disallowed-tools":["Edit","Write","MultiEdit","NotebookEdit"]', '1 | Each Slice is a commit.']) expect(recorded).toContain(part)
 })
 
 test("an agentic rule's findings count when its subagent answers through the StructuredOutput tool", () => {
@@ -381,22 +382,93 @@ test('a config that sets timeout on a static rule fails and names the rule', () 
   expect(run.stderr).toBe('rulebook: A rulebook config sets timeout on global/block-em-dashes, a static rule, which runs no agent.\n')
 })
 
-test('a manual run over six files, each with one agentic rule, starts every session at once', () => {
-  agenticRule('require-true-facts', 'runs: manual')
-  for (const folder of ['a', 'b', 'c', 'd', 'e', 'f']) write(join(project, folder, 'CLAUDE.md'), 'A fact.\n')
-  const starts = join(home, 'claude-starts')
+function loggingClaude(sessionMs: number): { readonly claude: string; readonly log: string } {
+  const log = join(home, 'claude-log')
   const claude = write(join(home, 'bin', 'claude'), `#!${process.execPath}
 import { appendFileSync } from 'node:fs'
-appendFileSync('${starts}', \`\${Date.now()}\\n\`)
-await Bun.sleep(2_000)
+appendFileSync('${log}', 'start\\n')
+await Bun.sleep(${sessionMs})
+appendFileSync('${log}', 'end\\n')
 console.log('{"type":"result","is_error":false,"structured_output":{"findings":[{"line":1,"message":"Checked."}]}}')
 `)
   chmodSync(claude, 0o755)
-  const run = rulebook(['check'], undefined, claude)
-  expect(run.stdout).toEndWith('6 errors, 0 warnings in 6 files\n')
-  const started = readFileSync(starts, 'utf8').trim().split('\n').map(Number)
-  expect(started).toHaveLength(6)
-  expect(Math.max(...started) - Math.min(...started)).toBeLessThan(1_000)
+  return { claude, log }
+}
+
+function projectOfTwelve(name: string): string {
+  const folder = join(home, name)
+  mkdirSync(folder)
+  Bun.spawnSync(['git', 'init', '-q'], { cwd: folder })
+  for (let number = 1; number <= 12; number += 1) write(join(folder, `part-${number}`, 'CLAUDE.md'), 'A fact.\n')
+  return folder
+}
+
+function startCheck(cwd: string, claude: string) {
+  return Bun.spawn([process.execPath, MAIN, 'check'], {
+    cwd,
+    stdin: 'ignore',
+    stdout: 'pipe',
+    stderr: 'pipe',
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, 'config'), RULEBOOK_STATE_DIR: join(home, 'state'), PATH: `${dirname(claude)}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: undefined },
+  })
+}
+
+const SLOTS = Math.max(1, availableParallelism() >> 1)
+
+test('two projects checked at once run no more agentic sessions together than half the cores, and every file gets its answer', async () => {
+  agenticRule('require-true-facts', 'runs: manual')
+  const { claude, log } = loggingClaude(400)
+  const runs = [projectOfTwelve('one'), projectOfTwelve('two')].map((folder) => startCheck(folder, claude))
+  const outputs = await Promise.all(runs.map((run) => new Response(run.stdout).text()))
+  for (const output of outputs) expect(output).toEndWith('12 errors, 0 warnings in 12 files\n')
+  let running = 0
+  let most = 0
+  for (const line of readFileSync(log, 'utf8').trim().split('\n')) {
+    running += line === 'start' ? 1 : -1
+    most = Math.max(most, running)
+  }
+  expect(most).toBe(SLOTS)
+})
+
+test('a check killed while its sessions run frees their slots, and another check still answers for every file', async () => {
+  agenticRule('require-true-facts', 'runs: manual')
+  const { claude, log } = loggingClaude(400)
+  const changes = watch(home)
+  const killed = startCheck(projectOfTwelve('one'), claude)
+  for await (const { filename } of changes) if (filename === basename(log)) break
+  const other = startCheck(projectOfTwelve('two'), claude)
+  killed.kill('SIGKILL')
+  expect(await new Response(other.stdout).text()).toEndWith('12 errors, 0 warnings in 12 files\n')
+})
+
+test("a rule's timeout starts once its session has a slot, so waiting for one never fails a check", async () => {
+  agenticRule('require-true-facts', 'runs: manual\ntimeout: 5000')
+  const files = 4 * SLOTS
+  for (let number = 1; number <= files; number += 1) write(join(project, `part-${number}`, 'CLAUDE.md'), 'A fact.\n')
+  const started = performance.now()
+  const run = rulebook(['check'], undefined, loggingClaude(1_800).claude)
+  expect(performance.now() - started).toBeGreaterThan(5_000)
+  expect(run.stdout).toEndWith(`${files} errors, 0 warnings in ${files} files\n`)
+  expect(run.stdout).not.toContain('did not run')
+})
+
+test('an agentic session starts with every enabled plugin and MCP server off, except those its rule names', () => {
+  write(join(home, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'inbox@market': true, 'reviewer@market': true } }))
+  write(join(project, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'docs@market': true } }))
+  write(join(project, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: { 'local@market': true } }))
+  const started = (frontmatter: string): string => {
+    rmSync(calls, { force: true })
+    agenticRule('require-true-facts', frontmatter)
+    edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'A fact.\n' }, fakeClaude('{"type":"result","is_error":false,"structured_output":{"findings":[]}}'))
+    return readFileSync(calls, 'utf8').split('\n')[0] ?? ''
+  }
+  const bare = started('model: haiku')
+  expect(bare).toContain('"enabledPlugins":{"inbox@market":false,"reviewer@market":false,"docs@market":false,"local@market":false}')
+  expect(bare).toContain('--strict-mcp-config')
+  expect(started('agent: reviewer:facts')).toContain('"enabledPlugins":{"inbox@market":false,"docs@market":false,"local@market":false}')
+  const mcp = started('allowed-tools: mcp__plugin_docs_search__find')
+  expect(mcp).toContain('"enabledPlugins":{"inbox@market":false,"reviewer@market":false,"local@market":false}')
+  expect(mcp).not.toContain('--strict-mcp-config')
 })
 
 test('a pattern rule flags each match of its ast-grep rule at its first line, and never a comment or a string', () => {

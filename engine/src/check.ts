@@ -12,7 +12,8 @@ import { isJev, runJev } from './jev.ts'
 import { coveringLinters, lintFolder, lintText, projectLinters, type Covering, type ProjectLinter } from './linters.ts'
 import { seconds } from './lsp.ts'
 import { syntaxProblem } from './modules.ts'
-import { levelOf, type CheckedFile, type Finding, type Level, type LoadedRule, type StaticRule } from './rules.ts'
+import { levelOf, type AgenticRule, type CheckedFile, type Finding, type Level, type LoadedRule, type StaticRule } from './rules.ts'
+import { withSlot } from './slots.ts'
 
 type Scope = 'edit' | 'commit' | 'all'
 
@@ -131,16 +132,20 @@ export async function checkFile(settings: Settings, rules: readonly LoadedRule[]
 
   const linting = Promise.all((options.scope === 'edit' ? linted : []).map((linter) => linterFlags(linter, file, text, settings.timeout)))
   const longest = Math.max(0, ...chosen.flatMap((rule) => (rule.kind === 'agentic' ? [rule.timeout] : [])))
-  const deadline = new AbortController()
-  const timer = longest === 0 ? undefined : setTimeout(() => deadline.abort(new Error(`it ran past ${seconds(longest)}`)), longest)
-  const runs = await Promise.all(chosen.map(async (rule) => {
+  const askModel = (rule: AgenticRule, shared: AbortSignal | undefined): Promise<readonly Finding[]> => {
+    const ask = (deadline: AbortSignal) => (isJev(rule.model) ? runJev(rule, prompt, deadline) : runAgentic(rule, prompt, settings.root, changed, deadline))
+    if (shared !== undefined) return ask(shared)
+    return isJev(rule.model) ? within(rule.timeout, ask) : withSlot(() => within(rule.timeout, ask))
+  }
+  const runChosen = (shared?: AbortSignal) => Promise.all(chosen.map(async (rule) => {
     try {
-      const found = rule.kind === 'static' ? await rule.check(prompt, doc) : isJev(rule.model) ? await runJev(rule, prompt, deadline.signal) : await runAgentic(rule, prompt, settings.root, changed, deadline.signal)
+      const found = rule.kind === 'static' ? await rule.check(prompt, doc) : await askModel(rule, shared)
       return { rule, found: validFindings(rule.id, prompt, found) }
     } catch (error) {
       return { rule, failure: error instanceof Error ? error.message : String(error) }
     }
-  })).finally(() => clearTimeout(timer))
+  }))
+  const runs = await (options.scope === 'edit' && longest > 0 ? within(longest, runChosen) : runChosen())
 
   const lints = await linting
   const isGuarding = (rule: LoadedRule) => rule.failurePolicy === 'fail' && !isSource
@@ -209,6 +214,16 @@ async function linterFlags(linter: Covering, file: string, text: string, timeout
     return { flags: found.map(({ line, level, rule, message }) => ({ line, rule, message, level })), failures: [] }
   } catch (error) {
     return { flags: [], failures: [{ rule: linter.name, reason: error instanceof Error ? error.message : String(error) }] }
+  }
+}
+
+async function within<T>(timeout: number, run: (deadline: AbortSignal) => Promise<T>): Promise<T> {
+  const deadline = new AbortController()
+  const timer = setTimeout(() => deadline.abort(new Error(`it ran past ${seconds(timeout)}`)), timeout)
+  try {
+    return await run(deadline.signal)
+  } finally {
+    clearTimeout(timer)
   }
 }
 
