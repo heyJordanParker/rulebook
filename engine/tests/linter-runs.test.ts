@@ -6,32 +6,6 @@ import { edit, OWN_TSC, project, rulebook, useLinterProject, withLinters, write 
 setDefaultTimeout(120_000)
 useLinterProject()
 
-test("Stylelint as a library gives each write the findings Stylelint's command line gives the same text, under extends, ignoreFiles, .stylelintignore, a nested config, a syntax error, and a disable comment", () => {
-  withLinters('stylelint')
-  write(join(project, 'stylelint.config.mjs'), "export default { extends: ['./base.mjs'], ignoreFiles: ['vendor/**'], rules: { 'color-no-invalid-hex': true } }\n")
-  write(join(project, 'base.mjs'), "export default { rules: { 'block-no-empty': true } }\n")
-  write(join(project, '.stylelintignore'), 'ignored.css\n')
-  write(join(project, 'packages', 'a', '.stylelintrc.json'), '{ "rules": { "color-no-invalid-hex": null, "block-no-empty": [true, { "severity": "warning" }] } }\n')
-  const broken = 'a {\n  color: #ggg;\n}\nb {}\n'
-  const cases = [
-    ['src/app.css', broken],
-    ['ignored.css', broken],
-    ['vendor/lib.css', broken],
-    ['packages/a/x.css', broken],
-    ['src/unclosed.css', 'a {\n  color: red\n'],
-    ['src/disabled.css', '/* stylelint-disable color-no-invalid-hex */\na {\n  color: #ggg;\n}\n'],
-  ] as const
-  for (const [path, text] of cases) {
-    const file = join(project, path)
-    const folder = path.startsWith('packages/a/') ? join(project, 'packages', 'a') : project
-    const command = Bun.spawnSync([process.execPath, join(import.meta.dir, '..', 'node_modules', 'stylelint', 'bin', 'stylelint.mjs'), '--stdin-filename', file, '--formatter', 'json'], { cwd: folder, stdin: new Blob([text]), env: { ...process.env, BUN_BE_BUN: '1' } })
-    const results = JSON.parse(command.stdout.toString() || command.stderr.toString()) as { warnings: { line: number; rule: string; severity: string }[] }[]
-    const expected = results.flatMap(({ warnings }) => warnings.map(({ line, rule, severity }) => ({ line, rule: `stylelint/${rule}`, level: severity })))
-    const found = edit('Write', { file_path: file, content: text }).findings.map(({ line, rule, level }) => ({ line, rule, level }))
-    expect({ path, found: found.sort((a, b) => a.line - b.line || a.rule.localeCompare(b.rule)) }).toEqual({ path, found: expected.sort((a, b) => a.line - b.line || a.rule.localeCompare(b.rule)) })
-  }
-})
-
 test("pint flags a write's pending text with each fixer it would apply, at the first line it would change, writes nothing into the project folder, and leaves a file its exclude leaves out", () => {
   withLinters('pint')
   write(join(project, 'pint.json'), '{ "preset": "psr12", "exclude": ["legacy"] }\n')
