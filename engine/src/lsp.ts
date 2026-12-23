@@ -38,6 +38,7 @@ const LANGUAGES: Readonly<Record<string, string>> = {
 }
 
 const RESTART_MS = 500
+const REASON_MS = 1000
 
 const residents = new Map<string, Resident>()
 
@@ -136,7 +137,7 @@ function started(key: string, command: readonly string[], env: Readonly<Record<s
   const follow = (): void => {
     const begun = performance.now()
     let stderr = ''
-    void (async () => {
+    const reason = (async () => {
       for await (const chunk of child.stderr) stderr = `${stderr}${Buffer.from(chunk).toString()}`.slice(-4000)
     })()
     read(child.stdout, receive).catch(ended.reject)
@@ -145,7 +146,7 @@ function started(key: string, command: readonly string[], env: Readonly<Record<s
       send({ method: 'initialized', params: {} })
       initialized.resolve()
     }, ended.reject)
-    void child.exited.then((code) => {
+    void child.exited.then(async (code) => {
       if (!isReady && !isStopped && child.signalCode === null && starts < maxStarts) {
         setTimeout(() => {
           if (isStopped) return
@@ -156,6 +157,8 @@ function started(key: string, command: readonly string[], env: Readonly<Record<s
         return
       }
       if (residents.get(key) === resident) residents.delete(key)
+      // The exit can arrive before the last of stderr, which holds the reason. A server Biome's proxy leaves running keeps stderr open, so the wait has an end.
+      if (child.signalCode === null) await within(reason, REASON_MS).catch(() => undefined)
       ended.reject(new Error(child.signalCode === null ? `its server exited ${code} after ${seconds(Math.round(performance.now() - begun))}: ${oneLine(stderr)}` : `its server stopped on ${child.signalCode}`))
     })
   }
