@@ -65,6 +65,7 @@ What it costs:
 
 - **CI's tests run on Intel.** The orchestrator still runs them on an arm64 Mac before each push.
 - **Ruff and ShellCheck stay at one version until someone raises it.** Homebrew gave the newest.
+- **A release takes longer.** The trial release took 13 minutes, 5 and a half of them to build the four programs. The 0.18.4 release took 11 minutes in all on the arm64 Mac. The job may run for 45.
 - **GitHub will retire its Intel Macs.** The jobs then need another runner name.
 
 Rejected:
@@ -88,3 +89,4 @@ Rejected:
 ## Revisions
 
 1. The first design.
+2. The costs name a release's measured time, as Jarvis asked on revision 1.
