@@ -70,6 +70,15 @@ test('biome checks a write when the first start of its server gives up, as it do
   expect(answer.refuse).toContain('1  error  biome/suspicious/noDebugger')
 })
 
+test('a typescript with no language server gives its reason after one start', () => {
+  withLinters('tsc')
+  write(join(project, 'tsconfig.json'), '{}\n')
+  write(join(project, 'node_modules', 'typescript', 'bin', 'tsc'), `import { appendFileSync } from 'node:fs'\nappendFileSync('${home}/starts', 'start ')\nconsole.error("error TS5023: Unknown compiler option '--lsp'.")\nprocess.exit(1)\n`)
+  const answer = edit('Write', { file_path: join(project, 'src', 'app.ts'), content: 'export const total = 2\n' })
+  expect(answer.failures.join()).toContain("error TS5023: Unknown compiler option '--lsp'.")
+  expect(readFileSync(join(home, 'starts'), 'utf8')).toBe('start ')
+})
+
 test("biome leaves a file its files.includes leaves out", () => {
   withLinters('biome')
   write(join(project, 'biome.json'), '{ "files": { "includes": ["**", "!src/generated.ts"] }, "linter": { "rules": { "suspicious": { "noDebugger": "error" } } } }\n')
