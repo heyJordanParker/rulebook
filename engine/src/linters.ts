@@ -40,6 +40,8 @@ const SELENE_REPORT = ['--display-style', 'json2', '--no-summary']
 const STYLELINT_CONFIGS = ['.stylelintrc', ...['json', 'yaml', 'yml', 'js', 'mjs', 'cjs', 'ts', 'mts', 'cts'].map((extension) => `.stylelintrc.${extension}`), ...['js', 'mjs', 'cjs', 'ts', 'mts', 'cts'].map((extension) => `stylelint.config.${extension}`)]
 const BIOME = `node_modules/@biomejs/cli-${process.platform}-${process.arch}`
 
+const BIOME_STARTS = 5
+
 export const LINTERS: Readonly<Record<LinterName, Linter>> = {
   mago: {
     extensions: ['.php'],
@@ -65,7 +67,7 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
     isBuiltIn: true,
     runsOnBun: true,
     program: 'oxlint',
-    lintText: async (program, folder, file, text, timeout) => diagnosticFindings(file, await checkedDocument([...program.command, '--lsp'], program.env, folder, file, text, timeout, (document) => document.open()), oxlintRule),
+    lintText: async (program, folder, file, text, timeout) => diagnosticFindings(file, await checkedDocument([...program.command, '--lsp'], program.env, folder, file, text, timeout, 1, (document) => document.open()), oxlintRule),
     lintFolder: async (program, folder, _files, timeout) => {
       const { stdout } = await run(program, ['--format', 'json'], folder, undefined, timeout, [0, 1])
       const { diagnostics } = JSON.parse(stdout) as { diagnostics: readonly { code?: string; severity: string; message: string; help?: string; filename: string; labels: readonly { span: { line: number } }[] }[] }
@@ -79,7 +81,7 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
     isBuiltIn: true,
     program: 'biome',
     lintText: (program, folder, file, text, timeout) =>
-      checkedDocument([...program.command, 'lsp-proxy'], program.env, folder, file, text, timeout, async (document) => {
+      checkedDocument([...program.command, 'lsp-proxy'], program.env, folder, file, text, timeout, BIOME_STARTS, async (document) => {
         if (await isIgnoredByBiome(document, folder, file)) return []
         const published = document.open()
         const edits = (await document.server.request('textDocument/formatting', { textDocument: { uri: document.uri }, options: { tabSize: 2, insertSpaces: true } })) as readonly { readonly range: Diagnostic['range'] }[] | null
@@ -159,7 +161,7 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
     runsOnBun: true,
     program: 'tsc',
     lintText: (program, folder, file, text, timeout) =>
-      checkedDocument([...program.command, '--lsp', '--stdio'], program.env, folder, file, text, timeout, async (document) => {
+      checkedDocument([...program.command, '--lsp', '--stdio'], program.env, folder, file, text, timeout, 1, async (document) => {
         void document.open()
         const { items } = (await document.server.request('textDocument/diagnostic', { textDocument: { uri: document.uri } })) as { items: readonly Diagnostic[] }
         return diagnosticFindings(file, items.filter(({ severity }) => severity === 1), (code) => `tsc/TS${code}`)

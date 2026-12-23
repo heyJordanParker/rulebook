@@ -37,14 +37,13 @@ const LANGUAGES: Readonly<Record<string, string>> = {
   '.css': 'css', '.json': 'json', '.jsonc': 'jsonc',
 }
 
-const STARTS = 5
 const RESTART_MS = 500
 
 const residents = new Map<string, Resident>()
 
-export function checkedDocument<T>(command: readonly string[], env: Readonly<Record<string, string>>, folder: string, file: string, text: string, timeout: number, check: (document: Document) => Promise<T>): Promise<T> {
+export function checkedDocument<T>(command: readonly string[], env: Readonly<Record<string, string>>, folder: string, file: string, text: string, timeout: number, maxStarts: number, check: (document: Document) => Promise<T>): Promise<T> {
   const key = JSON.stringify([command, folder])
-  const resident = residents.get(key) ?? started(key, command, env, folder)
+  const resident = residents.get(key) ?? started(key, command, env, folder, maxStarts)
   const uri = Bun.pathToFileURL(file).href
   const checked = async (): Promise<T> => {
     let opened = false
@@ -77,7 +76,7 @@ export function checkedDocument<T>(command: readonly string[], env: Readonly<Rec
   })
 }
 
-function started(key: string, command: readonly string[], env: Readonly<Record<string, string>>, folder: string): Resident {
+function started(key: string, command: readonly string[], env: Readonly<Record<string, string>>, folder: string, maxStarts: number): Resident {
   const spawned = () => Bun.spawn([...command], { cwd: folder, env: { ...process.env, ...env }, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
   let child = spawned()
   let starts = 1
@@ -147,7 +146,7 @@ function started(key: string, command: readonly string[], env: Readonly<Record<s
       initialized.resolve()
     }, ended.reject)
     void child.exited.then((code) => {
-      if (!isReady && !isStopped && child.signalCode === null && starts < STARTS) {
+      if (!isReady && !isStopped && child.signalCode === null && starts < maxStarts) {
         setTimeout(() => {
           if (isStopped) return
           starts += 1
