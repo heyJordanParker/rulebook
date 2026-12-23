@@ -8895,7 +8895,7 @@ function oneLine(error) {
 // node_modules/@cmodjs/core/path.js
 import { basename as basename6, dirname as dirname3, extname, isAbsolute, join, normalize, relative, resolve as resolve7 } from "./cmod-vendor.js";
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-rulebook-E0Nn1z/release/src/views/results.tsx
+// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-rulebook-9Bs0ag/release/src/views/results.tsx
 var resultsView = {
   id: "results",
   title: "rulebook",
@@ -8944,10 +8944,10 @@ function Results({ reports, failures }) {
   }, `  ${failure.rule} did not run: ${failure.reason}`)))));
 }
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-rulebook-E0Nn1z/release/src/state.ts
+// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-rulebook-9Bs0ag/release/src/state.ts
 var initialState = { memory: { run: { status: "idle" }, shown: {}, refusedTurn: undefined } };
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-rulebook-E0Nn1z/release/src/mod.tsx
+// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-rulebook-9Bs0ag/release/src/mod.tsx
 var rulebook = defineMod({
   name: "rulebook",
   state: initialState,
@@ -8983,7 +8983,7 @@ var rulebook = defineMod({
       return JSON.parse(response.text);
     };
     const isOff = async () => (await environmentNow()).RULEBOOK === "0";
-    let project;
+    let folder;
     let listing;
     let sources = [];
     let watching;
@@ -9000,9 +9000,9 @@ var rulebook = defineMod({
       });
       watching = subscription;
     };
-    const load = () => {
-      project = sessions.current.project;
-      const loading = asked("rules", { cwd: project }).then(listedOf);
+    const load = (from) => {
+      folder = from;
+      const loading = asked("rules", { cwd: from }).then(listedOf);
       listing = loading;
       loading.then((loaded) => {
         sources = loaded.sources;
@@ -9015,21 +9015,25 @@ var rulebook = defineMod({
       }).then(watch);
       return loading;
     };
-    const listed = () => listing !== undefined && project === sessions.current.project ? listing : load();
-    const rulesIn = async (path) => {
-      const { root, folders } = await listed();
+    const listed = async (cwd = sessions.current.cwd) => {
+      const { project } = sessions.current;
+      const from = isInside(project, cwd) || await fs.exists(project) ? project : cwd;
+      return listing !== undefined && folder === from ? listing : load(from);
+    };
+    const rulesIn = async (path, cwd) => {
+      const { root, folders } = await listed(cwd);
       return rulesOf(folders, path.startsWith("@") ? path : displayPath(root, path)).map(({ id, description, severity, metadata }) => ({ id, description, severity, metadata }));
     };
-    const rulebookRules = provide("rulebook/Rules", { rules: rulesIn });
-    const severitiesFor = async (check) => {
-      const rules = await rulesIn(check.path);
+    const rulebookRules = provide("rulebook/Rules", { rules: (path) => rulesIn(path) });
+    const severitiesFor = async (check, cwd) => {
+      const rules = await rulesIn(check.path, cwd);
       if (rules.length === 0)
         return {};
       const answers = await rulebookRules.ask("Check", { ...check, rules });
       return Object.assign({}, ...answers.flatMap((answer) => isRecord(answer) && isRecord(answer.rules) ? [answer.rules] : []));
     };
-    const show = async (agent, files, isNewContext) => {
-      const { root, folders } = await listed();
+    const show = async (agent, files, isNewContext, cwd) => {
+      const { root, folders } = await listed(cwd);
       const shown = new Set(isNewContext ? [] : mod.state.memory.shown[agent]);
       const told = (path, covers) => {
         const unshown = rulesOf(folders, path).filter((rule) => !shown.has(rule.id) && covers(rule));
@@ -9072,7 +9076,7 @@ ${covered}`;
     sessions.current.agents.beforePrompt({ task: /./ }, (prompt) => show(prompt.task ?? prompt.session, [], false));
     sessions.current.agents.beforeToolResult((result) => {
       asks.delete(result.callId);
-      return show(result.task ?? result.session, [...result.files.read, ...result.files.changed], false);
+      return show(result.task ?? result.session, [...result.files.read, ...result.files.changed], false, result.cwd);
     });
     sessions.current.agents.onToolResult(async (result, { signal }) => {
       if (await isOff())
@@ -9082,10 +9086,10 @@ ${covered}`;
     sessions.current.agents.beforeToolCall(async (call, { signal }) => {
       if (await isOff())
         return;
-      const path = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(call.name) ? editedPath(call.input) ?? sessions.current.project : (await listed()).messages.find(({ isSentBy }) => isSentBy(call.name))?.name;
+      const path = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(call.name) ? editedPath(call.input) ?? sessions.current.project : (await listed(call.cwd)).messages.find(({ isSentBy }) => isSentBy(call.name))?.name;
       if (path === undefined)
         return;
-      const rules = await severitiesFor(checkOf(call, path));
+      const rules = await severitiesFor(checkOf(call, path), call.cwd);
       return relayed(await asked("call", { ...calledBy(call), tool_name: call.name, tool_input: call.input, rules, roles: heldRoles() }, signal), call.callId);
     }, { timeoutMs: longestMs });
     board.beforePost(async (write, signal) => {
@@ -9127,13 +9131,23 @@ ${answer.refuse}`, { level: "warning" });
       mod.state.memory.refusedTurn = turn.prompt.id;
       return { refuse: answer.refuse };
     }, { timeoutMs: longestMs });
+    const rulebookResults = provide("rulebook/Results", { results: () => mod.state.memory.run });
+    const keep = (run) => {
+      mod.state.memory.run = run;
+      rulebookResults.tell("Change", {});
+    };
+    let lastRun = 0;
     mod.use(slashCommand({
       name: "rulebook",
       description: "Check every Prompt in this project, or the files named, with every rulebook rule",
       argumentHint: "[files]",
       reply: async ({ positionals }) => {
-        mod.state.memory.run = { status: "running", files: positionals };
-        checkProject(mod, positionals);
+        keep({ status: "running", files: positionals });
+        const thisRun = ++lastRun;
+        checkProject(positionals).then((ended) => {
+          if (thisRun === lastRun)
+            keep(ended);
+        });
         await results.open();
         return;
       }
@@ -9160,15 +9174,15 @@ function outputOf(output) {
   return [output.stdout, output.stderr, output.output].filter((part) => typeof part === "string").join(`
 `);
 }
-async function checkProject(mod, files) {
+async function checkProject(files) {
   try {
     const checked = await process.run(["rulebook", "check", "--reporter=json", ...files], { cwd: sessions.current.cwd, timeoutMs: longestMs });
     if (checked.exitCode > 1)
       throw new Error(checked.stderr.trim());
     const { reports, failures } = JSON.parse(checked.stdout);
-    mod.state.memory.run = { status: "done", reports, failures };
+    return { status: "done", reports, failures };
   } catch (error) {
-    mod.state.memory.run = { status: "failed", error: messageOf(error) };
+    return { status: "failed", error: messageOf(error) };
   }
 }
 function listedOf({ root, sources, folders, messages, failures }) {
@@ -9208,11 +9222,14 @@ function anyOf(listed) {
   return (text) => regExps.some((regExp) => regExp.test(text));
 }
 function displayPath(root, file) {
-  const path = relative(root, file);
-  return path.startsWith("..") || isAbsolute(path) ? file : path;
+  return isInside(root, file) ? relative(root, file) : file;
+}
+function isInside(folder, path) {
+  const below = relative(folder, path);
+  return !below.startsWith("..") && !isAbsolute(below);
 }
 
-// ../../../../../private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/cmod-publish-rulebook-E0Nn1z/release/hooks/register.ts
+// ../../../../../private/var/folders/sc/k_jj0cw97xl3c58x9snpn7480000gn/T/cmod-publish-rulebook-9Bs0ag/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, rulebook, options);
   registerPermissionCheck(addHook);
