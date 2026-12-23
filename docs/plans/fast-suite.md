@@ -66,7 +66,7 @@ none
 - `scripts/test.sh` will run the types, the tests, and the Rust program's checks side by side. CI will call it too.
 - `engine/src/lsp.ts` will start Biome's server again when it exits before it is ready, up to five starts in all, with a wait of 500 ms that doubles. The next proxy reaches the server that is already up, and that server stops when the proxy disconnects. oxlint and `tsc` will start once, so a version with no language server gives its reason at once.
 - Each linter test will stop the Biome server of its own folder when it ends.
-- The memory tests will replace 30 workers in place of 400, and write 40 files in place of 150. The tests of session slots will start 42 sessions in place of 72.
+- The memory tests will replace 30 workers in place of 400, and write 30 files in place of 150. Each written file will be dense in syntax, so one uncollected tree adds 22 MB. The tests of session slots will start 42 sessions in place of 72.
 - The test of two agentic timeouts will check that the answer came before `claude` ended, in place of a limit of 3 s. The test of a 10,000-line file will limit the server's processor time to 5 s, in place of the clock.
 - The test that waiting for a slot costs no timeout will use a timeout of 20 s in place of 5, so a session has 13 s to start in place of 3.
 - A linter test may take 120 s in place of 30, and a config test 60 s in place of 5. No limit of rulebook itself changes.
@@ -93,7 +93,7 @@ Rejected: running the files side by side and changing nothing else. It took 574 
 ## Verification
 
 - Each of the 252 test names of today is in the new files, except three whose names hold their new numbers: the two memory tests and the test of a 10,000-line file. Two tests are new: Biome checks a write when its first start gives up, and a TypeScript with no language server gives its reason after one start.
-- Each memory test fails with its own part of the freeing taken out. With workers never stopped, 30 replacements add 210 MB against a limit of 100 MB. With syntax trees never collected, 40 writes reach 285 to 310 MB against a limit of 220 MB. With both in place, they add 4 MB and reach 135 to 160 MB.
+- Each memory test fails with its own part of the freeing taken out. With workers never stopped, 30 replacements add 210 MB against a limit of 100 MB. With syntax trees never collected, 30 writes reach 490 to 614 MB against a limit of 300 MB. With both in place, they add 4 MB and reach 212 to 234 MB.
 - Biome started 64 times at low priority with today's code: 10 checks failed, and each left a server. With the restart, 80 starts: none failed, and one server stayed. In a session every project shares one Biome server, so the next check uses that one.
 - `bun run test` exits with an error when a type is wrong, a test fails, or the Rust program's lint fails.
 
@@ -108,3 +108,4 @@ Rejected: running the files side by side and changing nothing else. It took 574 
 - 1: the first design.
 - 2: no test measures the clock where the Mac's load decides it, Biome's check starts its server again, the longest files are split, and the table holds the slowest run. The syntax tree test writes 40 files, because revision 1's 30 passed with the collection taken out: its 481 MB came from both leaks together.
 - 3: only Biome's server is started again. With revision 2, a TypeScript older than its language server would have held each write for 7.5 seconds or more.
+- 4: the syntax tree test keeps today's limit of 300 MB. Revision 2's limit of 220 MB failed a CI run at 235 MB with nothing leaking, because its trees were too small to tell from the server's other memory.
