@@ -33,6 +33,8 @@ jobs:
           version=$(node -p "require('./.claude-plugin/plugin.json').version")
           engine=$(node -p "require('./engine/package.json').version")
           [ "$engine" = "$version" ] || { echo "engine/package.json is $engine but .claude-plugin/plugin.json is $version"; exit 1; }
+          mod=$(node -p "require('./package.json').version")
+          [ "$mod" = "$version" ] || { echo "package.json is $mod but .claude-plugin/plugin.json is $version"; exit 1; }
           program=$(sed -n 's/^version = "\(.*\)"$/\1/p' cli/Cargo.toml | head -1)
           [ "$program" = "$version" ] || { echo "cli/Cargo.toml is $program but .claude-plugin/plugin.json is $version"; exit 1; }
           [ "$GITHUB_REF_NAME" = "release-$version" ] || { echo "The branch is $GITHUB_REF_NAME but its version is $version. Name it release-$version, or raise the version on it."; exit 1; }

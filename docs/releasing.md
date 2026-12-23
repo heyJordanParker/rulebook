@@ -6,12 +6,12 @@ A push to a `release-<version>` branch publishes that version everywhere: the Cl
 
 1. Branch from the last version: `git worktree add -b release-0.18.4 ../rulebook-0.18.4 v0.18.3`.
 2. Pick the commits of each finished thread, oldest first: `git cherry-pick <commit>`.
-3. In one last commit, raise `version` in `.claude-plugin/plugin.json`, `engine/package.json`, and `cli/Cargo.toml` to the branch's version, run `cargo update --workspace` in `cli/`, and add the version to `CHANGELOG.md`.
+3. In one last commit, raise `version` in `package.json`, `.claude-plugin/plugin.json`, `engine/package.json`, and `cli/Cargo.toml` to the branch's version, run `cargo update --workspace` in `cli/`, and add the version to `CHANGELOG.md`.
 4. Run every check in [CONTRIBUTING.md](../CONTRIBUTING.md), `cmod check .`, and `cmod publish --dry-run .`, which builds the release without pushing.
 5. Push the branch: `git push origin release-0.18.4`.
 6. Cherry-pick the last commit onto `main` with your next push there, so `main` carries the version too.
 
-The `Release` workflow runs on a Mac, because only a Mac builds the macOS programs. It stops when the three versions differ, the branch is not named after the version, or npm has a newer version, then:
+The `Release` workflow runs on a Mac, because only a Mac builds the macOS programs. It stops when the four versions differ, the branch is not named after the version, or npm has a newer version, then:
 
 1. Type-checks the engine, and runs `cargo clippy`, `cargo test`, and `cmod check .`, because CI never saw the picked commits together.
 2. Runs `cmod publish`, which runs `cargo xtask dist` in `cli/` to build `rulebook-darwin-arm64`, `rulebook-darwin-x64`, `rulebook-linux-arm64`, and `rulebook-linux-x64`, writes `SHA256SUMS`, tags `v<version>`, creates the GitHub release with every file attached, and then tags `rulebook--v<version>`.
