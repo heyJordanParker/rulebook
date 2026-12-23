@@ -2,6 +2,14 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.18.5]
+
+### Added
+- Another mod can read the results of the last `/rulebook` run, through the cmod interface `rulebook/Results`. It answers whether the run is idle, running, done, or failed, with each file's findings and the rules that did not run.
+
+### Fixed
+- A session whose folder was renamed or removed is still checked. Before, every check in it failed, so a write that broke a rule passed.
+
 ## [0.18.4]
 
 ### Added
