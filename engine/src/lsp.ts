@@ -37,6 +37,9 @@ const LANGUAGES: Readonly<Record<string, string>> = {
   '.css': 'css', '.json': 'json', '.jsonc': 'jsonc',
 }
 
+const STARTS = 5
+const RESTART_MS = 500
+
 const residents = new Map<string, Resident>()
 
 export function checkedDocument<T>(command: readonly string[], env: Readonly<Record<string, string>>, folder: string, file: string, text: string, timeout: number, check: (document: Document) => Promise<T>): Promise<T> {
@@ -75,21 +78,23 @@ export function checkedDocument<T>(command: readonly string[], env: Readonly<Rec
 }
 
 function started(key: string, command: readonly string[], env: Readonly<Record<string, string>>, folder: string): Resident {
-  const begun = performance.now()
-  const child = Bun.spawn([...command], { cwd: folder, env: { ...process.env, ...env }, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
-  let stderr = ''
-  void (async () => {
-    for await (const chunk of child.stderr) stderr = `${stderr}${Buffer.from(chunk).toString()}`.slice(-4000)
-  })()
+  const spawned = () => Bun.spawn([...command], { cwd: folder, env: { ...process.env, ...env }, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
+  let child = spawned()
+  let starts = 1
+  let isReady = false
+  let isStopped = false
   const answers = new Map<number, PromiseWithResolvers<unknown>>()
   const asks = new Map<string, PromiseWithResolvers<void>>()
   const ask = (method: string): PromiseWithResolvers<void> => asks.get(method) ?? asks.set(method, Promise.withResolvers<void>()).get(method) as PromiseWithResolvers<void>
   let lastId = 0
-  const send = (message: object): void => {
+  const written = async (message: object): Promise<void> => {
+    const { stdin } = child
     const body = JSON.stringify({ jsonrpc: '2.0', ...message })
-    void child.stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`)
-    void child.stdin.flush()
+    await stdin.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`)
+    await stdin.flush()
   }
+  // A message to a server that has exited is dropped, because `child.exited` starts it again or gives its reason.
+  const send = (message: object): void => void written(message).catch(() => undefined)
   const request = (method: string, params: unknown): Promise<unknown> => {
     lastId += 1
     const answer = Promise.withResolvers<unknown>()
@@ -99,14 +104,18 @@ function started(key: string, command: readonly string[], env: Readonly<Record<s
   }
   const ended = Promise.withResolvers<never>()
   ended.promise.catch(() => undefined)
+  const initialized = Promise.withResolvers<void>()
   const resident: Resident = {
     server: { request, asked: (method) => ask(method).promise },
-    ready: Promise.race([request('initialize', { processId: process.pid, rootUri: Bun.pathToFileURL(folder).href, workspaceFolders: [{ uri: Bun.pathToFileURL(folder).href, name: 'rulebook' }], capabilities: { textDocument: { diagnostic: {}, publishDiagnostics: { versionSupport: true } } } }).then(() => send({ method: 'initialized', params: {} })), ended.promise]),
+    ready: Promise.race([initialized.promise, ended.promise]),
     ended: ended.promise,
     published: new Map(),
     turns: new Map(),
     send,
-    stop: () => child.kill(),
+    stop: () => {
+      isStopped = true
+      child.kill()
+    },
     lastVersion: 0,
   }
   const receive = (message: Message): void => {
@@ -125,11 +134,33 @@ function started(key: string, command: readonly string[], env: Readonly<Record<s
       else answer?.reject(new Error(message.error.message))
     }
   }
-  read(child.stdout, receive).catch(ended.reject)
-  void child.exited.then((code) => {
-    if (residents.get(key) === resident) residents.delete(key)
-    ended.reject(new Error(child.signalCode === null ? `its server exited ${code} after ${seconds(Math.round(performance.now() - begun))}: ${oneLine(stderr)}` : `its server stopped on ${child.signalCode}`))
-  })
+  const follow = (): void => {
+    const begun = performance.now()
+    let stderr = ''
+    void (async () => {
+      for await (const chunk of child.stderr) stderr = `${stderr}${Buffer.from(chunk).toString()}`.slice(-4000)
+    })()
+    read(child.stdout, receive).catch(ended.reject)
+    void request('initialize', { processId: process.pid, rootUri: Bun.pathToFileURL(folder).href, workspaceFolders: [{ uri: Bun.pathToFileURL(folder).href, name: 'rulebook' }], capabilities: { textDocument: { diagnostic: {}, publishDiagnostics: { versionSupport: true } } } }).then(() => {
+      isReady = true
+      send({ method: 'initialized', params: {} })
+      initialized.resolve()
+    }, ended.reject)
+    void child.exited.then((code) => {
+      if (!isReady && !isStopped && child.signalCode === null && starts < STARTS) {
+        setTimeout(() => {
+          if (isStopped) return
+          starts += 1
+          child = spawned()
+          follow()
+        }, RESTART_MS * 2 ** (starts - 1))
+        return
+      }
+      if (residents.get(key) === resident) residents.delete(key)
+      ended.reject(new Error(child.signalCode === null ? `its server exited ${code} after ${seconds(Math.round(performance.now() - begun))}: ${oneLine(stderr)}` : `its server stopped on ${child.signalCode}`))
+    })
+  }
+  follow()
   residents.set(key, resident)
   return resident
 }

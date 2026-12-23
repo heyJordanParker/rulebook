@@ -19,7 +19,14 @@ export function useLinterProject(): void {
     Bun.spawnSync(['git', 'init', '-q'], { cwd: project })
   })
 
-  afterEach(() => rmSync(home, { recursive: true, force: true }))
+  afterEach(() => {
+    stopBiome(home)
+    rmSync(home, { recursive: true, force: true })
+  })
+}
+
+export function stopBiome(home: string): void {
+  Bun.spawnSync(['pkill', '-f', `biome __run_server .*${home}/`])
 }
 
 export function write(file: string, text: string): string {
