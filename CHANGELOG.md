@@ -2,6 +2,14 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [0.18.4]
+
+### Added
+- A rule names the roles it checks. `roles: ['builder']` beside `files` checks only a session whose agent holds one of those roles, and only that session sees the rule. A rule without `roles` checks every session, as before. A pull request that makes a rule check fewer roles fails as weakened.
+
+### Changed
+- rulebook needs cmod 29.0.0 or newer, which gives each session its agent's roles.
+
 ## [0.18.3]
 
 ### Changed

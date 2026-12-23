@@ -15,7 +15,7 @@ type Listing = {
   readonly sources: readonly string[]
   readonly folders: readonly {
     readonly path: string
-    readonly rules: readonly (PublicRule & { readonly isEverywhere: boolean; readonly files: readonly ListedRegExp[] })[]
+    readonly rules: readonly (PublicRule & { readonly isEverywhere: boolean; readonly roles?: readonly string[]; readonly files: readonly ListedRegExp[] })[]
   }[]
   readonly messages: readonly { readonly name: string; readonly tools: readonly ListedRegExp[] }[]
   readonly failures: readonly string[]
@@ -97,7 +97,7 @@ export const rulebook = defineMod({
 
     const rulesIn = async (path: string): Promise<readonly PublicRule[]> => {
       const { root, folders } = await listed()
-      return (folderOf(folders, path.startsWith('@') ? path : displayPath(root, path))?.rules ?? []).map(({ id, description, severity, metadata }) => ({ id, description, severity, metadata }))
+      return rulesOf(folders, path.startsWith('@') ? path : displayPath(root, path)).map(({ id, description, severity, metadata }) => ({ id, description, severity, metadata }))
     }
     const rulebookRules = provide('rulebook/Rules', { rules: rulesIn })
     const severitiesFor = async (check: Omit<RulebookCheck, 'rules'>): Promise<Severities> => {
@@ -111,7 +111,7 @@ export const rulebook = defineMod({
       const { root, folders } = await listed()
       const shown = new Set(isNewContext ? [] : mod.state.memory.shown[agent])
       const told = (path: string, covers: (rule: ListedRule) => boolean): string => {
-        const unshown = (folderOf(folders, path)?.rules ?? []).filter((rule) => !shown.has(rule.id) && covers(rule))
+        const unshown = rulesOf(folders, path).filter((rule) => !shown.has(rule.id) && covers(rule))
         for (const { id } of unshown) shown.add(id)
         return unshown.map(({ description }) => `- ${description}`).join('\n')
       }
@@ -155,7 +155,7 @@ export const rulebook = defineMod({
         const path = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(call.name) ? (editedPath(call.input) ?? sessions.current.project) : (await listed()).messages.find(({ isSentBy }) => isSentBy(call.name))?.name
         if (path === undefined) return undefined
         const rules = await severitiesFor(checkOf(call, path))
-        return relayed(await asked<Answer | null>('call', { ...calledBy(call), tool_name: call.name, tool_input: call.input, rules }, signal), call.callId)
+        return relayed(await asked<Answer | null>('call', { ...calledBy(call), tool_name: call.name, tool_input: call.input, rules, roles: heldRoles() }, signal), call.callId)
       },
       { timeoutMs: longestMs },
     )
@@ -164,7 +164,7 @@ export const rulebook = defineMod({
       if (await isOff()) return undefined
       const path = await boardPath(write)
       const rules = await severitiesFor({ path, session: write.session })
-      const answer = await asked<Answer>('text', { cwd: sessions.current.cwd, session_id: write.session, name: path, text: write.text, rules }, signal)
+      const answer = await asked<Answer>('text', { cwd: sessions.current.cwd, session_id: write.session, name: path, text: write.text, rules, roles: heldRoles() }, signal)
       if (answer.failures.length > 0) mod.log(answer.failures.join('\n'), { level: 'warning' })
       return answer.refuse === undefined ? undefined : { refuse: answer.refuse }
     })
@@ -182,7 +182,7 @@ export const rulebook = defineMod({
         const reply = (await turn.messages()).findLast((message) => message.type === Reply)
         const session = sessions.current.id
         const rules = { ...(await severitiesFor({ path: '@reply', session })), ...(await severitiesFor({ path: '@finish', session })) }
-        const answer = await asked<Answer>('stop', { cwd: sessions.current.cwd, session_id: session, rules, ...(reply === undefined ? {} : { reply: reply.text }) }, signal)
+        const answer = await asked<Answer>('stop', { cwd: sessions.current.cwd, session_id: session, rules, roles: heldRoles(), ...(reply === undefined ? {} : { reply: reply.text }) }, signal)
         if (answer.failures.length > 0) mod.log(answer.failures.join('\n'), { level: 'warning' })
         if (answer.refuse === undefined) return undefined
         if (mod.state.memory.refusedTurn === turn.prompt.id) {
@@ -266,6 +266,15 @@ function editedPath(input: Readonly<Record<string, unknown>>): string | undefine
 
 function folderOf<Folder extends { readonly path: string }>(folders: readonly Folder[], path: string): Folder | undefined {
   return folders.find((each) => each.path === '' || path === each.path || path.startsWith(`${each.path}/`))
+}
+
+function rulesOf(folders: readonly ListedFolder[], path: string): readonly ListedRule[] {
+  const held = heldRoles()
+  return (folderOf(folders, path)?.rules ?? []).filter(({ roles }) => roles === undefined || roles.some((role) => held.includes(role)))
+}
+
+function heldRoles(): readonly string[] {
+  return sessions.current.roles.map(({ name }) => name)
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
