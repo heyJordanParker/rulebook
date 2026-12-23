@@ -10,8 +10,8 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-latest
-    timeout-minutes: 30
+    runs-on: macos-26-intel
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -25,11 +25,7 @@ jobs:
         with:
           components: clippy
 
-      - name: Install the linters the tests run, which the macOS runner lacks
-        run: |
-          brew install ruff shellcheck php composer
-          composer global require --quiet laravel/pint
-          echo "$(composer global config bin-dir --absolute --quiet)" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/linters
 
       - name: Install the mod and the engine
         run: |
