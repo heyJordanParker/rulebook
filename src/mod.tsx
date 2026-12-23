@@ -66,7 +66,7 @@ export const rulebook = defineMod({
     }
     const isOff = async (): Promise<boolean> => (await environmentNow()).RULEBOOK === '0'
 
-    let project: string | undefined
+    let folder: string | undefined
     let listing: Promise<Listed> | undefined
     let sources: readonly string[] = []
     let watching: Subscription | undefined
@@ -81,9 +81,9 @@ export const rulebook = defineMod({
       })
       watching = subscription
     }
-    const load = (): Promise<Listed> => {
-      project = sessions.current.project
-      const loading = asked<Listing>('rules', { cwd: project }).then(listedOf)
+    const load = (from: string): Promise<Listed> => {
+      folder = from
+      const loading = asked<Listing>('rules', { cwd: from }).then(listedOf)
       listing = loading
       void loading.then((loaded) => {
         sources = loaded.sources
@@ -93,22 +93,26 @@ export const rulebook = defineMod({
       }).then(watch)
       return loading
     }
-    const listed = (): Promise<Listed> => (listing !== undefined && project === sessions.current.project ? listing : load())
+    const listed = async (cwd: string = sessions.current.cwd): Promise<Listed> => {
+      const { project } = sessions.current
+      const from = isInside(project, cwd) || (await fs.exists(project)) ? project : cwd
+      return listing !== undefined && folder === from ? listing : load(from)
+    }
 
-    const rulesIn = async (path: string): Promise<readonly PublicRule[]> => {
-      const { root, folders } = await listed()
+    const rulesIn = async (path: string, cwd?: string): Promise<readonly PublicRule[]> => {
+      const { root, folders } = await listed(cwd)
       return rulesOf(folders, path.startsWith('@') ? path : displayPath(root, path)).map(({ id, description, severity, metadata }) => ({ id, description, severity, metadata }))
     }
-    const rulebookRules = provide('rulebook/Rules', { rules: rulesIn })
-    const severitiesFor = async (check: Omit<RulebookCheck, 'rules'>): Promise<Severities> => {
-      const rules = await rulesIn(check.path)
+    const rulebookRules = provide('rulebook/Rules', { rules: (path: string) => rulesIn(path) })
+    const severitiesFor = async (check: Omit<RulebookCheck, 'rules'>, cwd?: string): Promise<Severities> => {
+      const rules = await rulesIn(check.path, cwd)
       if (rules.length === 0) return {}
       const answers = await rulebookRules.ask('Check', { ...check, rules })
       return Object.assign({}, ...answers.flatMap((answer) => (isRecord(answer) && isRecord(answer.rules) ? [answer.rules] : [])))
     }
 
-    const show = async (agent: string, files: readonly string[], isNewContext: boolean): Promise<{ readonly note: string } | undefined> => {
-      const { root, folders } = await listed()
+    const show = async (agent: string, files: readonly string[], isNewContext: boolean, cwd?: string): Promise<{ readonly note: string } | undefined> => {
+      const { root, folders } = await listed(cwd)
       const shown = new Set(isNewContext ? [] : mod.state.memory.shown[agent])
       const told = (path: string, covers: (rule: ListedRule) => boolean): string => {
         const unshown = rulesOf(folders, path).filter((rule) => !shown.has(rule.id) && covers(rule))
@@ -142,7 +146,7 @@ export const rulebook = defineMod({
     sessions.current.agents.beforePrompt({ task: /./ }, (prompt) => show(prompt.task ?? prompt.session, [], false))
     sessions.current.agents.beforeToolResult((result) => {
       asks.delete(result.callId)
-      return show(result.task ?? result.session, [...result.files.read, ...result.files.changed], false)
+      return show(result.task ?? result.session, [...result.files.read, ...result.files.changed], false, result.cwd)
     })
     sessions.current.agents.onToolResult(async (result, { signal }) => {
       if (await isOff()) return
@@ -152,9 +156,9 @@ export const rulebook = defineMod({
     sessions.current.agents.beforeToolCall(
       async (call, { signal }) => {
         if (await isOff()) return undefined
-        const path = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(call.name) ? (editedPath(call.input) ?? sessions.current.project) : (await listed()).messages.find(({ isSentBy }) => isSentBy(call.name))?.name
+        const path = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(call.name) ? (editedPath(call.input) ?? sessions.current.project) : (await listed(call.cwd)).messages.find(({ isSentBy }) => isSentBy(call.name))?.name
         if (path === undefined) return undefined
-        const rules = await severitiesFor(checkOf(call, path))
+        const rules = await severitiesFor(checkOf(call, path), call.cwd)
         return relayed(await asked<Answer | null>('call', { ...calledBy(call), tool_name: call.name, tool_input: call.input, rules, roles: heldRoles() }, signal), call.callId)
       },
       { timeoutMs: longestMs },
@@ -296,6 +300,10 @@ function anyOf(listed: readonly ListedRegExp[]): (text: string) => boolean {
 }
 
 function displayPath(root: string, file: string): string {
-  const path = relative(root, file)
-  return path.startsWith('..') || isAbsolute(path) ? file : path
+  return isInside(root, file) ? relative(root, file) : file
+}
+
+function isInside(folder: string, path: string): boolean {
+  const below = relative(folder, path)
+  return !below.startsWith('..') && !isAbsolute(below)
 }

@@ -52,11 +52,11 @@ export function globalConfigFile(): string {
 }
 
 export function projectRoot(folder: string, outsideGit: string): string {
-  const real = realpathSync(folder)
-  if (real.split(sep).includes('.git')) return realpathSync(outsideGit)
+  const real = realpathSync(existingFolder(folder))
+  if (real.split(sep).includes('.git')) return realpathSync(existingFolder(outsideGit))
   for (let dir = real; ; dir = dirname(dir)) {
     if (isWorkTree(join(dir, '.git'))) return dir
-    if (dirname(dir) === dir) return realpathSync(outsideGit)
+    if (dirname(dir) === dir) return realpathSync(existingFolder(outsideGit))
   }
 }
 

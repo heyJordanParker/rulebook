@@ -27,7 +27,7 @@ export function realFile(path: string, cwd: string): string {
 
 export function fileRoot(file: string, cwd: string): string {
   const folder = existingFolder(dirname(file))
-  return projectRoot(folder, file.startsWith(`${realpathSync(cwd)}/`) ? cwd : folder)
+  return projectRoot(folder, file.startsWith(`${realFile(cwd, cwd)}/`) ? cwd : folder)
 }
 
 export async function checkEdit(call: Call, root: string, severities: Readonly<Record<string, Severity | 'off'>>, roles: readonly string[]): Promise<EditAnswer> {
