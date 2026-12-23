@@ -85,7 +85,7 @@ none. `/rulebook` opens rulebook's own view as today.
 
 **Who can read it.** A mod in the same session, which is where cmod-claude-code runs. cmod serves a session's own interface to that session alone, as with `rulebook/Rules`.
 
-**The view goes later, in a thread of its own.** rulebook deletes `src/views/results.tsx` once a released cmod-claude-code draws the results. Until then both exist. From then on, `/rulebook` only starts the run, and cmod-claude-code opens its view when it hears a run become `running`.
+**The view goes later, in a thread of its own.** rulebook deletes `src/views/results.tsx` once a released cmod-claude-code draws the results. Until then both exist. From then on, `/rulebook` stays rulebook's command and only starts the run. cmod-claude-code opens its view when the person runs it, with cmod's `commands.onRun({ name: 'rulebook' })`, as it opens Accounts on `/accounts`. It never opens on `running`, because a short run can be `done` before a listener reads. The command stores `running` before it returns, so the view opens on this run's state. `results()` and `Change` only fill the view.
 
 ## Verification
 
@@ -101,3 +101,4 @@ none. `/rulebook` opens rulebook's own view as today.
 ## Revisions
 
 1. The first design.
+2. cmod-claude-code opens its view when the person runs `/rulebook`, not when a run becomes `running`, because a short run can end first. The build is the same.
