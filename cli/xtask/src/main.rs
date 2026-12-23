@@ -133,12 +133,14 @@ fn require_cross_toolchain() -> Result<(), String> {
 }
 
 fn rustup_cargo() -> Command {
-    if Command::new("rustup").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success()) {
-        let mut command = Command::new("rustup");
-        command.args(["run", "stable", "cargo"]);
-        command
-    } else {
-        Command::new("cargo")
+    let rustc = Command::new("rustup").args(["which", "--toolchain", "stable", "rustc"]).stderr(Stdio::null()).output();
+    match rustc {
+        Ok(found) if found.status.success() => {
+            let mut command = Command::new("rustup");
+            command.args(["run", "stable", "cargo"]).env("RUSTC", String::from_utf8_lossy(&found.stdout).trim());
+            command
+        }
+        _ => Command::new("cargo"),
     }
 }
 
