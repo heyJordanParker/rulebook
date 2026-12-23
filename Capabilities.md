@@ -18,3 +18,4 @@
 - A rule author can name what a rule found in its message and its fix.
 - A rule author can prove a rule with the examples it must flag and the ones it must leave alone.
 - A mod author can set which rules check each session.
+- A mod author can read the results of a `/rulebook` run, and hear when they change.

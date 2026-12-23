@@ -7,3 +7,4 @@ rulebook copies ESLint: https://eslint.org/docs/latest/
 - Deviation: a rule is also a pattern file or a Markdown check an agent runs <- A rule author can write a rule as a pattern, a script, or a check an agent runs.
 - Deviation: a rule also names the `roles` it checks, beside its `files` <- A rule author can turn a rule on for only the agents that hold a role.
 - Deviation: a person lets one refused call through with `rulebook approve` <- A developer can let one refused call through once.
+- Deviation: another mod hears when a run's results change <- A mod author can read the results of a `/rulebook` run, and hear when they change.

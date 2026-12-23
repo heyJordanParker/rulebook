@@ -45,3 +45,23 @@ for (const rulebook of await providers('rulebook/Rules'))
 ```
 
 Each check names its `path`, the `session`, and for a subagent its `task` and `agentType`, the `tool` it calls, and the `rules` of the path's folder. `types/index.d.ts` types the interface.
+
+## Other mods read the results of a run
+
+The mod provides the cmod interface `rulebook/Results` in each session, so another mod in the session can draw the last `/rulebook` run. `results()` answers one of four:
+
+| `status` | What it holds |
+| --- | --- |
+| `idle` | Nothing. No run started yet. |
+| `running` | The `files` you named. An empty list means every Prompt in the project. |
+| `done` | `reports`, one per file, with its `path`, its `findings`, and in `failures` each `rule` that did not run with its `reason`. The `failures` beside `reports` hold what failed for the whole run. |
+| `failed` | The `error`. |
+
+`Change` carries no data, so call `results()` again after it:
+
+```ts
+for (const rulebook of await providers('rulebook/Results'))
+  rulebook.onChange(async () => draw(await rulebook.results()))
+```
+
+A short run can end before a listener reads `running`. To open a view as a run starts, listen for the command with `commands.onRun({ name: 'rulebook' }, open)`. A program outside the session runs `rulebook check --reporter=json`, which prints the same `reports` and `failures`.

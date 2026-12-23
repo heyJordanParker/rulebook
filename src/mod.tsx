@@ -1,10 +1,10 @@
-import { board, defineMod, fs, http, longestMs, messageOf, process, provide, Reply, sessions, type BoardWrite, type Mod, type Subscription } from '../node_modules/@cmodjs/core/mod.js'
+import { board, defineMod, fs, http, longestMs, messageOf, process, provide, Reply, sessions, type BoardWrite, type Subscription } from '../node_modules/@cmodjs/core/mod.js'
 import { program } from '../node_modules/@cmodjs/core/jobs/program.js'
 import { slashCommand } from '../node_modules/@cmodjs/core/jobs/slash-command.js'
 import { isAbsolute, relative } from '../node_modules/@cmodjs/core/path.js'
-import type { ListedRule as PublicRule, RulebookCheck, RuleSeverity } from '../types/index.js'
+import type { ListedRule as PublicRule, RulebookCheck, RulebookReport, RulebookResults, RuleSeverity } from '../types/index.js'
 import { resultsView } from './views/results.js'
-import { initialState, type RulebookState, type Report } from './state.js'
+import { initialState } from './state.js'
 
 type Severities = Readonly<Record<string, RuleSeverity | 'off'>>
 
@@ -195,14 +195,23 @@ export const rulebook = defineMod({
       { timeoutMs: longestMs },
     )
 
+    const rulebookResults = provide('rulebook/Results', { results: () => mod.state.memory.run })
+    const keep = (run: RulebookResults): void => {
+      mod.state.memory.run = run
+      rulebookResults.tell('Change', {})
+    }
+    let lastRun = 0
     mod.use(
       slashCommand({
         name: 'rulebook',
         description: 'Check every Prompt in this project, or the files named, with every rulebook rule',
         argumentHint: '[files]',
         reply: async ({ positionals }) => {
-          mod.state.memory.run = { status: 'running', files: positionals }
-          void checkProject(mod, positionals)
+          keep({ status: 'running', files: positionals })
+          const thisRun = ++lastRun
+          void checkProject(positionals).then((ended) => {
+            if (thisRun === lastRun) keep(ended)
+          })
           await results.open()
           return undefined
         },
@@ -230,14 +239,14 @@ function outputOf(output: unknown): string {
   return [output.stdout, output.stderr, output.output].filter((part): part is string => typeof part === 'string').join('\n')
 }
 
-async function checkProject(mod: Mod<RulebookState>, files: readonly string[]): Promise<void> {
+async function checkProject(files: readonly string[]): Promise<RulebookResults> {
   try {
     const checked = await process.run(['rulebook', 'check', '--reporter=json', ...files], { cwd: sessions.current.cwd, timeoutMs: longestMs })
     if (checked.exitCode > 1) throw new Error(checked.stderr.trim())
-    const { reports, failures } = JSON.parse(checked.stdout) as { readonly reports: readonly Report[]; readonly failures: readonly string[] }
-    mod.state.memory.run = { status: 'done', reports, failures }
+    const { reports, failures } = JSON.parse(checked.stdout) as { readonly reports: readonly RulebookReport[]; readonly failures: readonly string[] }
+    return { status: 'done', reports, failures }
   } catch (error) {
-    mod.state.memory.run = { status: 'failed', error: messageOf(error) }
+    return { status: 'failed', error: messageOf(error) }
   }
 }
 

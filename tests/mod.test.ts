@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { type BoardMessage, type BoardWrite, defineMod, Prompt, providers, Reply, sessions, type SubagentId, ToolCall, ToolResult } from '../node_modules/@cmodjs/core/mod.js'
 import { testMod } from '../node_modules/@cmodjs/core/testing.js'
 import { rulebook } from '../src/mod.js'
-import type { RulebookCheck, RuleSeverity } from '../types/index.js'
+import type { RulebookCheck, RulebookResults, RuleSeverity } from '../types/index.js'
 
 type Tested = ReturnType<typeof testMod>
 type Spawn = NonNullable<Tested['fakes']['process']['spawn']>
@@ -393,6 +393,55 @@ test('/rulebook lists every finding in the Sidebar', async () => {
   await tested.type('/rulebook')
   await Bun.sleep(10)
   expect(await tested.shown.view.lines()).toEqual(['1 error, 0 warnings in 1 file', '', failure, '', 'CLAUDE.md', '  3  error  global/block-em-dashes  Split the sentence at the em dash.'])
+})
+
+test("another mod reads the results of a /rulebook run, and hears each change after the new state is stored", async () => {
+  const heard: RulebookResults[] = []
+  const tested = testMod(defineMod({
+    ...rulebook,
+    async setup(mod) {
+      await rulebook.setup(mod)
+      sessions.current.onSessionStart(async () => {
+        for (const rulebook of await providers('rulebook/Results')) {
+          heard.push(await rulebook.results())
+          rulebook.onChange(async () => void heard.push(await rulebook.results()))
+        }
+      })
+    },
+  }), { projectRoot: '/work' })
+  served(tested, () => ({ rules: LISTING }))
+  await tested.startSession({ source: 'startup' })
+  await tested.settle()
+  const reports = [{ path: 'CLAUDE.md', findings: [{ rule: 'global/block-em-dashes', line: 3, level: 'error' as const, message: 'Split the sentence at the em dash.' }], failures: [{ rule: 'global/require-true-facts', reason: 'claude is not signed in.' }] }]
+  const failures = ['/work/rules/block-x.ts: a rule needs a description.']
+  const ran = async (command: string, checked: ReturnType<typeof printed>) => {
+    const run = Promise.withResolvers<ReturnType<typeof printed>>()
+    tested.fakes.process.run = () => run.promise
+    await tested.type(command)
+    await tested.settle()
+    run.resolve(checked)
+    await tested.settle()
+  }
+  await ran('/rulebook CLAUDE.md', printed(JSON.stringify({ reports, failures }), 1))
+  expect(heard).toEqual([{ status: 'idle' }, { status: 'running', files: ['CLAUDE.md'] }, { status: 'done', reports, failures }])
+  heard.length = 0
+  await ran('/rulebook', { ...printed('', 2), stderr: 'rulebook.config.ts does not load.\n' })
+  expect(heard).toEqual([{ status: 'running', files: [] }, { status: 'failed', error: 'rulebook.config.ts does not load.' }])
+})
+
+test('a /rulebook run that ends after a later one started leaves the later one\'s results', async () => {
+  const tested = testMod(rulebook)
+  const runs = [Promise.withResolvers<ReturnType<typeof printed>>(), Promise.withResolvers<ReturnType<typeof printed>>()]
+  let started = 0
+  tested.fakes.process.run = () => runs[started++]!.promise
+  await tested.type('/rulebook a.md')
+  await tested.type('/rulebook b.md')
+  await tested.settle()
+  runs[1]!.resolve(printed(JSON.stringify({ reports: [{ path: 'b.md', findings: [], failures: [] }], failures: ['the later run'] })))
+  await tested.settle()
+  runs[0]!.resolve(printed(JSON.stringify({ reports: [], failures: ['the earlier run'] })))
+  await tested.settle()
+  expect(await tested.shown.view.lines()).toEqual(['0 errors, 0 warnings in 1 file', '', 'the later run'])
 })
 
 test('a rule that failed to load goes to the Log with no toast when a rules listing names it, and a listing that no longer names it logs nothing', async () => {
