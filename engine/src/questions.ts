@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Call, Severity } from './api.ts'
 import { checkFile, displayPath, exampleReports, globRegExp, isCovered, isPrompt, isSkipped, lintProject } from './check.ts'
@@ -21,6 +21,8 @@ type Stop = { readonly call: Call; readonly reply?: string }
 type Checked = { readonly cwd: string; readonly skip: readonly string[]; readonly isJson: boolean; readonly files?: readonly string[]; readonly stdin?: Stdin; readonly base?: string }
 
 type Stdin = { readonly path: string; readonly text: string }
+
+const FILES_AT_ONCE = 64
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'])
 
@@ -154,14 +156,15 @@ async function checkProject({ cwd, skip, isJson, files, base }: Checked, root: s
     : await filesBySettings(root, named.filter((file) => !sources.has(file)))
   const projectImports = named === undefined ? importedFiles(root, groups) : undefined
   const imported = (): Promise<ReadonlySet<string>> => (projectImports === undefined ? loadImportedFiles(root) : Promise.resolve(projectImports))
-  const checked = named?.filter((file) => !sources.has(file)) ?? (await textFiles([...new Set([...(await coveredFiles(groups, rulesOf)), ...(await imported()), ...messageFiles(settings)])]))
-  const reports = await Promise.all(checked.map(async (file) => {
+  const checked = named?.filter((file) => !sources.has(file)) ?? [...new Set([...(await coveredFiles(groups, rulesOf)), ...(await imported()), ...messageFiles(settings)])]
+  const reports = await inTurn(checked, async (file) => {
+    if (named === undefined && !isTextFile(file)) return undefined
     const own = displayPath(settings, file).startsWith('@') ? settings : await loadSettings(dirname(file), root)
     const report = await checkFile(own, await rulesOf(own), file, await Bun.file(file).text(), { scope: 'all', imported, skip })
     if (report === undefined && named !== undefined) throw new Error(`${file} is not a Prompt, a rule test, a pattern rule, or a file a rule's files cover.`)
     await collectTrees()
     return report
-  }))
+  })
   const examples = examined?.length === 0 ? [] : await exampleReports(settings, rules, examined === undefined ? undefined : new Set(examined))
   const linted = new Map([...groups].map(([own, owned]) => [{ ...own, linters: own.linters.filter((name) => !isSkipped(skip, name)) }, owned]))
   const weakened = base === undefined ? [] : [await weakenings(root, base)].filter(({ findings }) => findings.length > 0)
@@ -190,9 +193,28 @@ function messageFiles(settings: Settings): readonly string[] {
   return Object.values(settings.messages).flatMap(({ folder }) => (folder === undefined || !existsSync(folder) ? [] : [...new Bun.Glob('**').scanSync({ cwd: folder, absolute: true, dot: true })]))
 }
 
-async function textFiles(files: readonly string[]): Promise<readonly string[]> {
-  const texts = await Promise.all(files.map(async (file) => statSync(file, { throwIfNoEntry: false })?.isFile() === true && !(await Bun.file(file).slice(0, 8000).bytes()).includes(0)))
-  return files.filter((_, index) => texts[index])
+async function inTurn<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<readonly R[]> {
+  const results: R[] = []
+  let next = 0
+  const lane = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await run(items[index] as T)
+    }
+  }
+  await Promise.all(Array.from({ length: FILES_AT_ONCE }, lane))
+  return results
+}
+
+function isTextFile(file: string): boolean {
+  if (statSync(file, { throwIfNoEntry: false })?.isFile() !== true) return false
+  const opened = openSync(file, 'r')
+  try {
+    const start = Buffer.alloc(8000)
+    return !start.subarray(0, readSync(opened, start)).includes(0)
+  } finally {
+    closeSync(opened)
+  }
 }
 
 function namedFile(file: string, cwd: string): string {

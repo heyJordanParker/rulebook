@@ -272,6 +272,33 @@ test('a full run proves each pattern rule against its valid and invalid examples
   expect((await check(['--skip=agentic', rule])).stdout).toContain('app/block-git refuses this valid example of app/block-git-stash, so the two rules contradict each other.')
 })
 
+test("a shared rule's examples are proven in the project that holds it, and each other project checks only that its own rules allow them", async () => {
+  write(join(home, 'config', 'rulebook', 'rules', 'block-stash.yml'), "description: Commit instead of stashing.\ncommand: git stash\nvalid: ['git stash list']\ninvalid: ['git status']\n")
+  expect((await check(['--skip=agentic'])).stdout).not.toContain('git stash list')
+  patternProject('block-git', "description: Never run git.\ncommand: git\n")
+  const { stdout } = await check(['--skip=agentic'])
+  expect(stdout).toContain('app/block-git refuses this valid example of global/block-stash, so the two rules contradict each other.')
+  expect(stdout).not.toContain('global/block-stash flags this valid example')
+})
+
+test('a rule that visits no node of a file runs without a syntax tree of it', async () => {
+  const unparsed = (visitors: string) => `export default { description: 'Read lines.', files: ['src/**'], create: ({ sourceCode, report }) => { Object.defineProperty(sourceCode, 'ast', { get: () => { throw new Error('parsed') } }); report({ loc: { start: { line: 1, column: 0 } } }); return ${visitors} } }\n`
+  patternProject('block-git', "description: Never run git.\ncommand: git\n")
+  write(join(project, 'src', 'api.ts'), 'export const a = 1\n')
+  for (const visitors of ['{}', '{ Command() {} }', '{ function_call_expression() {} }']) {
+    write(join(project, 'rules', 'read-lines.ts'), unparsed(visitors))
+    const { stdout } = await check(['--skip=agentic', 'src/api.ts'])
+    expect(stdout).toContain('app/read-lines')
+    expect(stdout).not.toContain('did not run')
+  }
+})
+
+test('a finding quotes at most the first 500 characters of its line', async () => {
+  patternProject('block-todo', "description: Finish it.\nfiles: ['src/**']\nregex: TODO\n")
+  write(join(project, 'src', 'data.json'), `TODO${'x'.repeat(600)}\n`)
+  expect((await check(['--skip=agentic', 'src/data.json'])).stdout).toContain(`> TODO${'x'.repeat(496)}…\n`)
+})
+
 test("a rule names what it found in its message and its fix, and a name it gave no data stays as written", async () => {
   write(join(home, 'config', 'rulebook', 'rules', 'block-x.ts'), `export default { description: "Don't leave sessions running.", message: 'These still run: {{ sessions }}. {{unknown}}', fix: 'end {{sessions}}', create: ({ sourceCode, report }) => { report({ node: sourceCode.ast, data: { sessions: 'one, two' } }); return {} } }\n`)
   expect((await edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'Run it.\n' })).refuse).toBe('Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  1  error  global/block-x  These still run: one, two. {{unknown}}\n     > Run it.\n     fix: end one, two')

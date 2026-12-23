@@ -2,6 +2,12 @@
 
 What changed in each version of rulebook, for the people who use it. cmod publish releases the section for the version, and Settings shows it.
 
+## [Unreleased]
+
+### Changed
+- `rulebook check` on a whole project is several times faster. It parses a file only for a rule that visits its nodes, and proves a shared rule's examples only in the project that holds the rule.
+- A finding quotes at most the first 500 characters of its line, so an error in a file with one very long line stays readable.
+
 ## [0.18.6]
 
 ### Changed
