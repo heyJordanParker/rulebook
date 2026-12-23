@@ -59,17 +59,27 @@ function served(tested: Tested, answers: () => Answers): void {
   }
 }
 
-function serving(answers: Answers, options: Parameters<typeof testMod>[1] = {}): Tested {
-  const tested = testMod(rulebook, options)
+function holding(...roles: readonly string[]): typeof rulebook {
+  return defineMod({
+    ...rulebook,
+    async setup(mod) {
+      Object.defineProperty(sessions.current, 'roles', { value: roles.map((name) => ({ name })) })
+      await rulebook.setup(mod)
+    },
+  })
+}
+
+function serving(answers: Answers, options: Parameters<typeof testMod>[1] = {}, mod = rulebook): Tested {
+  const tested = testMod(mod, options)
   served(tested, () => answers)
   return tested
 }
 
-async function answering(answers: Answers, answer: (check: RulebookCheck) => unknown): Promise<Tested> {
+async function answering(answers: Answers, answer: (check: RulebookCheck) => unknown, checking = rulebook): Promise<Tested> {
   const tested = testMod(defineMod({
-    ...rulebook,
+    ...checking,
     async setup(mod) {
-      await rulebook.setup(mod)
+      await checking.setup(mod)
       sessions.current.onSessionStart(async () => {
         for (const rules of await providers('rulebook/Rules')) rules.beforeCheck(answer, { timeoutMs: 1000 })
       })
@@ -114,7 +124,7 @@ test("an agent's write asks the call question of the one rulebook server, over t
   const tested = serving({ rules: LISTING }, { projectRoot: '/work' })
   await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/CLAUDE.md', content: 'x' } })
   await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/CLAUDE.md', content: 'y' } })
-  expect(asked(tested, 'call')).toEqual(['x', 'y'].map((content) => ({ input: { session_id: 'test-session', cwd: '/work', tool_name: 'Write', tool_input: { file_path: '/work/CLAUDE.md', content }, rules: {} }, environment: ENVIRONMENT, socketPath: SOCKET })))
+  expect(asked(tested, 'call')).toEqual(['x', 'y'].map((content) => ({ input: { session_id: 'test-session', cwd: '/work', tool_name: 'Write', tool_input: { file_path: '/work/CLAUDE.md', content }, rules: {}, roles: [] }, environment: ENVIRONMENT, socketPath: SOCKET })))
   expect(tested.calls.filter(({ call }) => call === 'process.spawn').map(({ args }) => (args[0] as { readonly argv: readonly string[] }).argv ?? args[0])).toEqual([['/test/home/.local/share/cmod/programs/cmod', 'program', 'rulebook', '--no-wait', '--', 'rulebook', '__run_server']])
   expect(tested.calls.filter(({ call }) => call === 'process.run').map(({ args }) => args[0])).toEqual([['env', '-0']])
 })
@@ -190,12 +200,12 @@ test('the rules load again at the next check after a rulebook config or rule fil
 })
 
 function boardMessage(id: string, channel: string): BoardMessage {
-  return { id, channel, text: 'An item.', re: null, replyTo: null, thread: id, labels: {}, reactions: {}, by: { actor: 'test-session', principal: 'test-session', profile: null }, noSync: false, createdAt: '2026-12-11T00:00:00.000Z', editedAt: null, deleted: false, attachments: [], links: [], version: 1, revision: 1, author: { kind: 'session', handle: 'test-session', name: 'test-session', avatar: null } }
+  return { id, channel, text: 'An item.', re: null, replyTo: null, thread: id, labels: {}, reactions: {}, by: { actor: 'test-session', principal: 'test-session', profile: null }, noSync: false, createdAt: '2026-12-11T00:00:00.000Z', editedAt: null, deleted: false, attachments: [], links: [], version: 1, revision: 1, author: { kind: 'session', handle: 'test-session', name: 'test-session', avatar: null }, references: [] }
 }
 
-async function boarded(answers: Answers, channels: Readonly<Record<string, string>>) {
-  const thread = async (_as: string | null, id: string) => ({ message: boardMessage(id, channels[id] ?? ''), replies: [], cursor: '' })
-  const tested = testMod(rulebook, { projectRoot: '/work', providers: [{ name: 'cmod/Board', mod: 'cmod', program: 'cmod', methods: { thread } }] })
+async function boarded(answers: Answers, channels: Readonly<Record<string, string>>, mod = rulebook) {
+  const thread = async (_as: string | null, id: string) => ({ message: boardMessage(id, channels[id] ?? ''), replies: [], labelChanges: [], statuses: [], cursor: '' })
+  const tested = testMod(mod, { projectRoot: '/work', providers: [{ name: 'cmod/Board', mod: 'cmod', program: 'cmod', methods: { thread } }] })
   served(tested, () => answers)
   await tested.start()
   await tested.settle()
@@ -211,10 +221,10 @@ test("an agent's Board post, reply, and edit is checked as the message its chann
   expect(await write({ session: 'test-session', action: 'edit', target: '6649fe37-30', text: `Deployed ${EM_DASH} green.` })).toEqual({ refuse: REFUSAL(`Deployed ${EM_DASH} green.`) })
   await write({ session: 'test-session', action: 'post', target: 'linear:ENG', text: 'A ticket.' })
   expect(asked(tested, 'text').map(({ input }) => input)).toEqual([
-    { cwd: '/work', session_id: 'test-session', name: '@inbox/new.md', text: `Ship it ${EM_DASH} today.`, rules: {} },
-    { cwd: '/work', session_id: 'test-session', name: '@inbox/6649fe37-12.md', text: 'Shipped.', rules: {} },
-    { cwd: '/work', session_id: 'test-session', name: '@board/deploys/web/6649fe37-30.md', text: `Deployed ${EM_DASH} green.`, rules: {} },
-    { cwd: '/work', session_id: 'test-session', name: '@linear/ENG/new.md', text: 'A ticket.', rules: {} },
+    { cwd: '/work', session_id: 'test-session', name: '@inbox/new.md', text: `Ship it ${EM_DASH} today.`, rules: {}, roles: [] },
+    { cwd: '/work', session_id: 'test-session', name: '@inbox/6649fe37-12.md', text: 'Shipped.', rules: {}, roles: [] },
+    { cwd: '/work', session_id: 'test-session', name: '@board/deploys/web/6649fe37-30.md', text: `Deployed ${EM_DASH} green.`, rules: {}, roles: [] },
+    { cwd: '/work', session_id: 'test-session', name: '@linear/ENG/new.md', text: 'A ticket.', rules: {}, roles: [] },
   ])
 })
 
@@ -260,6 +270,35 @@ test('rulebook/Rules lists the rules on in a folder, with their severity and met
   await tested.startSession({ source: 'startup' })
   await tested.settle()
   expect(listed).toEqual([EM_DASHES, TRUE_FACTS].map(({ id, description, severity, metadata }) => ({ id, description, severity, metadata })))
+})
+
+test("a session's roles go with each call, reply, and Board post it makes", async () => {
+  const { tested, write } = await boarded({ rules: LISTING }, {}, holding('builder', 'reviewer'))
+  await tested.add({ type: Prompt, text: 'Ship it' })
+  await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/CLAUDE.md', content: 'x' } })
+  await write({ session: 'test-session', action: 'post', target: 'inbox:', text: 'Shipped.' })
+  await tested.raise.beforeTurnEnd()
+  expect(['call', 'text', 'stop'].map((question) => asked(tested, question).map(({ input }) => input.roles))).toEqual([[['builder', 'reviewer']], [['builder', 'reviewer']], [['builder', 'reviewer']]])
+})
+
+test('an agent reads only the rules for a role it holds and the rules for everyone, at its start and on a read, and a mod hears the same rules', async () => {
+  const forBuilders = { ...EM_DASHES, id: 'app/block-pushes', description: "Don't push to production.", roles: ['builder'] }
+  const factsForManagers = { ...TRUE_FACTS, id: 'app/block-edits', description: "Don't edit another project.", roles: ['manager', 'analyst'] }
+  const listing = { ...LISTING, folders: [{ path: '', rules: [EM_DASHES, forBuilders, factsForManagers] }] }
+  const told = async (...roles: readonly string[]) => {
+    const tested = serving({ rules: listing }, { projectRoot: '/work', files: FILES }, holding(...roles))
+    const start = await tested.raise.beforeSessionStart({ source: 'startup' })
+    await tested.add({ type: Prompt, text: 'Read the docs' })
+    return [start, await read(tested, '/work/CLAUDE.md')]
+  }
+  const facts = { note: "Rules for CLAUDE.md:\n- Don't edit another project." }
+  expect(await told()).toEqual([{ note: "- Don't write em dashes." }, undefined])
+  expect(await told('builder')).toEqual([{ note: "- Don't write em dashes.\n- Don't push to production." }, undefined])
+  expect(await told('analyst')).toEqual([{ note: "- Don't write em dashes." }, facts])
+  const checks: RulebookCheck[] = []
+  const tested = await answering({ rules: listing }, (check) => void checks.push(check), holding('builder'))
+  await tested.raise.beforeToolCall({ name: 'Write', input: { file_path: '/work/CLAUDE.md', content: 'x' } })
+  expect(checks.map(({ rules }) => rules.map(({ id }) => id))).toEqual([['global/block-em-dashes', 'app/block-pushes']])
 })
 
 test('an ask from rulebook asks the person through Claude Code’s permission check, only for the call it was found on', async () => {
@@ -311,8 +350,8 @@ test('a reply that breaks a rule is refused once with the refusal, and the turn 
   await tested.add({ type: Reply, text: 'Shipped. It works.' })
   expect(await tested.raise.beforeTurnEnd()).toBeUndefined()
   expect(asked(tested, 'stop').map(({ input }) => input)).toEqual([
-    { cwd: '/work', session_id: 'test-session', rules: {}, reply: `Shipped ${EM_DASH} it works.` },
-    { cwd: '/work', session_id: 'test-session', rules: {}, reply: 'Shipped. It works.' },
+    { cwd: '/work', session_id: 'test-session', rules: {}, roles: [], reply: `Shipped ${EM_DASH} it works.` },
+    { cwd: '/work', session_id: 'test-session', rules: {}, roles: [], reply: 'Shipped. It works.' },
   ])
   expect(tested.shown.toasts.filter(({ type }) => type === 'warning')).toEqual([])
 })

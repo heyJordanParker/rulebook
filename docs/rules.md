@@ -8,6 +8,14 @@ A rule's `files` decide what it checks, as ESLint's `files` do. Each entry is a 
 files: ['**', '@reply', '@command', '@fetch']
 ```
 
+A rule's `roles` decide whom it checks. cmod gives each agent its roles, and a rule with `roles` checks only a session that holds one of them. A rule without `roles` checks every session:
+
+```ts
+roles: ['builder', 'reviewer']
+```
+
+A subagent is checked for its own agent's roles, never for those of the agent that started it. A commit, `rulebook check`, and an agent in a harness without cmod hold no role, so a rule with `roles` checks nothing there. Its examples and rule tests still run.
+
 A rule has one `message`, the text each finding shows, the way an ast-grep or Semgrep rule carries one message. A rule without one shows its `description`. A rule that needs two messages is two rules, so each stays small. `fix` is one line that shows under each finding, such as `fix: Open an issue and link it instead.`, the command or change that clears it.
 
 `severity` is `error`, the default, `warn`, `ask`, or `shadow`. An `ask` finding on an agent's write or tool call makes Claude Code ask you before the call runs, with the finding as the reason, the way Claude Code's own `ask` permission does. Every other harness, a commit, `rulebook check`, and a reply have nobody to ask, so there `ask` counts as `error`. A `shadow` finding refuses nothing and tells the agent nothing. `rulebook log` lists it, and `rulebook check` counts it, so you see what a new rule would refuse before you turn it on.
@@ -18,7 +26,7 @@ The file's extension picks the kind of rule.
 
 ## Pattern rules
 
-A pattern rule is a `.yml` file. Its keys are `description`, `message`, `fix`, `files`, `severity`, `runs`, `failurePolicy`, `metadata`, `valid`, `invalid`, and one check: `rule`, `command`, `regex`, `finish`, or none.
+A pattern rule is a `.yml` file. Its keys are `description`, `message`, `fix`, `files`, `roles`, `severity`, `runs`, `failurePolicy`, `metadata`, `valid`, `invalid`, and one check: `rule`, `command`, `regex`, `finish`, or none.
 
 `rule` matches the file's syntax tree with [ast-grep](https://ast-grep.github.io), so it never flags a comment or a string, and flags each match at its first line. `language` is `typescript`, `tsx`, `javascript`, `html`, `css`, `php`, `python`, `bash`, `lua`, `json`, `yaml`, `toml`, `markdown`, or `rust`, and `rule` is any ast-grep rule object.
 
@@ -132,7 +140,7 @@ One server checks every session's calls, so a rule finds the session, the agent,
 
 ## Agentic rules
 
-An agentic rule is a `.md` file. Its frontmatter is Claude Code's Skill frontmatter without `name` and `context`, plus rulebook's `message`, `files`, `severity`, `runs`, `failurePolicy`, `timeout`, and `threshold`, and its body is the check. `metadata` is the Skill frontmatter's own key. Each finding shows the text its subagent writes for it. Unless its `model` is `jev`, rulebook runs it the way Claude Code runs any `context: fork` Skill: in a subagent in the project, which reads the project's CLAUDE.md files. `agent` picks the subagent, whose own frontmatter applies, its preloaded Skills included.
+An agentic rule is a `.md` file. Its frontmatter is Claude Code's Skill frontmatter without `name` and `context`, plus rulebook's `message`, `files`, `roles`, `severity`, `runs`, `failurePolicy`, `timeout`, and `threshold`, and its body is the check. `metadata` is the Skill frontmatter's own key. Each finding shows the text its subagent writes for it. Unless its `model` is `jev`, rulebook runs it the way Claude Code runs any `context: fork` Skill: in a subagent in the project, which reads the project's CLAUDE.md files. `agent` picks the subagent, whose own frontmatter applies, its preloaded Skills included.
 
 ```md
 ---

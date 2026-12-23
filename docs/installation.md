@@ -4,7 +4,7 @@ rulebook is one program, `rulebook`, for macOS and Linux (glibc) on arm64 and x6
 
 ## Claude Code, through cmod
 
-rulebook is a mod for [Claude Mod Manager (cmod)](https://github.com/heyJordanParker/cmod), version 6.0.0 or later:
+rulebook is a mod for [Claude Mod Manager (cmod)](https://github.com/heyJordanParker/cmod), version 29.0.0 or later:
 
 ```sh
 cmod install heyJordanParker/rulebook

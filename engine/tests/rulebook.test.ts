@@ -1161,7 +1161,53 @@ test('a reply rule reads which session wrote the reply, so a rule for one sessio
   expect(stop({ session_id: 'orchestrator', transcript_path: '/transcripts/orchestrator.jsonl', reply: 'Tick 4 done.' }).refuse).toBeUndefined()
 })
 
-const BROKEN_INTAKE_RULE = (keys: string) => `export default { description: "Don't write the intake file from a shell command.", files: ['@command'], ${keys} create: () => { throw new Error('SHARP_LOOP is not set.') } }\n`
+const ENGINEER = ['engineer']
+const ORCHESTRATOR = ['orchestrator']
+
+test('a pattern and a script rule with roles refuse a session that holds one of them, and pass every other session, a full run, and a session with no role', () => {
+  patternProject('block-pushes', "description: Never push.\nroles: [engineer, analyst]\ncommand: git push\ninvalid: ['git push']\n")
+  write(join(project, 'rules', 'block-todo.ts'), lineRule("Don't leave TODO.", 'TODO', "files: ['**/*.md'], roles: ['engineer'], "))
+  write(join(project, 'rules', 'block-stash.yml'), 'description: Never stash.\ncommand: git stash\n')
+  const command = (line: string, roles?: readonly string[]) => toolCall({ tool_name: 'Bash', tool_input: { command: line }, ...(roles === undefined ? {} : { roles }) })?.refuse
+  const notes = join(project, 'notes.md')
+  const writes = (roles?: readonly string[]) => toolCall({ tool_name: 'Write', tool_input: { file_path: notes, content: 'TODO\n' }, ...(roles === undefined ? {} : { roles }) })?.refuse
+  expect(command('git push', ENGINEER)).toContain('app/block-pushes')
+  expect(command('git push', ['reviewer', 'analyst'])).toContain('app/block-pushes')
+  expect(writes(ENGINEER)).toContain('app/block-todo')
+  for (const roles of [ORCHESTRATOR, [], undefined]) expect([command('git push', roles), writes(roles)]).toEqual([undefined, undefined])
+  for (const roles of [ENGINEER, ORCHESTRATOR, undefined]) expect(command('git stash', roles)).toContain('app/block-stash')
+  write(notes, 'TODO\n')
+  expect(rulebook(['check', '--skip=agentic'])).toMatchObject({ code: 0, stdout: expect.not.stringContaining('block-todo') })
+})
+
+test('an agentic rule with roles starts Claude Code only for a session that holds one of them, and a reply rule with roles refuses only their replies', () => {
+  agenticRule('require-true-facts', 'roles: engineer, analyst')
+  write(join(home, 'config', 'rulebook', 'rules', 'block-hedged-replies.ts'), lineRule("Don't hedge a reply.", 'maybe', "files: ['@reply'], roles: ['engineer'], "))
+  const claude = fakeClaude('{"type":"result","is_error":false,"structured_output":{"findings":[{"line":1,"message":"The code says otherwise."}]}}')
+  const ask = (question: string, input: Record<string, unknown>) => (JSON.parse(rulebook([question], JSON.stringify({ cwd: project, ...input }), claude, project, {}, ASK).stdout) as { refuse?: string }).refuse
+  const fact = { tool_name: 'Write', tool_input: { file_path: join(project, 'CLAUDE.md'), content: 'A fact.\n' } }
+  expect(ask('call', { ...fact, roles: ORCHESTRATOR })).toBeUndefined()
+  expect(existsSync(calls)).toBe(false)
+  expect(ask('call', { ...fact, roles: ENGINEER })).toContain('global/require-true-facts')
+  expect(ask('stop', { reply: 'It works, maybe.', roles: ENGINEER })).toContain('global/block-hedged-replies')
+  expect(ask('stop', { reply: 'It works, maybe.', roles: ORCHESTRATOR })).toBeUndefined()
+})
+
+test("a rule's roles show in inspect rules, its rule test still runs, and its valid command contradicts only a rule for a role they share", () => {
+  const rule = patternProject('allow-status', "description: Never stash.\ncommand: git stash\nvalid: ['git status']\nroles: [orchestrator]\n")
+  write(join(project, 'rules', 'block-git.yml'), 'description: Never run git.\ncommand: git\nroles: [engineer]\n')
+  write(join(project, 'rules', 'block-todo.ts'), lineRule("Don't leave TODO.", 'TODO', "files: ['docs/*.md'], roles: ['engineer'], "))
+  const { folders } = JSON.parse(rulebook(['inspect', 'rules']).stdout) as { folders: { rules: { id: string; roles?: string[] }[] }[] }
+  expect(folders[0]?.rules.filter(({ id }) => id.startsWith('app/') || id === 'global/block-em-dashes').map(({ id, roles }) => [id, roles])).toEqual([['global/block-em-dashes', undefined], ['app/allow-status', ORCHESTRATOR], ['app/block-git', ENGINEER], ['app/block-todo', ENGINEER]])
+  expect(rulebook(['check', '--skip=agentic', rule]).code).toBe(0)
+  write(join(project, 'rules', 'block-git.yml'), 'description: Never run git.\ncommand: git\nroles: [engineer, orchestrator]\n')
+  expect(rulebook(['check', '--skip=agentic', rule]).stdout).toContain('app/block-git refuses this valid example of app/allow-status')
+  const ruleTest = write(join(project, 'tests', 'todo.md'), '<!-- rulebook-expect app/block-todo -->\nTODO\n')
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' }, tests: ['tests/*.md'] }\n")
+  expect(rulebook(['check', '--skip=agentic', ruleTest])).toMatchObject({ code: 0 })
+})
+
+const BROKEN_INTAKE_RULE =(keys: string) => `export default { description: "Don't write the intake file from a shell command.", files: ['@command'], ${keys} create: () => { throw new Error('SHARP_LOOP is not set.') } }\n`
 
 test('a guard rule that throws refuses the call it covers unless its failurePolicy is ignore, so a broken setup never lets a guarded call through', () => {
   write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
@@ -1291,7 +1337,7 @@ test("existingErrors: 'error' refuses a commit for an error a staged file alread
 
 test('a script rule with a key rulebook does not read fails to load and names the key', () => {
   const rule = write(join(home, 'config', 'rulebook', 'rules', 'block-x.ts'), `export default { description: "Don't write x.", severty: 'warn', create: () => ({}) }\n`)
-  expect(rulebook(['check', '--skip=agentic'])).toEqual({ code: 1, stdout: `${rule}: rulebook does not read the key "severty". It reads description, message, fix, files, severity, runs, failurePolicy, metadata, matchConditions, create. The rule global/block-x checks nothing until it loads.\n\n0 errors, 0 warnings in 0 files\n`, stderr: '' })
+  expect(rulebook(['check', '--skip=agentic'])).toEqual({ code: 1, stdout: `${rule}: rulebook does not read the key "severty". It reads description, message, fix, files, roles, severity, runs, failurePolicy, metadata, matchConditions, create. The rule global/block-x checks nothing until it loads.\n\n0 errors, 0 warnings in 0 files\n`, stderr: '' })
 })
 
 test('a rule in each of the three kinds carries metadata that rulebook lists and never reads, and metadata that is not a map fails the rule', () => {
@@ -1511,6 +1557,24 @@ test('check --ci fails on each rule weaker than at the base commit, and passes o
   ].map((line) => `1 ${line}`))
   write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' }, rules: { 'app/block-todo': { severity: 'warn', files: ['docs/**/*.md'], reason: 'notes keep TODO lists' }, 'app/block-git-stash': { reason: 'stash pop is how we resume' } } }\n")
   expect(rulebook(['check', '--skip=agentic', '--ci=base']).code).toBe(0)
+})
+
+test('check --ci fails on a rule that checks fewer roles than at the base commit, and passes one that checks more', () => {
+  const git = (...args: string[]) => expect(Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: project }).exitCode).toBe(0)
+  const rule = (name: string, roles: string) => patternProject(name, `description: Never push.\ncommand: git push\n${roles}`)
+  rule('block-all', '')
+  rule('block-some', 'roles: [engineer, analyst]\n')
+  rule('block-few', 'roles: [engineer]\n')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'base')
+  git('branch', 'base')
+  rule('block-all', 'roles: [engineer]\n')
+  rule('block-some', 'roles: [engineer]\n')
+  rule('block-few', '')
+  git('commit', '-q', '-am', 'weaken')
+  const run = rulebook(['check', '--skip=agentic', '--ci=base'])
+  expect(run.code).toBe(1)
+  expect(run.stdout.split('\n').filter((line) => line.includes('rulebook/no-weakening')).map((line) => line.replace(/^.*no-weakening\s+/, '').replace(/\. Give.*/, ''))).toEqual(['app/block-all no longer checks every agent', 'app/block-some no longer checks analyst'])
 })
 
 test('recommended warns on a paragraph a Prompt repeats, in itself or from a CLAUDE.md every agent there already reads', () => {

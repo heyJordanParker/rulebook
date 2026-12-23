@@ -142,6 +142,9 @@ export async function weakenings(root: string, base: string): Promise<FileReport
         const files = new Set(after.files ?? now.files)
         const dropped = (rule.files ?? was.files).filter((glob) => !files.has(glob))
         if (dropped.length > 0) flag(rule.id, `no longer covers ${dropped.join(', ')}`, now)
+        const { roles } = after
+        const freed = roles === undefined ? [] : rule.roles === undefined ? ['every agent'] : rule.roles.filter((role) => !roles.includes(role))
+        if (freed.length > 0) flag(rule.id, `no longer checks ${freed.join(', ')}`, now)
         if (rule.kind !== 'static' || after.kind !== 'static' || rule.examples === undefined) continue
         for (const example of rule.examples.invalid) {
           if ((await after.check(exampleFile(now, rule.examples.as, example), undefined)).length === 0) flag(rule.id, `no longer flags the invalid example ${JSON.stringify(example)} it flagged at ${base}`, now)

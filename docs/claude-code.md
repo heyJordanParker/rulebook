@@ -31,9 +31,11 @@ Rules for docs/CLAUDE.md:
 
 An agent reads each description once, until its context compacts. The mod loads the rules once per session with the `rules` question, which lists the rules of each folder that holds a `rulebook.config.ts`, and again at the session's next check after a rulebook config or rule file it lists changes, so a session that sits idle runs nothing. The mod shows each file the rules of its nearest folder in that list, and the session start shows the rules of the session's own folder.
 
+A rule with `roles` reaches and checks only a session whose agent holds one of them. The mod reads the session's roles from cmod's `sessions.current.roles` and sends their names as `roles` with each call, reply, and Board post it checks.
+
 ## Other mods take part in each check
 
-The rulebook mod provides the cmod interface `rulebook/Rules` in each session. Another mod in the session lists the rules of a folder with `rules(folder)`, each with its `id`, `description`, `severity`, and `metadata`. Before the mod checks an agent's write, tool call, or reply, it asks each `beforeCheck` listener, and a listener answers rule settings the way a config's `rules` does. The mod sends the merged answers as the hook input's `rules`, and rulebook merges them over the configs, as a later config wins, for that one check. A commit and `rulebook check` ask nobody.
+The rulebook mod provides the cmod interface `rulebook/Rules` in each session. Another mod in the session lists the rules of a folder that check the session with `rules(folder)`, each with its `id`, `description`, `severity`, and `metadata`. Before the mod checks an agent's write, tool call, or reply, it asks each `beforeCheck` listener, and a listener answers rule settings the way a config's `rules` does. The mod sends the merged answers as the hook input's `rules`, and rulebook merges them over the configs, as a later config wins, for that one check. A commit and `rulebook check` ask nobody.
 
 ```ts
 for (const rulebook of await providers('rulebook/Rules'))

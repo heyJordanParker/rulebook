@@ -74,6 +74,7 @@ export type Rule = {
   readonly message?: string
   readonly fix?: string
   readonly files?: readonly string[]
+  readonly roles?: readonly string[]
   readonly severity?: Severity
   readonly runs?: Runs
   readonly failurePolicy?: FailurePolicy

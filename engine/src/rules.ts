@@ -34,6 +34,7 @@ type Common = {
   readonly runs: Runs
   readonly failurePolicy: FailurePolicy
   readonly files: readonly string[] | undefined
+  readonly roles?: readonly string[] | undefined
   readonly metadata: Readonly<Record<string, unknown>>
 }
 
@@ -66,7 +67,7 @@ export type Rules = { readonly rules: readonly LoadedRule[]; readonly failures: 
 export const DEFAULT_FAILURE_POLICY: FailurePolicy = 'fail'
 
 const RULE_FILES = new Bun.Glob('**/*.{ts,md,yml}')
-const COMMON_KEYS = ['description', 'message', 'fix', 'files', 'severity', 'runs', 'failurePolicy', 'metadata']
+const COMMON_KEYS = ['description', 'message', 'fix', 'files', 'roles', 'severity', 'runs', 'failurePolicy', 'metadata']
 const SCRIPT_KEYS = new Set([...COMMON_KEYS, 'matchConditions', 'create'])
 const FRONTMATTER_KEYS = new Set([...COMMON_KEYS, 'timeout', 'threshold', 'agent', 'model', 'effort', 'allowed-tools', 'disallowed-tools'])
 const CLAUDE_KEYS = ['agent', 'effort', 'allowed-tools', 'disallowed-tools'] as const
@@ -508,7 +509,8 @@ function commonOf(id: string, source: string, keys: Readonly<Record<string, unkn
     level: levelOf((severity as Severity | undefined) ?? 'error'),
     runs: (runs as Runs | undefined) ?? 'always',
     failurePolicy: (failurePolicy as FailurePolicy | undefined) ?? DEFAULT_FAILURE_POLICY,
-    files: filesOf(source, keys.files),
+    files: listOf(source, 'files', 'globs', keys.files),
+    roles: listOf(source, 'roles', 'role names', keys.roles),
     metadata,
   }
 }
@@ -528,11 +530,11 @@ export function withSeverities(rules: readonly LoadedRule[], severities: Readonl
   })
 }
 
-function filesOf(source: string, files: unknown): readonly string[] | undefined {
-  if (files === undefined) return undefined
-  if (typeof files === 'string') return files.split(',').map((file) => file.trim()).filter((file) => file !== '')
-  if (isStrings(files)) return files
-  throw new Error(`${source}: files is a list of globs or a comma-separated string.`)
+function listOf(source: string, key: string, items: string, listed: unknown): readonly string[] | undefined {
+  if (listed === undefined) return undefined
+  if (typeof listed === 'string') return listed.split(',').map((item) => item.trim()).filter((item) => item !== '')
+  if (isStrings(listed)) return listed
+  throw new Error(`${source}: ${key} is a list of ${items} or a comma-separated string.`)
 }
 
 function yamlOf(source: string, text: string): unknown {
