@@ -6,10 +6,12 @@ An agent that changes rulebook waits over 5 minutes for its full suite, on every
 
 The limit is 90 seconds for the whole suite: the engine's types, the 252 engine and mod tests, and the program's lint and 22 tests.
 
-Two things make it slow:
+Four things make it slow, or make agents stop trusting it:
 
 - The test files run one after the other, and one file holds 152 of the 252 tests. With all files at once, that file alone still takes 489 seconds.
 - Nearly every test starts the rulebook program again for each question it asks. Under load, the suite waits for the Mac to start programs.
+- Some tests measure the clock, so they fail on right code when the Mac is busy.
+- On a busy Mac, Biome's check can fail and leave a Biome server running. Biome's `lsp-proxy` starts the server, tries ten times, 50 ms apart, to reach it, then exits and leaves it running. In a session, the agent's write would then go in with a note that Biome did not check it.
 
 Source: Jordan, in #th_ba7nzemff2dl-45xxpj:
 
@@ -22,13 +24,13 @@ Source: Jordan, in #th_ba7nzemff2dl-45xxpj:
 
 - "OUR TESTS HAVE TO BE F*CKING FAST" and "LESS THAN 2 F*CKING MINUTES" are the time under Done when.
 - "THE FULL F*CKING SUITES" is `bun run test`, which runs every kind of test rulebook has.
-- "FIX THE ROOT F*CKING PROBLEMS" is the two causes above.
+- "FIX THE ROOT F*CKING PROBLEMS" is the four causes above.
 
 ## rulebook
 
 ### Capabilities
 
-none change
+none change. "A developer can run a project's own linters through the same check as its rules" will also hold for Biome while the Mac is busy.
 
 ### Precedent
 
@@ -60,17 +62,29 @@ none
 
 - `engine/tests/project.ts` will start one `rulebook __run_server` for each test file, and `edit`, `toolCall`, and `check` will ask it.
 - `rulebook()` will still start the program for a commit check, for text on stdin, for the rules listing, and for the program's own flags.
-- `rulebook.test.ts` will become eight files by topic, and the linter and memory tests get files of their own.
+- The tests will be split by topic into 23 files, so no file sets the time of the whole suite.
 - `scripts/test.sh` will run the types, the tests, and the Rust program's checks side by side. CI will call it too.
-- The memory tests will run 30 rounds in place of 400 and 150. The tests of session slots will start 42 sessions in place of 72.
+- `engine/src/lsp.ts` will start a server again when it exits before it is ready, up to five starts in all, with a wait of 500 ms that doubles. The next proxy reaches the server that is already up, and that server stops when the proxy disconnects.
+- Each linter test will stop the Biome server of its own folder when it ends.
+- The memory tests will replace 30 workers in place of 400, and write 40 files in place of 150. The tests of session slots will start 42 sessions in place of 72.
+- The test of two agentic timeouts will check that the answer came before `claude` ended, in place of a limit of 3 s. The test of a 10,000-line file will limit the server's processor time to 5 s, in place of the clock.
+- The test that waiting for a slot costs no timeout will use a timeout of 20 s in place of 5, so a session has 13 s to start in place of 3.
+- A linter test may take 120 s in place of 30, and a config test 60 s in place of 5. No limit of rulebook itself changes.
 
-**What it costs in time and load,** on this Mac at a load above 280, with a built Rust program:
+**What it costs in time and load,** on this Mac, with a built Rust program:
 
-| | Today | This design |
-| --- | --- | --- |
-| Full suite | over 574 s | 71 s |
-| Processor time of the 152 tests in one file | 98 s | about 40 s |
-| Failed tests under load | 3 | 0 |
+| | Load at the start | Time | Failed tests | Programs left running |
+| --- | --- | --- | --- | --- |
+| Today | 165 to 248 | 574 s | 3 | not checked |
+| Revision 1's split, before its last changes | 405 to 461 | 224 s | 2 | not checked |
+| Revision 1 | 288 to 343 | 71 to 79 s | 0 | one Biome server, once |
+| This revision | 220 and 256 | 41 s and 51 s | 0 | 0 |
+| This revision, two suites at once | 271 | 60 s and 64 s | 0 | 0 |
+| This revision, three suites at once | 235 | 92 s, 93 s, and 95 s | 1 | 0 |
+
+- The failed test of the last row found a mistake in this design's own restart: a message to a server that had just exited failed the check. It is fixed, and a trial that forces that moment failed before the fix and passes after it. Three suites at once were not run again.
+- The 224 s came from the load and from the longest files, not from the session tests. In the run of each file at a load of 400 to 490, two linter and commit files took 178 s and 171 s, and the session tests' file 128 s. All three are split now.
+- No run of this revision started at a load above 400, because the Mac has not been that busy since. Two suites at once leave each one less of the processor, and that is the closest I ran.
 
 A fresh checkout compiles the Rust program once first, which took 4 minutes at that load.
 
@@ -78,15 +92,18 @@ Rejected: running the files side by side and changing nothing else. It took 574 
 
 ## Verification
 
-- Each of the 252 test names of today is in the new files, except the two memory tests, whose names hold their new numbers.
-- The two memory tests fail with the freeing taken out of the server: 30 replaced workers add 208 MB against a limit of 100 MB, and 30 writes reach 481 MB against a limit of 200 MB. With it, they add 4 MB and reach 120 MB.
+- Each of the 252 test names of today is in the new files, except three whose names hold their new numbers: the two memory tests and the test of a 10,000-line file. One test is new: Biome checks a write when its first start gives up.
+- Each memory test fails with its own part of the freeing taken out. With workers never stopped, 30 replacements add 210 MB against a limit of 100 MB. With syntax trees never collected, 40 writes reach 285 to 310 MB against a limit of 220 MB. With both in place, they add 4 MB and reach 135 to 160 MB.
+- Biome started 64 times at low priority with today's code: 10 checks failed, and each left a server. With the restart, 80 starts: none failed, and one server stayed. In a session every project shares one Biome server, so the next check uses that one.
 - `bun run test` exits with an error when a type is wrong, a test fails, or the Rust program's lint fails.
 
 ## Done when
 
-- `time bun run test` takes under 90 seconds on this Mac while the other agents work, with 252 engine and mod tests and 22 program tests passing.
+- `time bun run test` takes under 90 seconds on this Mac while the other agents work, with 253 engine and mod tests and 22 program tests passing.
+- After the run, no program the suite started is still running.
 - The CI run of the same command passes.
 
 ## Revisions
 
 - 1: the first design.
+- 2: no test measures the clock where the Mac's load decides it, Biome's check starts its server again, the longest files are split, and the table holds the slowest run. The syntax tree test writes 40 files, because revision 1's 30 passed with the collection taken out: its 481 MB came from both leaks together.

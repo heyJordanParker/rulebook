@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { agenticRule, calls, check, edit, git, home, lineRule, NOTHING, patternProject, project, rulebook, toolCall, useProject, write } from './project.ts'
+import { agenticRule, calls, check, edit, git, home, lineRule, NOTHING, patternProject, project, rulebook, server, toolCall, useProject, write } from './project.ts'
 
 setDefaultTimeout(60_000)
 useProject()
@@ -137,14 +137,19 @@ test('an edit that writes a line whose text the file already holds elsewhere rep
   expect(readFileSync(calls, 'utf8')).toContain('The edit wrote lines 3.')
 })
 
-test('a Write that rewrites every line of a 10,000-line file answers within 5 s, where a full line diff takes 18 s, and counts every line it holds as written', async () => {
+function cpuSeconds(pid: number): number {
+  const time = Bun.spawnSync(['ps', '-o', 'time=', '-p', String(pid)], { env: { ...process.env, LC_ALL: 'C' } }).stdout.toString().trim()
+  return time.split(':').reduce((total, part) => total * 60 + Number(part), 0)
+}
+
+test('a Write that rewrites every line of a 10,000-line file takes under 5 s of processor time, where a full line diff takes 18 s, and counts every line it holds as written', async () => {
   const dash = String.fromCharCode(0x2014)
   write(join(project, 'rulebook.config.ts'), `export default { rules: { 'global/block-em-dashes': { files: ['**'] } } }\n`)
   const lines = (word: string) => [`Run it ${dash} now.`, ...Array.from({ length: 10_000 }, (_, index) => `${word} line ${index}.`)].join('\n')
   const file = write(join(project, 'notes.txt'), lines('Old'))
-  const started = performance.now()
+  const started = cpuSeconds(server.pid)
   const answer = await edit('Write', { file_path: file, content: lines('New') })
-  expect(performance.now() - started).toBeLessThan(5_000)
+  expect(cpuSeconds(server.pid) - started).toBeLessThan(5)
   expect(answer.refuse).toBe(`Edit to notes.txt refused. Fix every error, then edit again.\n\n  1  error  global/block-em-dashes  Split the sentence at the em dash.\n     > Run it ${dash} now.`)
 })
 
