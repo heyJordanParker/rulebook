@@ -53,7 +53,7 @@ export const noSuppressionsRule: StaticRule = {
 export const noSelfApprovalRule: StaticRule = {
   ...BUILT_IN,
   id: 'rulebook/no-self-approval',
-  description: 'After a refusal, finish the task in a way every rule allows. Only a person approves the refused call.',
+  description: 'After a refusal, finish the task in a way every rule allows, even one that changes what was asked, and say what changed. Only when the rule refuses something it was never meant to catch, leave that part undone instead of rewording it. Report the rule to its owner with the refused call, and finish that part once it is fixed. Only a person approves the refused call.',
   message: 'Only a person runs rulebook approve. Fix what the refusal names instead.',
   level: 'error',
   files: [COMMAND],
