@@ -1,7 +1,6 @@
 name: CI
 
 on:
-  pull_request:
   push:
     branches: ['land/**']
 
@@ -10,7 +9,11 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: [setup-php, static]
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -25,14 +28,40 @@ jobs:
         with:
           components: clippy
 
-      - name: Install the linters the tests run, which the macOS runner lacks
+      - name: PHP by setup-php
+        if: matrix.php == 'setup-php'
+        timeout-minutes: 8
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: composer
+
+      - name: PHP as a static build
+        if: matrix.php == 'static'
+        timeout-minutes: 8
         run: |
-          brew install ruff shellcheck php composer
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL https://dl.static-php.dev/static-php-cli/common/ | grep -o 'php-8\.4\.[0-9]*-cli-macos-x86_64\.tar\.gz' | sort -uV | tail -3
+          file=$(curl -fsSL https://dl.static-php.dev/static-php-cli/common/ | grep -o 'php-8\.4\.[0-9]*-cli-macos-x86_64\.tar\.gz' | sort -uV | tail -1)
+          curl -fsSL "https://dl.static-php.dev/static-php-cli/common/$file" | tar xz -C "$RUNNER_TEMP/bin"
+          curl -fsSL https://getcomposer.org/download/latest-stable/composer.phar -o "$RUNNER_TEMP/bin/composer"
+          chmod +x "$RUNNER_TEMP/bin/composer"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Install the linters the tests run
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-apple-darwin.tar.gz | tar xz --strip-components 1 -C "$RUNNER_TEMP/bin"
+          curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.x86_64.tar.gz | tar xz --strip-components 1 -C "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          php --version; composer --version
           composer global require --quiet laravel/pint
           echo "$(composer global config bin-dir --absolute --quiet)" >> "$GITHUB_PATH"
 
       - name: Install the mod and the engine
         run: |
+          ruff --version; shellcheck --version; pint --version
           bun install --frozen-lockfile
           bun install --cwd engine --frozen-lockfile
 
@@ -43,6 +72,35 @@ jobs:
         run: bun test
 
       - name: Lint and test the rulebook program
+        if: ${{ !cancelled() }}
         run: |
           (cd cli && cargo clippy --locked --all-targets -- -D warnings)
           (cd cli && cargo test --locked)
+
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-unknown-linux-gnu,x86_64-unknown-linux-gnu
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.16.0
+          use-cache: false
+
+      - name: Build every program the release builds
+        run: |
+          echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
+          cargo install --locked cargo-zigbuild
+          bun install --frozen-lockfile
+          bun install --cwd engine --frozen-lockfile
+          (cd cli && cargo xtask dist)
+          file cli/dist/*
