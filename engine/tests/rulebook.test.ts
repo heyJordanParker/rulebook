@@ -562,7 +562,7 @@ test('rulebook inspect rules lists, for the project folder, each rule that is on
       path: '',
       rules: [
         { id: 'rulebook/imports', description: 'Import only files that exist.', severity: 'error', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
-        { id: 'rulebook/no-self-approval', description: 'After a refusal, finish the task in a way every rule allows. Only a person approves the refused call.', severity: 'error', metadata: {}, isEverywhere: true, files: [listed] },
+        { id: 'rulebook/no-self-approval', description: 'After a refusal, finish the task in a way every rule allows, even one that changes what was asked, and say what changed. Only when the rule refuses something it was never meant to catch, leave that part undone instead of rewording it. Report the rule to its owner with the refused call, and finish that part once it is fixed. Only a person approves the refused call.', severity: 'error', metadata: {}, isEverywhere: true, files: [listed] },
         { id: 'rulebook/broken-links', description: 'Link only files that exist.', severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
         { id: 'rulebook/stale-references', description: 'Name only files, scripts, and make targets that exist.', severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
         { id: 'rulebook/toolchain-contradictions', description: "Name the package manager this project's lockfile names.", severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
