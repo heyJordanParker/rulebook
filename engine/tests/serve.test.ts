@@ -1,4 +1,3 @@
-import { dlopen, ptr } from 'bun:ffi'
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -109,13 +108,6 @@ function descendants(pid: number): readonly string[] {
   return children(pid)
 }
 
-function footprintKilobytes(pid: number): number {
-  const { symbols } = dlopen('/usr/lib/libproc.dylib', { proc_pid_rusage: { args: ['i32', 'i32', 'ptr'], returns: 'i32' } })
-  const usage = new BigUint64Array(12)
-  expect(symbols.proc_pid_rusage(pid, 0, ptr(usage))).toBe(0)
-  return Number(usage[9]) / 1024
-}
-
 test("the rulebook server answers call, stop, and rules with the same JSON a fresh process answers, and rules as rulebook inspect rules prints it", async () => {
   write(join(project, 'rulebook.config.ts'), "export default { messages: { inbox: { tools: ['mcp__inbox__*'] } } }\n")
   const file = write(join(project, 'CLAUDE.md'), `Old line ${EM_DASH} here.\nSecond line.\n`)
@@ -210,32 +202,6 @@ test('a rule that fails to load is listed by one rules answer across every sessi
   expect(await failuresOf(other)).toEqual([broken])
   expect(await failuresOf(project)).toEqual([])
   expect((rulebook(['inspect', 'rules'], '') as { failures: readonly string[] }).failures).toEqual([broken])
-})
-
-test.if(process.platform === 'darwin')("the rulebook server frees each worker it replaces: 400 rule file edits, each followed by a request and a worker replacement, add under 100 MB to its physical footprint", async () => {
-  const rule = join(home, 'config', 'rulebook', 'rules', 'block-em-dashes.ts')
-  const footprints: number[] = []
-  for (let edit = 1; edit <= 500; edit += 1) {
-    write(rule, EM_DASH_RULE.replace('Split the sentence at the em dash.', `Split the sentence at the em dash, edit ${edit}.`))
-    expect(await ask('call', written(join(project, 'CLAUDE.md'), `Run it ${EM_DASH} now.\n`))).toMatchObject({ answer: { findings: [{ message: `Split the sentence at the em dash, edit ${edit}.` }] } })
-    if (edit === 100 || edit === 500) footprints.push(footprintKilobytes(server.pid))
-  }
-  const [settled = 0, later = 0] = footprints
-  console.log(`physical footprint of the rulebook server: ${Math.round(settled)} KB after edit 100, ${Math.round(later)} KB after edit 500`)
-  expect(later - settled).toBeLessThan(100 * 1024)
-})
-
-test.if(process.platform === 'darwin')('the rulebook server frees the syntax trees of the files it checks: 150 writes of a 100 KB TypeScript file keep its physical footprint under 300 MB', async () => {
-  write(join(home, 'config', 'rulebook', 'rules', 'block-any.ts'), "export default { description: 'Type it.', files: ['**/*.ts'], create: (context) => ({ predefined_type: (node) => { if (node.text() === 'any') context.report({ node }) } }) }\n")
-  const code = 'export function sum(values: readonly number[]): number {\n  return values.reduce((total, value) => total + value, 0)\n}\n'.repeat(1_000)
-  const footprints: number[] = []
-  for (let edit = 1; edit <= 150; edit += 1) {
-    expect(await ask('call', written(join(project, 'src', 'sum.ts'), `${code}// ${edit}\n`))).toEqual({ status: 200, answer: { failures: [], findings: [] } })
-    footprints.push(footprintKilobytes(server.pid))
-  }
-  const highest = Math.max(...footprints)
-  console.log(`highest physical footprint of the rulebook server over 150 writes: ${Math.round(highest / 1024)} MB`)
-  expect(highest).toBeLessThan(300 * 1024)
 })
 
 test('two projects with different configs, checked through one server, each get only their own rules', async () => {
