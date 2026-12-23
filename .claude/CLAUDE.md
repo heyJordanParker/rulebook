@@ -16,7 +16,7 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 - `node_modules/@cmodjs/core/docs/` documents the installed cmod, from `index.md`. Read it before cmod work, because training data is out of date.
 - `cli/` is the `rulebook` program, a Rust workspace copied from tracer. `cli/CLAUDE.md` holds its facts.
 - The repository root is the mod, `src/mod.tsx`. It asks the server over the socket that cmod's `singleInstance` `program` job, `rulebook __run_server`, prints, because a warm server answers faster than a started program (Decision 0001). Every check lives in `engine/src/`, and `cli/src/hook/` only turns each other harness's payload into the same questions.
-- The mod keeps only what a hook cannot do: the rules listing, `rulebook/Rules`, an `ask` kept by `callId`, and the once-per-turn refusal.
+- The mod holds only what a hook cannot do: the rules listing, the `/rulebook` command and its results view, `rulebook/Rules` and `rulebook/Results`, the check of each Board post, an `ask` kept by `callId`, and the once-per-turn refusal.
 - The server answers in worker threads, one per project root and `ENVIRONMENT` values, so no project's configs answer for another. A worker stops after 15 idle minutes, as eslint_d does.
 - ast-grep frees a tree only after two garbage collections, and JavaScriptCore never counts its memory, so `collectTrees` collects after every 500,000 parsed characters (Decision 0002).
 - After each answer a worker names every path its state read, failed tries too. Before each question the server stats them and replaces the worker when one changed, because a process cannot unload a module.
