@@ -214,7 +214,7 @@ const MIN_PARAGRAPH_WORDS = 10
 export const duplicateInstructionsRule: StaticRule = {
   ...BUILT_IN,
   id: 'rulebook/duplicate-instructions',
-  description: 'Write each instruction in one Prompt.',
+  description: "Don't repeat a paragraph in a Prompt, or from a CLAUDE.md, AGENTS.md, or GEMINI.md above it.",
   check: (file) => {
     const own = paragraphsOf(proseLines(file))
     const seen = new Map<string, number>()

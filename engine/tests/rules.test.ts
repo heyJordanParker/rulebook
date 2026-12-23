@@ -83,7 +83,7 @@ test('rulebook inspect rules lists, for the project folder, each rule that is on
         { id: 'rulebook/broken-links', description: 'Link only files that exist.', severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
         { id: 'rulebook/stale-references', description: 'Name only files, scripts, and make targets that exist.', severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
         { id: 'rulebook/toolchain-contradictions', description: "Name the package manager this project's lockfile names.", severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
-        { id: 'rulebook/duplicate-instructions', description: 'Write each instruction in one Prompt.', severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
+        { id: 'rulebook/duplicate-instructions', description: "Don't repeat a paragraph in a Prompt, or from a CLAUDE.md, AGENTS.md, or GEMINI.md above it.", severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
         { id: 'global/block-em-dashes', description: "Don't write em dashes.", severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
         { id: 'app/block-npm-run', description: 'Run just, never npm run.', severity: 'ask', metadata: { mode: 'build' }, isEverywhere: true, files: [listed, listed] },
       ],
