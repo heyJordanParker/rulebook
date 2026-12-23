@@ -44,7 +44,7 @@ export function importedFiles(root: string, groups: ReadonlyMap<Settings, readon
   const isUserMemory = (file: string): boolean => userPaths.some((path) => isInside(path, file))
   let isApproved: boolean | undefined
   const reaches = (isUser: boolean, target: string, real: string): boolean => isUser || (isInside(root, target) && isInside(root, real)) || (isApproved ??= externalImportsApproved(root))
-  const claudeMds = [...groups].flatMap(([settings, files]) => files.filter((file) => isPrompt(settings, file) && isClaudeMd(file) && existsSync(file)))
+  const claudeMds = [...groups].flatMap(([settings, files]) => files.filter((file) => isClaudeMd(file) && isPrompt(settings, file) && existsSync(file)))
   const links = [...groups].flatMap(([settings, files]) => files.filter(isRulesLink).map((link) => ({ settings, link })))
   for (const { link } of links) importPaths.add(link)
   const linked = new Set(links

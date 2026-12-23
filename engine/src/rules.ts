@@ -203,12 +203,12 @@ async function visited(source: string, conditions: readonly MatchCondition[], cr
   const kinds = Object.keys(visitors).filter((key) => key !== 'Command')
   const unknown = await unknownKinds(kinds)
   if (unknown.length > 0) throw new Error(`${source}: create returns the visitor "${unknown[0]}", which names no node. A visitor names Command or a node kind of ${LANGUAGES.join(', ')}.`)
-  const { ast } = sourceCode
-  if (isShell(ast)) {
-    if (visitors.Command !== undefined) for (const command of ast.commands) await visitors.Command(command)
+  if (file.shell !== undefined) {
+    const { ast } = sourceCode
+    if (visitors.Command !== undefined && isShell(ast)) for (const command of ast.commands) await visitors.Command(command)
   } else if (language !== undefined) {
     const own = await ownKinds(language, kinds)
-    if (own.length > 0) for (const node of (ast as SgNode).findAll({ rule: { any: own.map((kind) => ({ kind })) } })) await (visitors[node.kind()] as (node: SgNode) => void | Promise<void>)(node)
+    if (own.length > 0) for (const node of (sourceCode.ast as SgNode).findAll({ rule: { any: own.map((kind) => ({ kind })) } })) await (visitors[node.kind()] as (node: SgNode) => void | Promise<void>)(node)
   }
   return found
 }

@@ -45,6 +45,11 @@ type CheckOptions = {
 
 const EXPECT = /^\s*<!--\s*rulebook-expect\s+(\S+)\s*-->\s*$/
 const MAX_EDIT_LENGTH = 1_000
+const MAX_QUOTE_LENGTH = 500
+
+function quoted(line = ''): string {
+  return line.length > MAX_QUOTE_LENGTH ? `${line.slice(0, MAX_QUOTE_LENGTH)}…` : line
+}
 
 function matches(globs: readonly string[], path: string): boolean {
   return globs.some((glob) => globRegExp(glob).test(path))
@@ -161,7 +166,7 @@ export async function checkFile(settings: Settings, rules: readonly LoadedRule[]
     failures,
     findings: flagged
       .map(({ isWhole, ...finding }) => {
-        const quote = written[finding.line - 1] ?? ''
+        const quote = quoted(written[finding.line - 1])
         const isExisting = wrote !== undefined && isWhole !== true && !wrote.has(finding.line)
         return { ...finding, quote, isExisting, level: isExisting && finding.level !== 'warning' && finding.level !== 'shadow' ? levelOf(settings.existingErrors) : finding.level }
       })
@@ -202,7 +207,7 @@ export async function lintProject(groups: ReadonlyMap<Settings, readonly string[
       if (!linted.has(file) || (only !== undefined && !only.includes(file))) continue
       const path = displayPath(run.settings, file)
       if (!lines.has(file)) lines.set(file, existsSync(file) ? readFileSync(file, 'utf8').split('\n') : [])
-      reportOf(path).findings.push({ rule, line, message, level, quote: lines.get(file)?.[line - 1] ?? '', isExisting: false })
+      reportOf(path).findings.push({ rule, line, message, level, quote: quoted(lines.get(file)?.[line - 1]), isExisting: false })
     }
   }
   return [...merged.values()].map((report) => ({ ...report, findings: report.findings.sort((a, b) => a.line - b.line || a.rule.localeCompare(b.rule)) }))
@@ -297,7 +302,10 @@ export async function exampleReports(settings: Settings, rules: readonly LoadedR
     if (rule.kind !== 'static' || rule.examples === undefined || (only !== undefined && !only.has(rule.source))) continue
     const { examples } = rule
     if (examples.valid.length === 0 && examples.invalid.length === 0) continue
-    const commandRules = rules.filter((other) => covers(other, COMMAND, false, rule.roles))
+    const isOwn = (source: string): boolean => only !== undefined || isInside(settings.root, source)
+    const isProven = isOwn(rule.source)
+    const commandRules = examples.as === 'command' ? rules.filter((other) => (isProven || isOwn(other.source)) && covers(other, COMMAND, false, rule.roles)) : []
+    if (!isProven && commandRules.length === 0) continue
     const source = readFileSync(rule.source, 'utf8').split('\n')
     const lineOf = (key: 'valid' | 'invalid', example: string): number => {
       const start = Math.max(0, source.findIndex((line) => line.startsWith(`${key}:`)))
@@ -309,13 +317,12 @@ export async function exampleReports(settings: Settings, rules: readonly LoadedR
       const line = lineOf(key, example)
       findings.push({ rule: 'rulebook/examples', line, level: 'error', message, quote: source[line - 1] ?? '', isExisting: false })
     }
-    for (const example of examples.invalid) {
+    if (isProven) for (const example of examples.invalid) {
       if ((await rule.check(exampleFile(settings, examples.as, example), undefined)).length === 0) flag('invalid', example, `${rule.id} does not flag this invalid example. Widen the rule, or move the example to valid.`)
     }
     for (const example of examples.valid) {
       const file = exampleFile(settings, examples.as, example)
-      if ((await rule.check(file, undefined)).length > 0) flag('valid', example, `${rule.id} flags this valid example. Narrow the rule, or move the example to invalid.`)
-      if (examples.as !== 'command') continue
+      if (isProven && (await rule.check(file, undefined)).length > 0) flag('valid', example, `${rule.id} flags this valid example. Narrow the rule, or move the example to invalid.`)
       for (const other of commandRules) {
         if (other.id !== rule.id && other.kind === 'static' && (await other.check(file, undefined)).length > 0) flag('valid', example, `${other.id} refuses this valid example of ${rule.id}, so the two rules contradict each other. Narrow one of them.`)
       }

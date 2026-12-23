@@ -59,7 +59,7 @@ valid: ['edit src/a.ts -> run bun test']
 invalid: ['run bun test -> edit src/a.ts']
 ```
 
-`valid` and `invalid` list examples: a command line for a `command` rule, a line for a `regex` rule, a path for a rule with no check, code for a `rule`, and steps joined by ` -> ` for a `finish` rule. `rulebook check` fails a rule that flags a valid example or leaves an invalid one alone, and names any other rule that refuses a valid command, because the two rules contradict each other. `rulebook check <rule.yml>` proves one rule.
+`valid` and `invalid` list examples: a command line for a `command` rule, a line for a `regex` rule, a path for a rule with no check, code for a `rule`, and steps joined by ` -> ` for a `finish` rule. `rulebook check` fails a rule that flags a valid example or leaves an invalid one alone, and names any other rule that refuses a valid command, because the two rules contradict each other. A rule from outside the project, such as one from your global config, is proven in the project that holds it. Here it only shows whether this project's own rules refuse its valid commands. `rulebook check <rule.yml>` proves one rule.
 
 ## Script rules
 
