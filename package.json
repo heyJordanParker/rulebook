@@ -17,5 +17,6 @@
   ],
   "dependencies": {
     "@cmodjs/core": "^33.12.2"
-  }
+  },
+  "version": "0.18.7"
 }
