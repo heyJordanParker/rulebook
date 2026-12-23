@@ -1,0 +1,20 @@
+name: Install the linters the tests run
+description: PHP, Composer, Pint, Ruff, and ShellCheck, as built programs, because Homebrew compiles them on an Intel Mac.
+
+runs:
+  using: composite
+  steps:
+    - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+      with:
+        php-version: '8.4'
+        coverage: none
+        tools: composer
+
+    - shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/linters"
+        curl -fsSL https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-apple-darwin.tar.gz | tar xz --strip-components 1 -C "$RUNNER_TEMP/linters"
+        curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.x86_64.tar.gz | tar xz --strip-components 1 -C "$RUNNER_TEMP/linters"
+        composer global require --quiet laravel/pint
+        echo "$RUNNER_TEMP/linters" >> "$GITHUB_PATH"
+        composer global config bin-dir --absolute --quiet >> "$GITHUB_PATH"

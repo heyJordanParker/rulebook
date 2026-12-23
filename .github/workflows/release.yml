@@ -17,7 +17,7 @@ env:
 
 jobs:
   release:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
@@ -55,9 +55,15 @@ jobs:
           components: clippy
           targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-unknown-linux-gnu,x86_64-unknown-linux-gnu
 
-      - name: Install zig and cargo-zigbuild, which build the Linux programs
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.16.0
+          use-cache: false
+
+      - name: Install cargo-zigbuild, which builds the Linux programs with zig
         run: |
-          brew install zig
+          echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
+          echo "ZIG_LOCAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
           cargo install --locked cargo-zigbuild
 
       - name: Install Claude Code and cmod, which check and publish the mod
@@ -66,11 +72,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           npm install -g @cmodjs/cli
 
-      - name: Install the linters the tests run, which the macOS runner lacks
-        run: |
-          brew install ruff shellcheck php composer
-          composer global require --quiet laravel/pint
-          echo "$(composer global config bin-dir --absolute --quiet)" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/linters
 
       - name: Check the mod and test rulebook
         run: |
