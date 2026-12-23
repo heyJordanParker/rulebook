@@ -39,7 +39,7 @@ cd cli
 cargo xtask dist
 ```
 
-`cargo xtask dist` compiles the engine with Bun and embeds it in each machine's program, `cli/dist/rulebook-<machine>`, on a Mac with zig and `cargo-zigbuild` for the Linux programs. `cargo build` builds a program without an engine, which runs one only with `RULEBOOK_ENGINE=engine/src/main.ts`, the checkout's engine through `bun`.
+`cargo xtask dist` compiles the engine with Bun and embeds it in each machine's program, `cli/dist/rulebook-<machine>`, with zig and `cargo-zigbuild` for the machines a Mac's own compiler does not build. On Linux, zig builds all of them. `cargo build` builds a program without an engine, which runs one only with `RULEBOOK_ENGINE=engine/src/main.ts`, the checkout's engine through `bun`.
 
 ## Set up a project
 

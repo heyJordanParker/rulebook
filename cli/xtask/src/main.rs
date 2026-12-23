@@ -33,10 +33,7 @@ fn main() -> ExitCode {
 
 fn dist() -> Result<(), String> {
     let platforms = requested_platforms()?;
-    if platforms.iter().any(|(platform, _)| platform.starts_with("darwin")) && std::env::consts::OS != "macos" {
-        return Err(format!("the macOS files build only on a Mac, and this is {}. Run cargo xtask dist on a Mac.", std::env::consts::OS));
-    }
-    if platforms.iter().any(|(platform, _)| platform.starts_with("linux")) {
+    if platforms.iter().any(|(_, target)| builds_with_zig(target)) {
         require_cross_toolchain()?;
     }
     let root = crate_root();
@@ -98,7 +95,8 @@ fn build_engine(engine: &Path, machines: &str) -> Result<(), String> {
 }
 
 fn build(root: &Path, target_dir: &Path, target: &str, engine_file: &Path) -> Result<(), String> {
-    let (subcommand, triple) = if target.contains("linux") { ("zigbuild", format!("{target}.{GLIBC}")) } else { ("build", target.to_string()) };
+    let subcommand = if builds_with_zig(target) { "zigbuild" } else { "build" };
+    let triple = if target.contains("linux") { format!("{target}.{GLIBC}") } else { target.to_string() };
     let status = rustup_cargo()
         .args([subcommand, "--release", "--locked", "--manifest-path"])
         .arg(root.join("Cargo.toml"))
@@ -115,6 +113,10 @@ fn build(root: &Path, target_dir: &Path, target: &str, engine_file: &Path) -> Re
     }
 }
 
+fn builds_with_zig(target: &str) -> bool {
+    target.contains("linux") || std::env::consts::OS != "macos"
+}
+
 fn require_cross_toolchain() -> Result<(), String> {
     let runs = |command: &mut Command| command.stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success());
     let zig = runs(Command::new("zig").arg("version"));
@@ -129,7 +131,7 @@ fn require_cross_toolchain() -> Result<(), String> {
     if !zigbuild {
         missing.push_str("  ✗ cargo-zigbuild\n    install: cargo install cargo-zigbuild\n");
     }
-    Err(format!("the Linux files cross-compile with zig.\n\nMissing:\n{missing}\nThen run cargo xtask dist again."))
+    Err(format!("the files for other machines cross-compile with zig.\n\nMissing:\n{missing}\nThen run cargo xtask dist again."))
 }
 
 fn rustup_cargo() -> Command {

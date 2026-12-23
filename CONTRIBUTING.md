@@ -4,7 +4,7 @@
 
 - Bun 1.4.4, which runs the engine and the mod
 - Rust stable with `clippy`, which builds the `rulebook` program
-- zig and `cargo-zigbuild`, only to build the Linux programs on a Mac
+- zig and `cargo-zigbuild`, to build the programs of other machines, and on Linux every program
 
 ## Layout
 

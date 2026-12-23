@@ -17,8 +17,8 @@ env:
 
 jobs:
   release:
-    runs-on: macos-26-intel
-    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -62,7 +62,7 @@ jobs:
           version: 0.16.0
           use-cache: false
 
-      - name: Install cargo-zigbuild, which builds the Linux programs with zig
+      - name: Install cargo-zigbuild, which builds the programs with zig
         run: |
           echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
           echo "ZIG_LOCAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
