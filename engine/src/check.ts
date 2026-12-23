@@ -40,6 +40,7 @@ type CheckOptions = {
   readonly previous?: string | undefined
   readonly imported: () => Promise<ReadonlySet<string>>
   readonly call?: Call
+  readonly roles?: readonly string[]
   readonly skip?: readonly string[]
 }
 
@@ -104,7 +105,7 @@ export async function checkFile(settings: Settings, rules: readonly LoadedRule[]
   const configured = ruleTest || (!isMessage && isPrompt(settings, file))
   const isMemory = !isMessage && isClaudeMd(file)
   const imported = !isMessage && !(configured && isMemory) && isMarkdown(file) && existsSync(file) && (await options.imported()).has(realpathSync(file))
-  const covered = rules.filter((rule) => inScope(rule, options) && covers(rule, path, configured || imported))
+  const covered = rules.filter((rule) => inScope(rule, options) && covers(rule, path, configured || imported, options.roles))
   const linted = !isMessage && !ruleTest ? coveringLinters(settings.linters.filter((name) => !isSkipped(options.skip, name)), settings.programs, file, text, settings.root) : []
   const isSource = !isMessage && isRulebookSource(settings, file)
   const isScript = isSource && file.endsWith('.ts')
@@ -227,8 +228,8 @@ async function within<T>(timeout: number, run: (deadline: AbortSignal) => Promis
   }
 }
 
-function covers(rule: LoadedRule, path: string, isPrompt: boolean): boolean {
-  return rule.level !== 'off' && (rule.files === undefined ? isPrompt : matches(rule.files, path))
+function covers(rule: LoadedRule, path: string, isPrompt: boolean, roles: readonly string[] = []): boolean {
+  return rule.level !== 'off' && (rule.roles === undefined || rule.roles.some((role) => roles.includes(role))) && (rule.files === undefined ? isPrompt : matches(rule.files, path))
 }
 
 function inScope(rule: LoadedRule, { scope, skip }: CheckOptions): boolean {
@@ -293,11 +294,11 @@ function unmatchedLines(before: readonly string[], after: readonly string[]): nu
 
 export async function exampleReports(settings: Settings, rules: readonly LoadedRule[], only?: ReadonlySet<string>): Promise<readonly FileReport[]> {
   const reports: FileReport[] = []
-  const commandRules = rules.filter((rule) => rule.kind === 'static' && rule.level !== 'off' && covers(rule, COMMAND, false))
   for (const rule of rules) {
     if (rule.kind !== 'static' || rule.examples === undefined || (only !== undefined && !only.has(rule.source))) continue
     const { examples } = rule
     if (examples.valid.length === 0 && examples.invalid.length === 0) continue
+    const commandRules = rules.filter((other) => covers(other, COMMAND, false, rule.roles))
     const source = readFileSync(rule.source, 'utf8').split('\n')
     const lineOf = (key: 'valid' | 'invalid', example: string): number => {
       const start = Math.max(0, source.findIndex((line) => line.startsWith(`${key}:`)))

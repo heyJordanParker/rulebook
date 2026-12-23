@@ -34,7 +34,7 @@ type Answerer = {
 const QUESTIONS: Readonly<Record<Question, Answerer>> = {
   call: {
     root: (input) => callRoot(callOf(input)),
-    answer: (input, root) => checkToolCall(callOf(input), root, severitiesOf(input)),
+    answer: (input, root) => checkToolCall(callOf(input), root, severitiesOf(input), rolesOf(input)),
   },
   text: {
     root: (input) => {
@@ -43,7 +43,7 @@ const QUESTIONS: Readonly<Record<Question, Answerer>> = {
     },
     answer: async (input, root) => {
       const text = textOf(input)
-      return recorded(await checkText(text, root, severitiesOf(input)), { session: text.session, subject: text.name, root })
+      return recorded(await checkText(text, root, severitiesOf(input), rolesOf(input)), { session: text.session, subject: text.name, root })
     },
   },
   record: {
@@ -63,7 +63,7 @@ const QUESTIONS: Readonly<Record<Question, Answerer>> = {
       const cwd = cwdOf(input)
       return projectRoot(cwd, cwd)
     },
-    answer: (input, root) => checkStop(stopOf(input), root, severitiesOf(input)),
+    answer: (input, root) => checkStop(stopOf(input), root, severitiesOf(input), rolesOf(input)),
   },
   approve: {
     root: (input) => {
@@ -115,24 +115,24 @@ export async function answer(question: Question, input: unknown, root: string | 
   return root === undefined ? {} : QUESTIONS[question].answer(input, root)
 }
 
-async function checkText({ name, text, cwd, call }: Text, root: string, severities: Severities): Promise<EditAnswer> {
+async function checkText({ name, text, cwd, call }: Text, root: string, severities: Severities, roles: readonly string[]): Promise<EditAnswer> {
   const settings = await loadSettings(cwd, root)
   const { rules } = await loadRules(settings)
-  const report = await checkFile(settings, withSeverities(rules, severities), name, text, { scope: 'edit', imported: async () => new Set(), ...(call === undefined ? {} : { call }) })
+  const report = await checkFile(settings, withSeverities(rules, severities), name, text, { scope: 'edit', imported: async () => new Set(), roles, ...(call === undefined ? {} : { call }) })
   return editAnswer(report)
 }
 
-async function checkToolCall(call: Call, root: string, severities: Severities): Promise<EditAnswer | null> {
-  if (EDIT_TOOLS.has(call.tool)) return recorded(await checkEdit(call, root, severities), { session: call.session, subject: editSubject(call, root), root })
+async function checkToolCall(call: Call, root: string, severities: Severities, roles: readonly string[]): Promise<EditAnswer | null> {
+  if (EDIT_TOOLS.has(call.tool)) return recorded(await checkEdit(call, root, severities, roles), { session: call.session, subject: editSubject(call, root), root })
   const name = await messageOf(call, root)
   if (name === undefined) return null
   const text = { name, text: messageText(name, call.input), cwd: call.cwd, call }
-  return recorded(await checkText(text, root, severities), { session: call.session, subject: name === COMMAND ? text.text : name, root })
+  return recorded(await checkText(text, root, severities, roles), { session: call.session, subject: name === COMMAND ? text.text : name, root })
 }
 
-async function checkStop({ call, reply }: Stop, root: string, severities: Severities): Promise<EditAnswer> {
+async function checkStop({ call, reply }: Stop, root: string, severities: Severities, roles: readonly string[]): Promise<EditAnswer> {
   const { cwd, session } = call
-  const checked = async (name: string, text: string) => recorded(await checkText({ name, text, cwd, call }, root, severities), { session, subject: name, root })
+  const checked = async (name: string, text: string) => recorded(await checkText({ name, text, cwd, call }, root, severities, roles), { session, subject: name, root })
   const replied = reply === undefined ? undefined : await checked(REPLY, reply)
   if (replied?.refuse !== undefined) return replied
   const steps = finishText(session, root)
@@ -244,6 +244,13 @@ function severitiesOf(input: unknown): Severities {
   return rules as Severities
 }
 
+function rolesOf(input: unknown): readonly string[] {
+  const roles = isRecord(input) ? input.roles : undefined
+  if (roles === undefined) return []
+  if (!isStrings(roles)) throw new Error('"roles" lists the names of the roles the session holds, such as ["builder"].')
+  return roles
+}
+
 async function listRules(cwd: string, root: string): Promise<unknown> {
   const settings = await loadSettings(cwd, root)
   await loadRules(await loadSettings(root, root))
@@ -258,11 +265,12 @@ async function listRules(cwd: string, root: string): Promise<unknown> {
     sources: [...new Set([globalConfigFile(), join(root, CONFIG_FILE), ...folders.flatMap((folder) => folder.settings.configs.flatMap((config) => [config.file, ...Object.values(config.plugins)]))])],
     folders: folders.map((folder) => ({
       path: folder.path,
-      rules: folder.rules.flatMap(({ id, description, level, metadata, files = folder.settings.files }) => (level === 'off' ? [] : [{
+      rules: folder.rules.flatMap(({ id, description, level, metadata, roles, files = folder.settings.files }) => (level === 'off' ? [] : [{
         id,
         description,
         severity: severityOf(level),
         metadata,
+        ...(roles === undefined ? {} : { roles }),
         isEverywhere: files.some((glob) => glob === (folder.path === '' ? '**' : `${folder.path}/**`) || glob.startsWith('@')),
         files: regExpsOf(files),
       }])),

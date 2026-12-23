@@ -82,7 +82,7 @@ git config hook.rulebook.event pre-commit
 git config hook.rulebook.command "rulebook check --staged"
 ```
 
-CI is another. `rulebook init --ci` writes `.github/workflows/rulebook.yml`, which runs `bunx @cmodjs/rulebook@<version> check --skip=agentic --ci=origin/<base branch>` on every pull request, with the version that wrote it. `--ci=<base>` checks the whole project, and also fails on each rule that is weaker than at the commit where the branch left `<base>`: a rule deleted, turned down or off, made `manual`, covering fewer files, or no longer flagging an invalid example it flagged there. A config's `rules` setting with a `reason` lets the change through as a warning, for the person who reviews it:
+CI is another. `rulebook init --ci` writes `.github/workflows/rulebook.yml`, which runs `bunx @cmodjs/rulebook@<version> check --skip=agentic --ci=origin/<base branch>` on every pull request, with the version that wrote it. `--ci=<base>` checks the whole project, and also fails on each rule that is weaker than at the commit where the branch left `<base>`: a rule deleted, turned down or off, made `manual`, covering fewer files, checking fewer roles, or no longer flagging an invalid example it flagged there. A config's `rules` setting with a `reason` lets the change through as a warning, for the person who reviews it:
 
 ```ts
 rules: { 'app/block-todo': { severity: 'warn', reason: 'notes keep TODO lists' } }

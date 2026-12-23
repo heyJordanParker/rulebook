@@ -16,7 +16,7 @@
         "@ast-grep/lang-yaml": "0.0.6",
         "@ast-grep/napi": "0.51.1",
         "@biomejs/biome": "2.6.4",
-        "@cmodjs/core": "20.21.9",
+        "@cmodjs/core": "33.12.2",
         "diff": "9.0.0",
         "marked": "15.0.0",
         "oxlint": "1.86.0",
@@ -103,7 +103,7 @@
 
     "@cacheable/utils": ["@cacheable/utils@2.5.0", "", { "dependencies": { "hashery": "^1.5.1", "keyv": "^5.6.0" } }, "sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA=="],
 
-    "@cmodjs/core": ["@cmodjs/core@20.21.9", "", { "dependencies": { "bun-types": "^1.4.2", "json-schema-to-ts": "^3.1.1" } }, "sha512-YlDr4EmdOZf2MnGbWgEjSlBsor/owBuvSSZlYB1nE73gTID+Lpq/9E/swKSHQIVMXikeI18lJyhV1oeqOMm98w=="],
+    "@cmodjs/core": ["@cmodjs/core@33.12.2", "", { "dependencies": { "bun-types": "^1.4.2", "json-schema-to-ts": "^3.1.1" } }, "sha512-hwZsmmKn7fKzTDFFU++GK2rrKB0D0WVj6FGPbc543u9Trs0ia7hPxLekIJ+Op4VLqHTlpnWlRzOpSHunuY4Z5Q=="],
 
     "@csstools/css-calc": ["@csstools/css-calc@3.4.3", "", { "peerDependencies": { "@csstools/css-parser-algorithms": "^4.0.2", "@csstools/css-tokenizer": "^4.0.2" } }, "sha512-iex20d8CHVkyvg6B7UKV7uHnI2Bqo9g+EFfT9E0y+GvTvhZ/DwONJ+9aKb1dlqm0ZiGsL5RXjp0fCoJYnkeDjA=="],
 
