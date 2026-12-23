@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
 import { chmodSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { edit, existingLineLands, home, NO_LINTERS_PATH, OWN_TSC, project, rulebook, useLinterProject, withLinters, write } from './linter-project.ts'
+import { edit, existingLineLands, home, NO_LINTERS_PATH, OWN_TSC, project, rulebook, stopped, useLinterProject, withLinters, write } from './linter-project.ts'
 
 setDefaultTimeout(120_000)
 useLinterProject()
@@ -60,14 +60,22 @@ test("biome checks a write's formatting and import order the way biome check doe
   expect(run.stdout).toContain("4  error  biome/format                         The file breaks Biome's formatting, and Biome's first change is on this line.")
 })
 
-test('biome checks a write when the first start of its server gives up, as it does on a busy machine', () => {
+test('biome checks a write when the first start of its server gives up, as it does on a busy machine, and leaves no server running', async () => {
   withLinters('biome')
   write(join(project, 'biome.json'), '{ "linter": { "rules": { "suspicious": { "noDebugger": "error" } } } }\n')
   const program = join('node_modules', '@biomejs', `cli-${process.platform}-${process.arch}`, 'biome')
-  chmodSync(write(join(project, program), `#!/bin/sh\nif [ ! -e '${home}/started' ]; then touch '${home}/started'; exit 1; fi\nexec '${join(import.meta.dir, '..', program)}' "$@"\n`), 0o755)
+  const biome = join(import.meta.dir, '..', program)
+  // As Biome's lsp-proxy does when its server is slow: it starts the server, gives up, and leaves it running.
+  chmodSync(write(join(project, program), `#!/bin/sh
+if [ -e '${home}/started' ]; then exec '${biome}' "$@"; fi
+'${biome}' __run_server --stop-on-disconnect --log-path='${home}/logs' >/dev/null 2>&1 &
+echo $! > '${home}/started'
+exit 1
+`), 0o755)
   const answer = edit('Write', { file_path: join(project, 'src', 'app.ts'), content: 'debugger;\n' })
   expect(answer.failures).toEqual([])
   expect(answer.refuse).toContain('1  error  biome/suspicious/noDebugger')
+  await stopped(Number(readFileSync(join(home, 'started'), 'utf8')))
 })
 
 test('a typescript with no language server gives its reason after one start', () => {
