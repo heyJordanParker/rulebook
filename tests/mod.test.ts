@@ -169,6 +169,21 @@ test("a rule that packages/a/rulebook.config.ts turns on reaches the agent with 
   expect(await read(tested, '/work/packages/a/x.md')).toEqual({ note: 'Rules for packages/a/x.md:\n- State a claim only once you checked it.' })
 })
 
+test("a session whose project folder was renamed reads the rules of the folder it works in, and one that only works elsewhere keeps its project's", async () => {
+  const folders = new Set(['/work/old'])
+  const tested = serving({ rules: ({ cwd }: Input) => ({ ...LISTING, root: cwd }) }, { projectRoot: '/work/old', files: { '/work/new/CLAUDE.md': 'A fact.\n' } })
+  tested.fakes.fs.exists = async (path: string) => folders.has(path)
+  await tested.raise.beforeSessionStart({ source: 'startup' })
+  await tested.moveTo('/work/old', '/tmp')
+  await tested.add({ type: Prompt, text: 'Read the docs' })
+  await tested.raise.beforeToolCall({ name: 'Read', input: { file_path: '/work/old/CLAUDE.md' } })
+  expect(asked(tested, 'rules').map(({ input }) => input.cwd)).toEqual(['/work/old'])
+  folders.clear()
+  await tested.moveTo('/work/old', '/work/new')
+  expect(await read(tested, '/work/new/CLAUDE.md')).toEqual({ note: "Rules for CLAUDE.md:\n- Don't state a Fact the code contradicts." })
+  expect(asked(tested, 'rules').map(({ input }) => input.cwd)).toEqual(['/work/old', '/work/new'])
+})
+
 test('a subagent gets the session-start rules as it starts, and the file rules on its own first read', async () => {
   const tested = serving({ rules: LISTING }, { projectRoot: '/work', files: FILES })
   await tested.raise.beforeSessionStart({ source: 'startup' })

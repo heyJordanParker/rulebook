@@ -132,14 +132,21 @@ test("the rulebook server answers call, stop, and rules with the same JSON a fre
   expect(await ask('rules', { cwd: project })).toEqual({ status: 200, answer: rulebook(['inspect', 'rules'], '') })
 })
 
-test('the rulebook server records nothing for a tool result whose folder was removed, as when the command removed its own worktree', async () => {
-  const worktree = join(home, 'worktree')
-  mkdirSync(worktree)
-  Bun.spawnSync(['git', 'init', '-q'], { cwd: worktree })
-  rmSync(worktree, { recursive: true })
-  const result = { tool_name: 'Bash', tool_input: { command: 'git worktree remove .' }, cwd: worktree, session_id: 'gone', success: true, output: '' }
-  expect(await ask('record', result)).toEqual({ status: 200, answer: {} })
-  expect(rulebook(['record'], JSON.stringify(result), project, ASK)).toEqual({})
+test('a session whose folder was removed keeps the rules of the nearest folder above it, and a write those of its own file', async () => {
+  const removed = join(project, 'worktrees', '1', 'src')
+  const line = `Run it ${EM_DASH} now.`
+  write(join(project, 'rulebook.config.ts'), "export default { rules: { 'global/block-em-dashes': { files: ['**', '@reply', '@inbox'] } } }\n")
+  const questions = [
+    ['call', written(join(project, 'notes.md'), `${line}\n`, removed)],
+    ['stop', { cwd: removed, reply: line }],
+    ['text', { cwd: removed, name: '@inbox', text: line }],
+  ] as const
+  for (const [question, input] of questions) {
+    const { status, answer } = await ask(question, input)
+    expect({ question, status, refuse: (answer as { refuse?: string }).refuse }).toEqual({ question, status: 200, refuse: expect.stringContaining('global/block-em-dashes') })
+  }
+  expect(await ask('rules', { cwd: removed })).toEqual(await ask('rules', { cwd: project }))
+  expect(await ask('record', { tool_name: 'Bash', tool_input: { command: 'git worktree remove .' }, cwd: removed, session_id: 'gone', success: true, output: '' })).toEqual({ status: 200, answer: {} })
 })
 
 test("the rulebook server answers text with each rule that covers the message's @-name, and a rule severity the question sends wins", async () => {
