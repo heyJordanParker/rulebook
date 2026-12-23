@@ -77,8 +77,8 @@ none
 | --- | --- | --- | --- | --- |
 | Today | 165 to 248 | 574 s | 3 | not checked |
 | Revision 1's split, before its last changes | 405 to 461 | 224 s | 2 | not checked |
-| Revision 1 | 278 | 83 s | 0 | 0 |
-| This revision | 256 | 51 s | 0 | 0 |
+| Revision 1 | 288 to 343 | 71 to 79 s | 0 | one Biome server, once |
+| This revision | 220 and 256 | 41 s and 51 s | 0 | 0 |
 | This revision, two suites at once | 271 | 60 s and 64 s | 0 | 0 |
 | This revision, three suites at once | 235 | 92 s, 93 s, and 95 s | 1 | 0 |
 
