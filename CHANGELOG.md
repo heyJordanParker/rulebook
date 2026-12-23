@@ -6,6 +6,7 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ### Changed
 - An agent reads what to do about a wrong rule. It leaves undone only the part the rule refuses by mistake, and reports the rule to its owner with the refused call. Before, some agents wrote other words to pass the rule and told nobody. Name each rule's owner in your CLAUDE.md.
+- `rulebook/duplicate-instructions` tells agents exactly what it reports: a paragraph that repeats in one Prompt, or from an instruction file above it. It reports the same repeats as before.
 
 ### Fixed
 - Biome checks a write even when its server starts slowly, as it does on a busy computer. Before, the check failed, and the server could keep running afterwards.
