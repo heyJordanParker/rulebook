@@ -1,6 +1,7 @@
 import type { ViewInit } from '../../node_modules/@cmodjs/core/mod.js'
 import { Box, Text } from '../../node_modules/@cmodjs/core/ui/elements.js'
-import type { RulebookState, Report } from '../state.js'
+import type { RulebookReport } from '../../types/index.js'
+import type { RulebookState } from '../state.js'
 
 export const resultsView: ViewInit<RulebookState> = {
   id: 'results',
@@ -14,7 +15,7 @@ export const resultsView: ViewInit<RulebookState> = {
   },
 }
 
-function Results({ reports, failures }: { readonly reports: readonly Report[]; readonly failures: readonly string[] }): JSX.Element {
+function Results({ reports, failures }: { readonly reports: readonly RulebookReport[]; readonly failures: readonly string[] }): JSX.Element {
   const findings = reports.flatMap((report) => report.findings)
   const errors = findings.filter(({ level }) => level === 'error').length
   const flagged = reports.filter((report) => report.findings.length > 0 || report.failures.length > 0)
