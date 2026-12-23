@@ -29,6 +29,11 @@ export function stopBiome(home: string): void {
   Bun.spawnSync(['pkill', '-f', `biome __run_server .*${home}/`])
 }
 
+// Resolves once the program has ended. A program that never ends fails its test at the test's own time limit.
+export async function stopped(pid: number): Promise<void> {
+  while (Bun.spawnSync(['kill', '-0', String(pid)]).exitCode === 0) await Bun.spawn(['ps', '-p', String(pid)], { stdout: 'ignore' }).exited
+}
+
 export function write(file: string, text: string): string {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, text)
