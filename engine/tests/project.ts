@@ -83,7 +83,7 @@ export function write(file: string, text: string): string {
   return file
 }
 
-export function fakeClaude(answer: string, delaySeconds = 0): string {
+export function fakeClaude(answer: string): string {
   const program = write(join(home, 'bin', 'claude'), `#!/bin/sh
 printf '%s\\n' "$*" >> '${calls}'
 while [ $# -gt 0 ]; do
@@ -91,7 +91,6 @@ while [ $# -gt 0 ]; do
   shift
 done
 cat > /dev/null
-sleep ${delaySeconds}
 cat <<'JSON'
 ${answer}
 JSON

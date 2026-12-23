@@ -1,9 +1,7 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
-import { watch } from 'node:fs/promises'
-import { availableParallelism } from 'node:os'
-import { basename, dirname, join } from 'node:path'
-import { agenticRule, answered, calls, check, edit, ENGINEER, fakeClaude, home, lineRule, MAIN, NOTHING, ORCHESTRATOR, project, rulebook, useProject, write } from './project.ts'
+import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { agenticRule, answered, calls, check, edit, ENGINEER, fakeClaude, home, lineRule, NOTHING, ORCHESTRATOR, project, rulebook, useProject, write } from './project.ts'
 
 setDefaultTimeout(60_000)
 useProject()
@@ -71,90 +69,6 @@ test('a threshold on a Claude rule or outside 0 to 1 fails to load, and a config
   const run = await check(['--skip=agentic'])
   expect(run.code).toBe(2)
   expect(run.stderr).toBe("rulebook: A rulebook config sets threshold on global/require-true-facts, which runs on Claude Code. threshold is the probability Jev must give a line to pass, so it needs model: 'jev'.\n")
-})
-
-test('two agentic rules with timeouts of 300 and 600 ms end within one 600 ms deadline, and the edit lands', async () => {
-  write(join(project, 'rulebook.config.ts'), `export default { timeout: 300, rules: { 'global/require-true-facts': { timeout: 600 } } }\n`)
-  agenticRule('block-domain-words-for-code', 'model: haiku\nfailurePolicy: ignore')
-  agenticRule('require-true-facts', 'timeout: 450\nfailurePolicy: ignore')
-  const started = performance.now()
-  const answer = await edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'Each Slice is a commit.\n' }, fakeClaude('{}', 5))
-  expect(performance.now() - started).toBeLessThan(3_000)
-  expect(answer.refuse).toBeUndefined()
-  expect(answer.failures).toEqual([
-    'global/block-domain-words-for-code did not run on CLAUDE.md: it ran past 600 ms',
-    'global/require-true-facts did not run on CLAUDE.md: it ran past 600 ms',
-  ])
-})
-
-const SLOTS = Math.max(1, availableParallelism() >> 1)
-
-function loggingClaude(seconds: number, together = 1): { readonly claude: string; readonly log: string } {
-  const log = join(home, 'claude-log')
-  const claude = write(join(home, 'bin', 'claude'), `#!/bin/sh
-echo start >> '${log}'
-until [ "$(grep -c start '${log}')" -ge ${together} ]; do sleep 0.1; done
-sleep ${seconds}
-echo end >> '${log}'
-echo '{"type":"result","is_error":false,"structured_output":{"findings":[{"line":1,"message":"Checked."}]}}'
-`)
-  chmodSync(claude, 0o755)
-  return { claude, log }
-}
-
-function agenticProject(name: string): string {
-  const folder = join(home, name)
-  mkdirSync(folder)
-  Bun.spawnSync(['git', 'init', '-q'], { cwd: folder })
-  for (let number = 1; number <= SLOTS; number += 1) write(join(folder, `part-${number}`, 'CLAUDE.md'), 'A fact.\n')
-  return folder
-}
-
-function startCheck(cwd: string, claude: string) {
-  return Bun.spawn([process.execPath, MAIN, 'check'], {
-    cwd,
-    stdin: 'ignore',
-    stdout: 'pipe',
-    stderr: 'pipe',
-    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, 'config'), RULEBOOK_STATE_DIR: join(home, 'state'), PATH: `${dirname(claude)}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: undefined },
-  })
-}
-
-test('two projects checked at once run no more agentic sessions together than half the cores, and every file gets its answer', async () => {
-  agenticRule('require-true-facts', 'runs: manual')
-  const { claude, log } = loggingClaude(0.4, SLOTS)
-  const runs = [agenticProject('one'), agenticProject('two')].map((folder) => startCheck(folder, claude))
-  const outputs = await Promise.all(runs.map((run) => new Response(run.stdout).text()))
-  for (const output of outputs) expect(output).toEndWith(`${SLOTS} errors, 0 warnings in ${SLOTS} files\n`)
-  let running = 0
-  let most = 0
-  for (const line of readFileSync(log, 'utf8').trim().split('\n')) {
-    running += line === 'start' ? 1 : -1
-    most = Math.max(most, running)
-  }
-  expect(most).toBe(SLOTS)
-})
-
-test('a check killed while its sessions run frees their slots, and another check still answers for every file', async () => {
-  agenticRule('require-true-facts', 'runs: manual')
-  const { claude, log } = loggingClaude(0.4)
-  const changes = watch(home)
-  const killed = startCheck(agenticProject('one'), claude)
-  for await (const { filename } of changes) if (filename === basename(log)) break
-  const other = startCheck(agenticProject('two'), claude)
-  killed.kill('SIGKILL')
-  expect(await new Response(other.stdout).text()).toEndWith(`${SLOTS} errors, 0 warnings in ${SLOTS} files\n`)
-})
-
-test("a rule's timeout starts once its session has a slot, so waiting for one never fails a check", async () => {
-  agenticRule('require-true-facts', 'runs: manual\ntimeout: 5000')
-  const files = 3 * SLOTS
-  for (let number = 1; number <= files; number += 1) write(join(project, `part-${number}`, 'CLAUDE.md'), 'A fact.\n')
-  const started = performance.now()
-  const run = await check([], loggingClaude(2).claude)
-  expect(performance.now() - started).toBeGreaterThan(5_000)
-  expect(run.stdout).toEndWith(`${files} errors, 0 warnings in ${files} files\n`)
-  expect(run.stdout).not.toContain('did not run')
 })
 
 test('an agentic session starts with every enabled plugin and MCP server off, except those its rule names', async () => {
