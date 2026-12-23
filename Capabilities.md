@@ -11,11 +11,20 @@
 - A developer can fail a pull request that weakens a rule without a reason.
 - A developer can let one refused call through once.
 - A developer can see how often each rule fired.
+- A developer can see how long each check takes. (not built)
+- A developer can keep a slow rule out of an agent's writes.
+- A developer can set how long a check may take.
+- A developer can ban comments that switch a rule off.
 - A developer can use the same rules in every agent harness rulebook hooks.
 - A rule author can write a rule as a pattern, a script, or a check an agent runs.
+- A rule author can have Jev check a rule in place of Claude.
+- A rule author can check any file, in any language.
+- A rule author can compare a file with what it held before the write.
+- A rule author can choose whether a rule refuses a write or only warns.
 - A rule author can turn a rule on for one folder, one project, or every project.
 - A rule author can turn a rule on for only the agents that hold a role.
 - A rule author can name what a rule found in its message and its fix.
 - A rule author can prove a rule with the examples it must flag and the ones it must leave alone.
 - A mod author can set which rules check each session.
+- A mod author can have rules check the messages their mod sends.
 - A mod author can read the results of a `/rulebook` run, and hear when they change.

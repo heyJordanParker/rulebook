@@ -1,9 +1,9 @@
 # Every model check on the computer shares one limit
 
 ## Problem
-Jordan wants "5 gigs of ram or 200% CPU" gone from the Mac that runs every session (#th_xgqydsaojyaz). Model checks are part of that load. `rulebook check` starts one Claude Code for each agentic rule and file, all at once, and each loads every plugin and mod. A whole check starts one for each `CLAUDE.md`: 19 in cmod and 60 in dent. An agent's edit starts none, because the only agentic rule in the global config, `require-true-facts`, is `runs: manual`.
+Jordan wants "5 gigs of ram or 200% CPU" gone from the Mac that runs every session (#th_xgqydsaojyaz). Model checks are part of that load. `rulebook check` starts one Claude Code for each agentic rule and file, all at once, and each loads every plugin and mod. A whole check starts one for each `CLAUDE.md`: 19 in cmod and 60 in the largest project. An agent's edit starts none, because the only agentic rule in the global config, `require-true-facts`, is `runs: manual`.
 
-**Where the 12 at 13:16Z on 12-22 came from: several runs side by side.** An agent checked every project before a shared rule change, 3 projects at a time. At that moment dent's run (13:13:35 to 13:21:44) and php-sharp's (from 13:14:21) were going, beside one of rulebook or totalrecall, and a separate php-sharp check ended at 13:15:48. dent is the only one with many `CLAUDE.md` files. The process list doesn't say which run owned each session.
+**Where the 12 at 13:16Z on 12-22 came from: several runs side by side.** An agent checked every project before a shared rule change, 3 projects at a time. At that moment the largest project's run (13:13:35 to 13:21:44) and a second project's (from 13:14:21) were going, beside one of rulebook or totalrecall, and a separate check of that second project ended at 13:15:48. The largest project is the only one with many `CLAUDE.md` files. The process list doesn't say which run owned each session.
 
 **How often runs overlap,** from every Claude Code transcript on this Mac over three days: 94 whole-project check commands, and 18 of them started while another was going, up to 4 at once. 4 commands also ran 3 to 5 projects in parallel inside themselves, and each counts once here. So a limit inside one run misses the real case.
 
@@ -58,7 +58,7 @@ The real rule with its own model, Sonnet, on six of cmod's `CLAUDE.md` files. On
 - **The limit does most of the work.** The light start saves 14% of the memory here. Its larger gain is processes: one git per check instead of nine, and no ssh or login shell, counted on a one-line Haiku check.
 - **Why half the cores, 6 here:** six light checks use 1.1 GB and about a third of one core, about a fifth of the 5 GB Jordan named, and that stays the most however many projects are checked.
 - **Why not 2:** it saves 0.6 GB and takes 1.8 times as long.
-- **What it costs:** at the measured pace, dent's 60 checks take about 10 minutes with 6 slots and about 18 with 2. dent's whole check took 489 s and 467 s today, with other runs beside it. So a dent check gets about 2 minutes longer, and a before-and-after pair about 4. Projects with 6 files or fewer don't wait when they run alone.
+- **What it costs:** at the measured pace, the largest project's 60 checks take about 10 minutes with 6 slots and about 18 with 2. Its whole check took 489 s and 467 s today, with other runs beside it. So that check gets about 2 minutes longer, and a before-and-after pair about 4. Projects with 6 files or fewer don't wait when they run alone.
 - **500 MB is dropped.** It came from the ask, with no reason given, and two checks of the real rule already pass it.
 
 ### Changes
@@ -86,10 +86,10 @@ Rejected:
 - **A killed run:** the test kills one of the two with `kill -9`, and the other still answers for all 12 files.
 - **The timeout:** a rule whose timeout is longer than one session and shorter than the wait passes on every file.
 - **The start:** a test reads the arguments. Every enabled plugin is `false`, and a rule with `agent: <plugin>:<agent>` keeps its plugin.
-- **The real program:** `rulebook check` runs in cmod and dent at the same time, sampled every second.
+- **The real program:** `rulebook check` runs in cmod and the largest project at the same time, sampled every second.
 - **The answers:** `require-true-facts` flags one planted false Fact 3 times of 3, before and after.
 
 ## Done when
-- With cmod and dent checked at the same time on this Mac, at most 6 model checks run at once and use under 1.5 GB together, shown by the sampled run. 1.5 GB is the measured 1.1 GB plus room for longer files.
+- With cmod and the largest project checked at the same time on this Mac, at most 6 model checks run at once and use under 1.5 GB together, shown by the sampled run. 1.5 GB is the measured 1.1 GB plus room for longer files.
 - Those checks start no ssh and no login shell, and one git each, shown by the same run.
 - Every `CLAUDE.md` in both projects gets its answer, and the planted false Fact is flagged.

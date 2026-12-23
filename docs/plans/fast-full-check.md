@@ -2,23 +2,23 @@
 
 ## Problem
 
-An agent that changes a rule, Skill, or CLAUDE.md every project loads owes a `rulebook check` in each of 13 projects, before and after the change. One pass took about 29 minutes, 18 of them on PHP#, so the agent finishes without the answer. constructor waits for the same check on every push, 67 to 86 s. The PHP# result is 126 MB, so its errors cannot be read.
+An agent that changes a rule, Skill, or CLAUDE.md every project loads owes a `rulebook check` in each of 13 projects, before and after the change. One pass took about 29 minutes, 18 of them on PHP#, so the agent finishes without the answer. Another project waits for the same check on every push, 67 to 86 s. The PHP# result is 126 MB, so its errors cannot be read.
 
-Source: jarvis, #th_ttyypf6r3zrt, with -4ph7pj and -4pwkpj on constructor.
+Source: jarvis, #th_ttyypf6r3zrt, with -4ph7pj and -4pwkpj on a TypeScript project.
 
 Measured on 0.18.6 with `--skip=agentic`, at a load of 120 to 210 on 12 cores:
 
 | Project | Wait | Processor time | Result |
 | --- | --- | --- | --- |
 | PHP#, 60,923 files | 1,075 s | 200 s | 126 MB |
-| constructor, without tsc | 62 to 82 s | 6.3 s | 20 KB |
+| a TypeScript project, without tsc | 62 to 82 s | 6.3 s | 20 KB |
 
-The check runs on one thread, and the busy Mac gives that thread a part of one core. So the wait is the processor time, stretched. constructor waits for a processor and nothing else. Less processor time is the fix.
+The check runs on one thread, and the busy Mac gives that thread a part of one core. So the wait is the processor time, stretched. The TypeScript project waits for a processor and nothing else. Less processor time is the fix.
 
 Three causes, each found in a profile:
 
 1. `visited` in `engine/src/rules.ts` reads `sourceCode.ast` for every script rule. That parses each file, even for a rule that reads only lines, or that visits nodes the file's language does not have.
-2. `exampleReports` proves every shared rule's examples again in every project. Some of those rules start `cmod board` for each example command, about 6 s of a 19 s constructor run.
+2. `exampleReports` proves every shared rule's examples again in every project. Some of those rules start `cmod board` for each example command, about 6 s of a 19 s run of the TypeScript project.
 3. A finding quotes its whole line. One error in a 22 MB one-line file prints 22 MB.
 
 Also: `importedFiles` tests each file's path against every Prompt glob before it looks at the file's name, 2.4 s of processor time on PHP#. A full run holds the text of every file at once, 2.1 GB on PHP#.
@@ -74,11 +74,11 @@ No write check does more work, and most do less, because a write used the same `
 ## Verification
 
 - `bun test engine/tests/rules.test.ts`: three new tests fail before the change and pass after it.
-- The findings of PHP#, cmod, and constructor are the same before and after, apart from the cut quotes.
+- The findings of PHP#, cmod, and the TypeScript project are the same before and after, apart from the cut quotes.
 
 ## Done when
 
-- `rulebook check --skip=agentic` on constructor, without tsc, uses under 2.5 s of processor time, from 6.3 s.
+- `rulebook check --skip=agentic` on the TypeScript project, without tsc, uses under 2.5 s of processor time, from 6.3 s.
 - The same check on PHP# uses less than half of its 200 s, and prints under 1 MB.
 - Each finding from before is still reported.
 - The change is in the rulebook version that runs on Jordan's Mac.
