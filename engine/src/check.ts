@@ -1,5 +1,4 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { relative, resolve } from 'node:path'
 import { diffArrays } from 'diff'
 import picomatch from 'picomatch/posix'
@@ -7,7 +6,7 @@ import { parseShell, type ParsedShell } from '@cmodjs/core/shell.js'
 import type { Call } from './api.ts'
 import { runAgentic } from './agent.ts'
 import { isClaudeMd, isMarkdown, readClaudeMd } from './claude-md.ts'
-import { COMMAND, FINISH, isInside, type Settings } from './config.ts'
+import { COMMAND, FINISH, homeFolder, isInside, type Settings } from './config.ts'
 import { isJev, runJev } from './jev.ts'
 import { coveringLinters, lintFolder, lintText, projectLinters, type Covering, type ProjectLinter } from './linters.ts'
 import { seconds } from './lsp.ts'
@@ -336,7 +335,7 @@ export function exampleFile(settings: Settings, as: NonNullable<StaticRule['exam
 
 function shellOf(text: string, cwd: string): ParsedShell {
   const shell = parseShell(text)
-  return { ...shell, commands: shell.commands.map((command) => ({ ...command, folder: resolve(cwd, command.folder.replace(/^(~|\$HOME)(?=\/|$)/, homedir())) })) }
+  return { ...shell, commands: shell.commands.map((command) => ({ ...command, folder: resolve(cwd, command.folder.replace(/^(~|\$HOME)(?=\/|$)/, homeFolder())) })) }
 }
 
 type Flag = Omit<Reported, 'isExisting' | 'quote'> & { readonly isWhole?: true }
