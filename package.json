@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun test"
+    "test": "scripts/test.sh"
   },
   "cmod": {
     "program": "rulebook",

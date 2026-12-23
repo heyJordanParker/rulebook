@@ -47,8 +47,12 @@ const BUILT_IN: Pick<LoadedConfig, 'file' | 'plugins' | 'messages'> = {
   messages: { reply: { tools: [], folder: undefined }, finish: { tools: [], folder: undefined }, command: { tools: ['Bash', 'shell_command', 'exec_command'], folder: undefined } },
 }
 
+export function homeFolder(): string {
+  return process.env.HOME || homedir()
+}
+
 export function globalConfigFile(): string {
-  return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'rulebook', CONFIG_FILE)
+  return join(process.env.XDG_CONFIG_HOME || join(homeFolder(), '.config'), 'rulebook', CONFIG_FILE)
 }
 
 export function projectRoot(folder: string, outsideGit: string): string {
@@ -156,7 +160,7 @@ async function configLayers(config: Config, place: Place, root: string, chain: r
 }
 
 function extendedFile({ file, dir }: Place, path: string): string {
-  const target = path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : resolve(dir, path)
+  const target = path === '~' || path.startsWith('~/') ? join(homeFolder(), path.slice(1)) : resolve(dir, path)
   readPaths.add(target)
   if (statSync(target, { throwIfNoEntry: false })?.isFile() !== true) throw new Error(`${file}: extends "${path}", but ${target} is not a file.`)
   return realpathSync(target)
