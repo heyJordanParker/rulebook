@@ -5,7 +5,6 @@ const LINTERS = ['oxlint', '@biomejs/biome', 'stylelint']
 
 const PARSER_FOLDERS = {
   'darwin-arm64': 'prebuild-macOS-ARM64',
-  'darwin-x64': 'prebuild-macOS-X64',
   'linux-arm64': 'prebuild-Linux-ARM64',
   'linux-x64': 'prebuild-Linux-X64',
 } as const

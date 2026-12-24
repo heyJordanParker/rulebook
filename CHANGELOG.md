@@ -4,6 +4,9 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+### Removed
+- rulebook has no program for Intel Macs anymore. It runs on Macs with Apple silicon, and on Linux on arm64 and x64.
+
 ## [0.18.7]
 
 ### Changed

@@ -5,14 +5,9 @@ class Rulebook < Formula
   license "MIT"
 
   on_macos do
-    on_arm do
-      url "https://github.com/heyJordanParker/rulebook/releases/download/v0.18.7/rulebook-darwin-arm64"
-      sha256 "5ab7324d41f74faf3723f8ac87db75f9bb777aec87aad8dee35427892b1c3fa9"
-    end
-    on_intel do
-      url "https://github.com/heyJordanParker/rulebook/releases/download/v0.18.7/rulebook-darwin-x64"
-      sha256 "5d9bc1303bc851430e5bb7a4aaea294308198344c7e0e5d2838f94798470af49"
-    end
+    depends_on arch: :arm64
+    url "https://github.com/heyJordanParker/rulebook/releases/download/v0.18.7/rulebook-darwin-arm64"
+    sha256 "5ab7324d41f74faf3723f8ac87db75f9bb777aec87aad8dee35427892b1c3fa9"
   end
 
   on_linux do

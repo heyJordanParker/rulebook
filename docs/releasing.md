@@ -11,10 +11,10 @@ A push to a `release-<version>` branch publishes that version everywhere: the Cl
 5. Push the branch: `git push origin release-0.18.4`.
 6. Cherry-pick the last commit onto `main` with your next push there, so `main` carries the version too.
 
-The `Release` workflow runs on Linux, where zig builds the macOS programs too. It stops when the four versions differ, the branch is not named after the version, or npm has a newer version, then:
+The `Release` workflow runs on Linux, where zig builds the macOS program too. It stops when the four versions differ, the branch is not named after the version, or npm has a newer version, then:
 
 1. Type-checks the engine, and runs `cargo clippy`, `cargo test`, and `cmod check .`, because CI never saw the picked commits together.
-2. Runs `cmod publish`, which runs `cargo xtask dist` in `cli/` to build `rulebook-darwin-arm64`, `rulebook-darwin-x64`, `rulebook-linux-arm64`, and `rulebook-linux-x64`, writes `SHA256SUMS`, tags `v<version>`, creates the GitHub release with every file attached, and then tags `rulebook--v<version>`.
+2. Runs `cmod publish`, which runs `cargo xtask dist` in `cli/` to build `rulebook-darwin-arm64`, `rulebook-linux-arm64`, and `rulebook-linux-x64`, writes `SHA256SUMS`, tags `v<version>`, creates the GitHub release with every file attached, and then tags `rulebook--v<version>`.
 3. Publishes `engine/` to npm with provenance.
 4. Commits the version's `marketplace.json` and `Formula/rulebook.rb` to `main`, where Claude Code and Homebrew find the newest version. `scripts/update-formula.sh` points the formula at the release's `SHA256SUMS`.
 

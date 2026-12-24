@@ -1,6 +1,6 @@
 # Installation
 
-rulebook is one program, `rulebook`, for macOS and Linux (glibc) on arm64 and x64. It checks files on its own, and each agent harness runs it from a hook.
+rulebook is one program, `rulebook`, for Macs with Apple silicon, and for Linux (glibc) on arm64 and x64. It does not support Intel Macs. It checks files on its own, and each agent harness runs it from a hook.
 
 ## Claude Code, through cmod
 
