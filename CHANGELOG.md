@@ -5,6 +5,7 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 ## [Unreleased]
 
 ### Added
+- `linters: ['bun']` checks the types, mistakes, and format of JavaScript and TypeScript with Bun 1.5.0, which comes with rulebook, so a project needs no TypeScript, Biome, or oxlint for it. It reads `bunfig.toml`, an oxlint or ESLint config, and `tsconfig.json`. Each write starts it, and nothing stays running.
 - `rulebook check --profile-rules` adds a table with the time each rule, linter, and step of the check took, the slowest first. With `--reporter=json` the times are under `profile`.
 
 ### Fixed
@@ -12,6 +13,9 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 - A broken `biome.json` gives Biome's reason at once. Before, the check ran until its time limit.
 
 ### Changed
+- One rulebook server runs on a computer, whatever versions are installed. A newer version ends the older one's server, and an older version asks the newer one. Before, each version ran its own.
+- `biome`, `oxlint`, and `tsc` leave rulebook in a later version. `bun` takes their place.
+- `@cmodjs/rulebook` from npm needs Bun 1.5 or newer.
 - No Biome stays running between writes. rulebook starts the project's own Biome for each write.
 - No rule is on until a config turns it on. `rulebook/no-self-approval`, which refuses an agent's `rulebook approve`, was on in every project, and `recommended` now turns it on. A config that doesn't extend `recommended` keeps it with `rules: { 'rulebook/no-self-approval': 'error' }`.
 - An import loop still refuses the write that closes it, when the project's Biome config turns `noImportCycles` on. Biome's other rules that need the whole project, such as `noUnresolvedImports`, run in `rulebook check` and on a commit, no longer on a write.

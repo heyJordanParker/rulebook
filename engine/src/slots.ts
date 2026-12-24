@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { stateFolder } from './state.ts'
 
 const RETRY_MS = 250
+const TURN_RETRY_MS = 10
 
 let lastInLine: Promise<unknown> = Promise.resolve()
 
@@ -17,6 +18,26 @@ export async function withSlot<T>(run: () => Promise<T>): Promise<T> {
   } finally {
     slot.close()
   }
+}
+
+const turns = new Map<string, Promise<unknown>>()
+
+export function withTurn<T>(file: string, run: () => Promise<T>): Promise<T> {
+  const taken = async (): Promise<T> => {
+    let slot = takeSlot(file)
+    while (slot === undefined) {
+      await Bun.sleep(TURN_RETRY_MS)
+      slot = takeSlot(file)
+    }
+    try {
+      return await run()
+    } finally {
+      slot.close()
+    }
+  }
+  const turn = (turns.get(file) ?? Promise.resolve()).then(taken, taken)
+  turns.set(file, turn.catch(() => undefined))
+  return turn
 }
 
 async function freeSlot(): Promise<Database> {

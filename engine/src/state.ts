@@ -14,6 +14,16 @@ export function stateFolder(): string {
   return process.env.RULEBOOK_STATE_DIR || join(process.env.XDG_STATE_HOME || join(homeFolder(), '.local', 'state'), 'rulebook')
 }
 
+export function savedTypes(folder: string): string {
+  return join(stateFolder(), 'types', folder, 'tsconfig.tsbuildinfo')
+}
+
+export function deleteStaleTypes(): void {
+  const saved = join(stateFolder(), 'types')
+  if (!existsSync(saved)) return
+  for (const path of new Bun.Glob('**/*.tsbuildinfo').scanSync({ cwd: saved, dot: true })) if (!existsSync(join('/', dirname(path)))) rmSync(join(saved, path), { force: true })
+}
+
 export function recorded(answer: EditAnswer, checked: Checked): EditAnswer {
   const blocked = answer.refuse ?? answer.ask
   if (blocked !== undefined && takeApproval(checked.subject)) {

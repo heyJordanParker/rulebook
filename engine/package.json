@@ -15,6 +15,9 @@
   "bin": {
     "rulebook": "src/main.ts"
   },
+  "engines": {
+    "bun": ">=1.5.0"
+  },
   "exports": {
     ".": "./src/api.ts"
   },
@@ -45,6 +48,7 @@
     "@biomejs/biome": "2.6.4",
     "@cmodjs/core": "33.12.2",
     "diff": "9.0.0",
+    "ignore": "7.0.18",
     "marked": "15.0.0",
     "oxlint": "1.86.0",
     "picomatch": "4.0.7",
