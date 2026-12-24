@@ -44,10 +44,11 @@ export async function bunFolder(program: Program, folder: string, root: string, 
   const data = files.filter((file) => DATA.includes(extname(file)))
   const [linted, checked, formatted] = await Promise.all([
     scripts.length === 0 ? [] : run(program, ['lint', '--no-script', '--all', '--format', 'json', '--no-error-on-unmatched-pattern', '.'], folder, undefined, timeout, [0, 1]).then(({ stdout }) => lintFindings(folder, root, stdout)),
-    Promise.all([...projects].map(async (project) => typeFindings(project, await run(program, ['check', '--no-script', '--build', '--no-pretty', '--all'], project, undefined, timeout, [0, 1])))),
+    Promise.all([...projects].map((project) => typesOfProject(program, project, ['--build'], timeout))),
     formatOfFiles(program, folder, root, data, timeout),
   ])
-  return [...linted, ...withoutKnownUnused(checked.flat(), linted), ...formatted]
+  const unparsed = new Set(linted.flatMap(({ file, rule }) => (rule === 'bun/syntax' ? [file] : [])))
+  return [...linted, ...withoutKnownUnused(checked.flat().filter(({ file }) => !unparsed.has(file)), linted), ...formatted]
 }
 
 async function lintOfText(program: Program, folder: string, root: string, file: string, text: string, timeout: number): Promise<readonly LinterFinding[]> {
@@ -147,10 +148,36 @@ async function typesOfText(program: Program, root: string, file: string, text: s
     const from = join(copy, relative(base, project))
     const saved = savedTypes(project)
     mkdirSync(dirname(saved), { recursive: true })
-    const found = typeFindings(from, await run(program, ['check', '--no-script', '--incremental', '--no-pretty', '--all', '--tsBuildInfoFile', saved], from, undefined, timeout, [0, 1]))
     const written = join(copy, relative(base, file))
+    const found = await typesOfProject(program, from, ['--incremental', '--tsBuildInfoFile', saved], timeout, written)
     return found.filter((finding) => finding.file === written).map((finding) => ({ ...finding, file, message: finding.message.replaceAll(copy, base) }))
   })
+}
+
+async function typesOfProject(program: Program, project: string, args: readonly string[], timeout: number, written?: string): Promise<readonly LinterFinding[]> {
+  const check = async (...flags: readonly string[]) => typeFindings(project, await run(program, ['check', '--no-script', '--no-pretty', '--all', ...flags], project, undefined, timeout, [0, 1]))
+  const { findings, stopped } = await check(...args)
+  if (stopped === undefined) return findings
+  const broken = new Set(findings.map(({ file }) => file))
+  if (broken.size === 0 || [...broken].some((file) => !SCRIPTS.includes(extname(file)))) throw new Error(stopped)
+  if (written !== undefined && broken.has(written)) return findings
+  if ([...broken].some(declaresGlobals)) {
+    if (written === undefined) return findings
+    throw new Error(stopped)
+  }
+  const { stdout } = await run(program, ['check', '--no-script', '--build', '--listFilesOnly'], project, undefined, timeout, [0, 1])
+  const real = realpathSync(project)
+  const parsed = stdout.split('\n').flatMap((line) => (isAbsolute(line) && !line.includes('/node_modules/') ? [join(project, relative(real, line))] : [])).filter((file) => !broken.has(file))
+  if (written !== undefined && !parsed.includes(written)) return []
+  const named = written === undefined ? parsed : parsed.filter((file) => file === written || declaresGlobals(file))
+  if (named.length === 0) return findings
+  const rest = await check('--no-follow-imports', '--project', TYPES, ...named.map((file) => relative(project, file)))
+  if (rest.stopped !== undefined) throw new Error(rest.stopped)
+  return [...findings, ...rest.findings]
+}
+
+function declaresGlobals(file: string): boolean {
+  return /\.d\.[cm]?ts$/.test(file) || /\bdeclare\s+(global|module)\b/.test(readFileSync(file, 'utf8'))
 }
 
 function linkProject(base: string, copy: string, file: string, text: string): void {
@@ -174,7 +201,7 @@ function linkProject(base: string, copy: string, file: string, text: string): vo
   writeFileSync(pending, text)
 }
 
-function typeFindings(folder: string, { stdout, stderr }: { readonly stdout: string; readonly stderr: string }): readonly LinterFinding[] {
+function typeFindings(folder: string, { stdout, stderr }: { readonly stdout: string; readonly stderr: string }): { readonly findings: readonly LinterFinding[]; readonly stopped?: string } {
   const findings: { file: string; line: number; level: 'error'; rule: string; message: string }[] = []
   for (const line of stdout.split('\n').filter((line) => line.trim() !== '')) {
     const match = /^(.+)\((\d+),\d+\): error (TS\d+): (.*)$/.exec(line)
@@ -183,10 +210,9 @@ function typeFindings(folder: string, { stdout, stderr }: { readonly stdout: str
     else if (line.startsWith(' ') && last !== undefined) last.message = `${last.message} ${line.trim()}`
     else throw new Error(`the type check stopped: ${line}`)
   }
-  const stopped = /^note: Stopped before type checking.*$/m.exec(stderr)?.[0]
+  if (!/^note: Stopped before type checking/m.test(stderr)) return { findings }
   const first = findings[0]
-  if (stopped !== undefined) throw new Error(`the type check stopped at an error${first === undefined ? '' : ` in ${relative(folder, first.file)} on line ${first.line}: ${first.rule.slice('bun/'.length)} ${first.message}`}`)
-  return findings
+  return { findings, stopped: `the type check stopped at an error${first === undefined ? '' : ` in ${relative(folder, first.file)} on line ${first.line}: ${first.rule.slice('bun/'.length)} ${first.message}`}` }
 }
 
 async function formatOfData(program: Program, folder: string, root: string, file: string, text: string, timeout: number): Promise<readonly LinterFinding[]> {

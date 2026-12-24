@@ -98,13 +98,24 @@ test('an unformatted write gets one finding that names what to change, and CSS a
   expect(await rulesOf(project, 'src/a.css', 'a {\n  color:red;\n}\n')).toEqual([])
 })
 
-test('a syntax error is reported once, and one in another file that stops the type check is named', async () => {
+test('a syntax error is reported once, and while another file does not parse, a write still hears of its own errors, also when it imports that file', async () => {
   setUp(project)
   expect(await rulesOf(project, 'src/app.ts', 'export const = 2\n')).toEqual(['1 bun/syntax'])
-  write(join(project, 'src/broken.ts'), 'export const = 2\n')
-  const { failures, findings } = await answerTo(project, 'src/app.ts', 'export const total = 2\n')
+  write(join(project, 'src/broken.ts'), 'export const price = 2\nexport const = 2\n')
+  write(join(project, 'src/shop.ts'), 'declare global {\n  interface Window {\n    shop: string\n  }\n}\n\nexport const shop = 1\n')
+  write(join(project, 'src/types.d.ts'), 'declare const currency: string\n')
+  expect(await rulesOf(project, 'src/app.ts', "export const total: number = 'two'\n")).toEqual(['1 bun/TS2322'])
+  expect(await rulesOf(project, 'src/app.ts', "import { price } from './broken'\n\nexport const total: string = price\n")).toEqual(['3 bun/TS2322'])
+  expect(await rulesOf(project, 'src/app.ts', "import { price } from './broken'\n\nexport const total = `${price} ${currency}`\nexport const name = (page: Window): string => page.shop\n")).toEqual([])
+  expect(await rulesOf(project, 'outside.ts', "export const total: number = 'two'\n")).toEqual([])
+})
+
+test('a syntax error in a file every other file reads its types from is named, because the types of a write are unknown until it is fixed', async () => {
+  setUp(project)
+  write(join(project, 'src/types.d.ts'), 'declare const currency: string\ndeclare const = 2\n')
+  const { failures, findings } = await answerTo(project, 'src/app.ts', 'export const total = currency\n')
   expect(findings).toEqual([])
-  expect(failures).toEqual(['bun did not run on src/app.ts: the type check stopped at an error in src/broken.ts on line 1: TS1134 Variable declaration expected.'])
+  expect(failures).toEqual(['bun did not run on src/app.ts: the type check stopped at an error in src/types.d.ts on line 2: TS1134 Variable declaration expected.'])
 })
 
 test("a file that bunfig.toml's ignorePatterns name is left alone, an unknown rule gives Bun's reason, and an .oxlintrc.json works as it is", async () => {
@@ -154,6 +165,31 @@ test('a full check and a commit find what a write breaks in another file, once e
   const commit = rulebook(['check', '--staged'])
   expect(commit.stdout).toContain(found)
   expect(commit.stdout).not.toContain('bun/format')
+})
+
+test('a commit with a syntax error in one file and a type error in another is refused for both, and one that leaves an old syntax error alone is refused only for its own', () => {
+  setUpLinted()
+  const git = (...args: readonly string[]): void => void Bun.spawnSync(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: linted })
+  writeLinted(join(linted, 'src/old.ts'), "export const old: number = 'old'\n")
+  writeLinted(join(linted, 'src/broken.ts'), 'export const = 2\n')
+  writeLinted(join(linted, 'src/app.ts'), "export const total: number = 'two'\n")
+  git('add', '.')
+  const both = rulebook(['check', '--staged'])
+  expect(both.code).toBe(1)
+  expect(both.stdout).toContain('src/broken.ts\n  1  error  bun/syntax')
+  expect(both.stdout).toContain('src/app.ts\n  1  error  bun/TS2322')
+  expect(both.stdout).not.toContain('bun/TS1134')
+  git('reset', '-q', 'src/app.ts')
+  git('commit', '-qm', 'first')
+  git('add', '.')
+  const own = rulebook(['check', '--staged'])
+  expect(own.code).toBe(1)
+  expect(own.stdout).toContain('src/app.ts\n  1  error  bun/TS2322')
+  expect(own.stdout).not.toContain('src/broken.ts')
+  git('rm', '-qf', 'src/app.ts')
+  writeLinted(join(linted, 'src/broken.ts'), 'export const fixed = 2\n')
+  git('add', '.')
+  expect(rulebook(['check', '--staged'])).toMatchObject({ code: 0 })
 })
 
 function setUpLinted(): void {
