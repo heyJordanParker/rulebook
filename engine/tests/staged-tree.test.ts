@@ -1,15 +1,12 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
-import { symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { git, project, rulebook, useProject, write } from './project.ts'
 
 setDefaultTimeout(60_000)
 useProject()
 
-test("rulebook check --staged refuses a type error the commit causes in a caller it never staged, with the project's own TypeScript", async () => {
-  write(join(project, '.gitignore'), 'node_modules\n')
-  symlinkSync(join(import.meta.dir, '..', 'node_modules'), join(project, 'node_modules'))
-  write(join(project, 'rulebook.config.ts'), "export default { linters: ['tsc'] }\n")
+test("rulebook check --staged refuses a type error the commit causes in a caller it never staged", async () => {
+  write(join(project, 'rulebook.config.ts'), "export default { linters: ['bun'] }\n")
   write(join(project, 'tsconfig.json'), '{ "compilerOptions": { "strict": true }, "include": ["src"] }\n')
   write(join(project, 'src', 'price.ts'), 'export function price(): number {\n  return 1\n}\n')
   write(join(project, 'src', 'checkout.ts'), "import { price } from './price'\n\nexport const total: number = price()\n")
@@ -21,7 +18,7 @@ test("rulebook check --staged refuses a type error the commit causes in a caller
     code: 1,
     stdout: [
       'Commit refused. Fix every error, stage the fix, then commit again.',
-      "src/checkout.ts\n  3  error  tsc/TS2322  Type 'string' is not assignable to type 'number'.\n     > export const total: number = price()",
+      "src/checkout.ts\n  3  error  bun/TS2322  Type 'string' is not assignable to type 'number'.\n     > export const total: number = price()",
       '1 error, 0 warnings in 2 files',
     ].join('\n\n') + '\n',
     stderr: '',
@@ -29,7 +26,7 @@ test("rulebook check --staged refuses a type error the commit causes in a caller
 })
 
 function importingProject(): void {
-  write(join(project, 'rulebook.config.ts'), "export default { linters: ['oxlint'] }\n")
+  write(join(project, 'rulebook.config.ts'), "export default { linters: ['bun'] }\n")
   write(join(project, '.oxlintrc.json'), '{ "plugins": ["import"], "rules": { "import/named": "error" } }\n')
   write(join(project, 'src', 'lib.js'), 'export const total = 1\nexport const count = 2\n')
   write(join(project, 'src', 'app.js'), "import { count, total } from './lib.js'\n\nexport const sum = count + total\n")
@@ -41,7 +38,7 @@ const TOTAL_REFUSED = {
   code: 1,
   stdout: [
     'Commit refused. Fix every error, stage the fix, then commit again.',
-    'src/app.js\n  1  error  oxlint/import/named  named import "total" not found help: Does "./lib.js" have the export "total"?\n     > import { count, total } from \'./lib.js\'',
+    'src/app.js\n  1  error  bun/import/named  named import "total" not found help: Does "./lib.js" have the export "total"?\n     > import { count, total } from \'./lib.js\'',
     '1 error, 0 warnings in 2 files',
   ].join('\n\n') + '\n',
   stderr: '',

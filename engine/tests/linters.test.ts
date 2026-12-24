@@ -1,25 +1,30 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { edit, existingLineLands, home, NO_LINTERS_PATH, OWN_TSC, project, rulebook, useLinterProject, withLinters, write } from './linter-project.ts'
+import { edit, existingLineLands, home, NO_LINTERS_PATH, project, rulebook, useLinterProject, withLinters, write } from './linter-project.ts'
 
 setDefaultTimeout(120_000)
 useLinterProject()
 
 test('the pending text is linted, not the file on disk', () => {
-  withLinters('oxlint')
+  withLinters('bun')
   write(join(project, '.oxlintrc.json'), '{ "rules": { "no-unused-vars": "error" } }\n')
   const file = write(join(project, 'src', 'app.ts'), 'export function total(): number {\n  return 2\n}\n')
   expect(rulebook(['check']).stdout).toBe('0 errors, 0 warnings in 0 files\n')
   const answer = edit('Edit', { file_path: file, old_string: '  return 2', new_string: '  const unused = 1\n  return 2' })
-  expect(answer.refuse).toContain('2  error  oxlint/no-unused-vars')
+  expect(answer.refuse).toContain('2  error  bun/no-unused-vars')
 })
 
 test('linters in a config is a list of linter names, and any other shape fails the config', () => {
-  write(join(project, 'rulebook.config.ts'), "export default { linters: { oxlint: 'off' } }\n")
+  write(join(project, 'rulebook.config.ts'), "export default { linters: { bun: 'off' } }\n")
   const run = rulebook(['check', '--stdin-file-path=src/app.ts'], 'export const total = 2\n')
-  expect(run.stderr).toBe(`rulebook: ${join(project, 'rulebook.config.ts')}: linters is a list of the linters to run, such as ['bun', 'ruff']. The linters are bun, mago, oxlint, biome, stylelint, ruff, selene, shellcheck, pint, sharp, tsc.\n`)
+  expect(run.stderr).toBe(`rulebook: ${join(project, 'rulebook.config.ts')}: linters is a list of the linters to run, such as ['bun', 'ruff']. The linters are bun, mago, stylelint, ruff, selene, shellcheck, pint, sharp.\n`)
   expect(run.code).toBe(2)
+})
+
+test.each(['biome', 'oxlint', 'tsc'])('a config that lists %s fails with the linter that took its place', (name) => {
+  withLinters(name)
+  expect(rulebook(['check', '--stdin-file-path=src/app.ts'], 'export const total = 2\n').stderr).toContain(`rulebook no longer runs ${name}. List bun in linters in its place`)
 })
 
 test("a linter's note-level finding, such as shellcheck's info, reaches the edit answer as a warning", () => {
@@ -28,84 +33,6 @@ test("a linter's note-level finding, such as shellcheck's info, reaches the edit
   expect(answer.refuse).toBeUndefined()
   expect(answer.findings).toEqual([expect.objectContaining({ rule: 'shellcheck/SC2086', line: 2, level: 'warning', isExisting: false })])
   expect(answer.note).toStartWith('Edit to run.sh allowed with warnings:\n\n  2  warning  shellcheck/SC2086  Double quote to prevent globbing and word splitting.')
-})
-
-test('biome refuses a write that adds a new violation', () => {
-  withLinters('biome')
-  write(join(project, 'biome.json'), '{ "linter": { "rules": { "suspicious": { "noDebugger": "error" } } } }\n')
-  const answer = edit('Write', { file_path: join(project, 'src', 'app.ts'), content: 'export function total(): number {\n  debugger\n  return 2\n}\n' })
-  expect(answer.refuse).toContain('2  error  biome/suspicious/noDebugger')
-})
-
-test('biome lets a write land with a warning when the violation was already in the file', () => {
-  withLinters('biome')
-  write(join(project, 'biome.json'), '{ "linter": { "rules": { "suspicious": { "noDebugger": "error" } } } }\n')
-  const file = write(join(project, 'src', 'app.ts'), 'export function total(): number {\n  debugger\n  return 2\n}\n')
-  existingLineLands(file, 'return 2', 'return 3', 'biome/suspicious/noDebugger')
-})
-
-test("biome checks a write's formatting and import order the way biome check does, and a full run gives the same findings", () => {
-  withLinters('biome')
-  write(join(project, 'biome.json'), '{ "formatter": { "indentStyle": "space" } }\n')
-  const file = join(project, 'src', 'app.ts')
-  const text = 'import { z } from "./z";\nimport { a } from "./a";\n\nexport const total   =  a + z;\n'
-  const found = edit('Write', { file_path: file, content: text }).findings.map(({ rule, line, level }) => ({ rule, line, level }))
-  write(file, text)
-  const run = rulebook(['check'])
-  expect(found).toEqual([
-    { rule: 'biome/assist/source/organizeImports', line: 1, level: 'error' },
-    { rule: 'biome/format', line: 4, level: 'error' },
-  ])
-  expect(run.stdout).toContain('1  error  biome/assist/source/organizeImports')
-  expect(run.stdout).toContain("4  error  biome/format                         The file breaks Biome's formatting, and Biome's first change is on this line.")
-})
-
-test('biome reads the config a write is checked with, the configs and plugins it names included', () => {
-  withLinters('biome')
-  write(join(project, 'config', 'base.json'), '{ "formatter": { "enabled": false }, "linter": { "rules": { "suspicious": { "noDebugger": "error" } } } }\n')
-  write(join(project, 'config', 'no-eval.grit'), 'language js\n\n`eval($_)` as $call where { register_diagnostic(span = $call, message = "No eval here.") }\n')
-  write(join(project, 'biome.json'), '{ "extends": ["./config/base.json"], "plugins": ["./config/no-eval.grit"] }\n')
-  const answer = edit('Write', { file_path: join(project, 'src', 'app.ts'), content: 'debugger;\neval("2");\n' })
-  expect(answer.failures).toEqual([])
-  expect(answer.findings.map(({ rule, line }) => `${line} ${rule}`)).toEqual(expect.arrayContaining(['1 biome/suspicious/noDebugger', '2 biome/plugin']))
-})
-
-test("biome refuses a write that closes an import loop, through a tsconfig path too, when the project's config turns that rule on", () => {
-  withLinters('biome')
-  const config = (level: string): string => `{ "formatter": { "enabled": false }, "linter": { "rules": { "suspicious": { "noImportCycles": "${level}" } } } }\n`
-  const biome = write(join(project, 'biome.json'), config('error'))
-  write(join(project, 'tsconfig.json'), '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }\n')
-  write(join(project, 'src/order.ts'), "#!/usr/bin/env bun\nimport { customer } from './customer'\n\nexport const order = () => customer\n")
-  write(join(project, 'package.json'), '{ "name": "shop" }\n')
-  const customer = write(join(project, 'src/customer.ts'), 'export const customer = 1\n')
-  const rulesOf = (content: string): readonly string[] => edit('Write', { file_path: customer, content }).findings.map(({ rule, line }) => `${line} ${rule}`)
-  const loop = "import { order } from '@/order'\n\nexport const customer = () => order\n"
-  expect(rulesOf(loop)).toEqual(['1 biome/suspicious/noImportCycles'])
-  expect(rulesOf("import type { order } from '@/order'\n\nexport const customer = (made: typeof order) => made\n")).toEqual([])
-  write(biome, config('off'))
-  expect(rulesOf(loop)).toEqual([])
-})
-
-test("a biome config with an unknown key fails the check with Biome's reason", () => {
-  withLinters('biome')
-  write(join(project, 'biome.json'), '{ "linter": { "rules": { "nope": 1 } } }\n')
-  const answer = edit('Write', { file_path: join(project, 'src', 'app.ts'), content: 'export const total = 2;\n' })
-  expect(answer.failures.join()).toContain('Found an unknown key `nope`')
-})
-
-test('a typescript with no language server gives its reason after one start', () => {
-  withLinters('tsc')
-  write(join(project, 'tsconfig.json'), '{}\n')
-  write(join(project, 'node_modules', 'typescript', 'bin', 'tsc'), `import { appendFileSync } from 'node:fs'\nappendFileSync('${home}/starts', 'start ')\nconsole.error("error TS5023: Unknown compiler option '--lsp'.")\nprocess.exit(1)\n`)
-  const answer = edit('Write', { file_path: join(project, 'src', 'app.ts'), content: 'export const total = 2\n' })
-  expect(answer.failures.join()).toContain("error TS5023: Unknown compiler option '--lsp'.")
-  expect(readFileSync(join(home, 'starts'), 'utf8')).toBe('start ')
-})
-
-test("biome leaves a file its files.includes leaves out", () => {
-  withLinters('biome')
-  write(join(project, 'biome.json'), '{ "files": { "includes": ["**", "!src/generated.ts"] }, "linter": { "rules": { "suspicious": { "noDebugger": "error" } } } }\n')
-  expect(edit('Write', { file_path: join(project, 'src', 'generated.ts'), content: 'debugger\n' })).toEqual({ failures: [], findings: [] })
 })
 
 test('stylelint refuses a write that adds a new violation', () => {
@@ -189,9 +116,3 @@ test('selene is not installed here, so a write it covers lands with the missing-
   expect(answer.failures).toEqual([`selene did not run on init.lua: linters names selene, but no selene program is installed: there is no selene on PATH. Install selene, or take selene out of linters in rulebook.config.ts.`])
 })
 
-test("tsc's hints and suggestions, such as an unused variable, never reach a write", () => {
-  withLinters('tsc')
-  write(join(project, 'tsconfig.json'), '{ "compilerOptions": { "strict": true } }\n')
-  write(join(project, 'node_modules', 'typescript', 'bin', 'tsc'), `await import(${JSON.stringify(OWN_TSC)})\n`)
-  expect(edit('Write', { file_path: join(project, 'src', 'app.ts'), content: 'export function total(): number {\n  const unused = 1\n  return 2\n}\n' })).toEqual({ failures: [], findings: [] })
-})

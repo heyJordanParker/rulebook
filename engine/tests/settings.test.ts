@@ -94,7 +94,7 @@ test('an agent reads that a name comes before its use only for the files a type 
   const told = () => (JSON.parse(rulebook(['inspect', 'rules']).stdout) as { folders: { rules: { id: string; files: { source: string; flags: string }[] }[] }[] }).folders.flatMap(({ rules }) => rules).find(({ id }) => id === 'rulebook/define-before-use')?.files.map(({ source, flags }) => new RegExp(source, flags)) ?? []
   const covers = (path: string) => told().some((file) => file.test(path))
   write(join(home, 'config', 'rulebook', 'rulebook.config.ts'), `import { defineConfig, recommended } from '@cmodjs/rulebook'\nexport default defineConfig({ extends: [recommended] })\n`)
-  write(join(project, 'rulebook.config.ts'), `export default { linters: ['biome'] }\n`)
+  write(join(project, 'rulebook.config.ts'), `export default { linters: ['stylelint'] }\n`)
   expect(covers('src/app.ts')).toBe(false)
   write(join(project, 'rulebook.config.ts'), `export default { linters: ['bun'] }\n`)
   expect(covers('src/app.ts')).toBe(true)
