@@ -1,0 +1,13 @@
+[package]
+name = "biome_shared"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+biome_lsp = { workspace = true }
+crossbeam = { workspace = true }
+tokio = { workspace = true, features = ["net", "rt-multi-thread"] }
