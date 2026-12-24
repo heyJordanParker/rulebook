@@ -69,6 +69,7 @@ rulebook's server will hold TypeScript itself. Its own Bun will check oxlint's r
 - An agent's first TypeScript write in a project will still wait for it to load, 2 to 4 s in Dent.
 - Memory will still grow with each folder, and be about a fifth less than today between writes.
 - A project on a TypeScript newer than rulebook's last release will wait for a start on each write.
+- A project will get the oxlint rules of rulebook's Bun, not of its own oxlint.
 
 ## UX
 
@@ -90,7 +91,7 @@ rulebook's server, one per computer
 - a server per version of rulebook
 ```
 
-**TypeScript.** The libraries, 7.0.2 and 7.1.2 today, are each TypeScript's own Go source built with `-buildmode=c-shared`, and one Go file of ours, which opens a session and lists the changed files it read. `engine/src/lsp.ts` will speak to it as to a started `tsc` today. TypeScript 7 had two releases in six months, and the second changed 12 lines of our file. Each library adds 9 MB to the download.
+**TypeScript.** The libraries, 7.0.2 and 7.1.2 today, are each TypeScript's own Go source built with `-buildmode=c-shared`, and one Go file of ours, which opens a session and lists the changed files it read. `engine/src/lsp.ts` will speak to it as to a started `tsc` today. TypeScript 7 had two releases in six months, and the second changed 12 lines of our file.
 
 **oxlint's rules.** The server starts its own program as Bun, with the pending text on standard input: `bun lint --stdin`. It reads the project's oxlint config and plugins, and gave every finding oxlint gives in four of our projects.
 
@@ -122,7 +123,7 @@ In constructor, 36 checks with `bun lint` gave the same answers as today, and wr
 | rulebook, cmod, Dent | 1,144 MB | 1,237 MB | 943 MB |
 | the same and two Dent worktrees | 2,655 MB | 2,887 MB | 2,086 MB |
 
-**What a crash does:** a crash in TypeScript will end the whole server, where it ends one linter today. cmod starts it again within seconds, and the write in progress goes through with a note. One trial crashed when it opened one file twice at once, which `engine/src/lsp.ts` prevents, and 3,882 checks after it ran through.
+**What a crash does:** a crash in TypeScript will end the whole server, where it ends one linter today. cmod starts it again within seconds, and the write in progress goes through with a note. One trial crashed, on a file opened twice at once, which `engine/src/lsp.ts` prevents.
 
 **The Decision it adds**, 0029, TypeScript runs inside the server, which replaces 0003 and deletes its file:
 
