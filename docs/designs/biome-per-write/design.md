@@ -89,7 +89,7 @@ an agent's write
 4. Today's Architecture supports it. The language-server code that only Biome used goes: its restarts, and the question whether a file is ignored.
 5. No call changes.
 
-**The time a write waits:** Biome's part takes 67 ms at the median, 156 ms at the 95th percentile, and 531 ms at most, over 152 files in Dent's folders at a load of 30 to 50. Today's part takes about 255 ms. Following the imports was added after that run. With it, 67 files took 78 ms at the median and 382 ms at the 95th percentile, at a load of 124. A write that closes a loop took 246 ms at the median and 1.4 s at the 95th percentile at that load, and it is refused.
+**The time a write waits:** Biome's part takes 67 ms at the median, 156 ms at the 95th percentile, and 531 ms at most, over 152 files in Dent's folders at a load of 30 to 50. Today's part takes about 255 ms. Following the imports adds nothing a write notices. In a paired run on 89 files of Dent's main folder, at a load of 94, the 95th percentile was 185 ms with it and 198 ms without it, because rulebook reads a file's imports again only when the file changed. The first writes in a folder read those files for the first time: 54 files split over two folders took 382 ms at the 95th percentile, at a load of 92 to 98. A write that closes a loop starts Biome twice, and it is refused.
 
 **The Decision it adds**, 0027, Biome starts for each write:
 
