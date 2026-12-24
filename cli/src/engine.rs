@@ -12,10 +12,11 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 const DETACHED_IDLE_EXIT_MS: u64 = 30 * 60_000;
 const START_LIMIT: Duration = Duration::from_secs(30);
+const LOCK_PAUSE: Duration = Duration::from_millis(10);
 const ANSWER_LIMIT: Duration = Duration::from_secs(600);
 
 const SERVER_ENVIRONMENT: [&str; 9] = ["HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "SHELL", "TMPDIR", "USER"];
@@ -39,44 +40,75 @@ fn command() -> Result<Command> {
     Ok(command)
 }
 
-fn chosen() -> Option<PathBuf> {
-    env::var_os("RULEBOOK_ENGINE").filter(|value| !value.is_empty()).map(PathBuf::from)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Build {
+    version: (u64, u64, u64),
+    built: u128,
 }
 
-pub fn identity() -> Result<String> {
-    let Some(chosen) = chosen() else {
-        let (_, hash) = EMBEDDED.context("this rulebook was built without its engine. Build it with `cargo xtask dist`, or set RULEBOOK_ENGINE to engine/src/main.ts.")?;
-        return Ok(hash.to_string());
-    };
-    source_identity(&chosen)
-}
-
-fn source_identity(chosen: &Path) -> Result<String> {
-    let folder = chosen.parent().context("RULEBOOK_ENGINE names a file in a folder")?;
-    let mut sources: Vec<(String, u128)> = Vec::new();
-    for entry in fs::read_dir(folder).with_context(|| format!("read {}", folder.display()))? {
-        let entry = entry?;
-        let modified = entry.metadata()?.modified()?.duration_since(std::time::UNIX_EPOCH)?.as_nanos();
-        sources.push((entry.file_name().to_string_lossy().into_owned(), modified));
+impl Build {
+    fn own() -> Result<Build> {
+        let built = match paths::engine_source() {
+            Some(chosen) => newest_source(&chosen)?,
+            None => modified(&env::current_exe().context("find the rulebook program")?)?,
+        };
+        Ok(Build { version: version_of(paths::VERSION), built })
     }
-    sources.sort();
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    std::hash::Hash::hash(&(chosen.display().to_string(), sources), &mut hasher);
-    Ok(format!("dev{:016x}", std::hash::Hasher::finish(&hasher)))
+}
+
+struct Holder {
+    build: Build,
+    pid: i32,
+}
+
+impl Holder {
+    fn read() -> Result<Option<Holder>> {
+        Ok(fs::read_to_string(paths::server_lock()?).ok().and_then(|text| Holder::parse(&text)))
+    }
+
+    fn parse(text: &str) -> Option<Holder> {
+        let mut fields = text.strip_suffix('\n')?.split(' ');
+        let (version, built, pid) = (fields.next()?, fields.next()?, fields.next()?);
+        Some(Holder { build: Build { version: version_of(version), built: built.parse().ok()? }, pid: pid.parse().ok()? })
+    }
+
+    fn write(mut lock: &File, build: Build) -> Result<()> {
+        let (major, minor, patch) = build.version;
+        lock.set_len(0).context("write the server's version")?;
+        lock.write_all(format!("{major}.{minor}.{patch} {} {}\n", build.built, std::process::id()).as_bytes()).context("write the server's version")
+    }
+}
+
+fn modified(path: &Path) -> Result<u128> {
+    let read = || -> std::io::Result<SystemTime> { fs::metadata(path)?.modified() };
+    Ok(read().with_context(|| format!("read when {} was built", path.display()))?.duration_since(SystemTime::UNIX_EPOCH)?.as_nanos())
+}
+
+fn newest_source(chosen: &Path) -> Result<u128> {
+    let folder = chosen.parent().context("RULEBOOK_ENGINE names a file in a folder")?;
+    let mut newest = 0;
+    for entry in fs::read_dir(folder).with_context(|| format!("read {}", folder.display()))? {
+        newest = newest.max(modified(&entry?.path())?);
+    }
+    Ok(newest)
 }
 
 pub fn is_running() -> Result<bool> {
-    Ok(UnixStream::connect(paths::socket(&identity()?)?).is_ok())
+    Ok(UnixStream::connect(paths::socket()?).is_ok())
+}
+
+fn engine_file(hash: &str) -> String {
+    format!("engine-{}-{hash}", paths::VERSION)
 }
 
 fn program() -> Result<PathBuf> {
-    if let Some(chosen) = chosen() {
+    if let Some(chosen) = paths::engine_source() {
         return Ok(chosen);
     }
     let Some((bytes, hash)) = EMBEDDED else {
         bail!("this rulebook was built without its engine. Build it with `cargo xtask dist`, or set RULEBOOK_ENGINE to engine/src/main.ts.");
     };
-    let file = paths::cache_dir().join(format!("engine-{}-{hash}", paths::VERSION));
+    let file = paths::cache_dir().join(engine_file(hash));
     if fs::metadata(&file).is_ok_and(|metadata| metadata.len() == bytes.len() as u64) {
         return Ok(file);
     }
@@ -147,19 +179,17 @@ pub fn run(args: &[OsString]) -> Result<ExitCode> {
 }
 
 pub fn serve(detached: bool) -> Result<ExitCode> {
-    let engine = identity()?;
-    let socket = paths::socket(&engine)?;
-    let lock = OpenOptions::new().create(true).truncate(false).write(true).open(paths::server_lock(&engine)?)?;
-    if !try_lock(&lock) {
-        let mut stdout = std::io::stdout();
-        writeln!(stdout, "unix:{}", socket.display())?;
-        stdout.flush()?;
-        if detached {
-            return Ok(ExitCode::SUCCESS);
-        }
-        wait_for_lock(&lock)?;
-    }
+    let socket = paths::socket()?;
+    let Some(lock) = server_lock(&socket, detached)? else { return Ok(ExitCode::SUCCESS) };
     keep_across_exec(&lock)?;
+    let engine_lock = match (paths::engine_source(), EMBEDDED) {
+        (None, Some((_, hash))) => Some(open_lock(&paths::engine_lock(&engine_file(hash))?)?),
+        _ => None,
+    };
+    if let Some(engine_lock) = &engine_lock {
+        try_lock(engine_lock);
+        keep_across_exec(engine_lock)?;
+    }
     let mut command = command()?;
     command.arg("__run_server").arg("--socket").arg(&socket);
     for (name, _) in env::vars_os().filter(|(name, _)| !is_server_environment(name)) {
@@ -172,9 +202,42 @@ pub fn serve(detached: bool) -> Result<ExitCode> {
     Err(command.exec()).context("start the rulebook engine")
 }
 
+fn server_lock(socket: &Path, detached: bool) -> Result<Option<File>> {
+    let own = Build::own()?;
+    let lock = open_lock(&paths::server_lock()?)?;
+    let mut ended = None;
+    while !try_lock(&lock) {
+        match Holder::read()? {
+            Some(holder) if holder.build < own => {
+                if ended != Some(holder.pid) {
+                    unsafe { libc::kill(holder.pid, libc::SIGTERM) };
+                    ended = Some(holder.pid);
+                }
+                thread::sleep(LOCK_PAUSE);
+            }
+            Some(_) => {
+                let mut stdout = std::io::stdout();
+                writeln!(stdout, "unix:{}", socket.display())?;
+                stdout.flush()?;
+                if detached {
+                    return Ok(None);
+                }
+                wait_for_lock(&lock)?;
+                break;
+            }
+            None => thread::sleep(LOCK_PAUSE),
+        }
+    }
+    Holder::write(&lock, own)?;
+    Ok(Some(lock))
+}
+
+fn open_lock(path: &Path) -> Result<File> {
+    OpenOptions::new().create(true).truncate(false).write(true).open(path).with_context(|| format!("open {}", path.display()))
+}
+
 pub fn ask(question: &str, input: &Value) -> Result<Value> {
-    let socket = paths::socket(&identity()?)?;
-    let stream = connect(&socket)?;
+    let stream = connect(&paths::socket()?)?;
     let environment: Map<String, Value> = env::vars().map(|(name, value)| (name, Value::String(value))).collect();
     let body = json!({ "input": input, "environment": environment }).to_string();
     let response = http::post(stream, &format!("/{question}"), &body, ANSWER_LIMIT)?;
@@ -185,8 +248,11 @@ pub fn ask(question: &str, input: &Value) -> Result<Value> {
 }
 
 fn connect(socket: &Path) -> Result<UnixStream> {
-    if let Ok(stream) = UnixStream::connect(socket) {
-        return Ok(stream);
+    let own = Build::own()?;
+    if Holder::read()?.is_none_or(|holder| holder.build >= own) {
+        if let Ok(stream) = UnixStream::connect(socket) {
+            return Ok(stream);
+        }
     }
     start_detached()?;
     let started = Instant::now();
@@ -248,19 +314,25 @@ fn keep_across_exec(file: &File) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, SystemTime};
 
     #[test]
-    fn an_engine_source_edit_names_a_new_server() {
+    fn an_edited_engine_source_is_a_newer_build() {
         let dir = tempfile::tempdir().unwrap();
         let main = dir.path().join("main.ts");
         fs::write(&main, "x").unwrap();
         fs::write(dir.path().join("questions.ts"), "y").unwrap();
-        let before = source_identity(&main).unwrap();
-        assert_eq!(source_identity(&main).unwrap(), before);
+        let before = newest_source(&main).unwrap();
         let edited = File::options().write(true).open(dir.path().join("questions.ts")).unwrap();
         edited.set_modified(SystemTime::now() + Duration::from_secs(5)).unwrap();
-        assert_ne!(source_identity(&main).unwrap(), before);
+        assert!(newest_source(&main).unwrap() > before);
+    }
+
+    #[test]
+    fn a_higher_version_is_newer_than_a_later_build_of_a_lower_one() {
+        let build = |text: &str| Holder::parse(text).unwrap().build;
+        assert!(build("0.19.0 1 7\n") > build("0.18.9 2 7\n"));
+        assert!(build("0.19.0 2 7\n") > build("0.19.0 1 7\n"));
+        assert!(Holder::parse("0.19.0 1").is_none());
     }
 
     #[test]

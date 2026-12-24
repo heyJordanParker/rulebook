@@ -7,6 +7,7 @@ import type { Answered, Asked } from './worker.ts'
 
 const ENVIRONMENT = ['CLAUDE_CONFIG_DIR', 'HOME', 'JEV_BASE_URL', 'PATH', 'RULEBOOK_STATE_DIR', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME']
 const IDLE_MS = 15 * 60_000
+const ENDING_MS = 10_000
 const WORKER = new URL(Bun.isStandaloneExecutable ? './src/worker.ts' : './worker.ts', import.meta.url)
 
 type Environment = Readonly<Record<string, string>>
@@ -117,9 +118,8 @@ export async function serve({ socket = join(tmpdir(), `rulebook-${process.pid}.s
 
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
     process.on(signal, () => {
-      void server.stop(true)
       rmSync(socket, { force: true })
-      process.exit(0)
+      void Promise.race([server.stop(), Bun.sleep(ENDING_MS)]).then(() => process.exit(0))
     })
   }
   exitWhenIdle()

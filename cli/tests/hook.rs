@@ -99,6 +99,36 @@ fn a_check_never_sees_the_session_that_started_the_server() {
 }
 
 #[test]
+fn a_newer_build_ends_the_running_server_and_an_older_one_asks_the_newer() {
+    let home = Home::new();
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine");
+    let build = |name: &str, seconds: u64| {
+        let copy = home.path().join(name);
+        fs::create_dir_all(copy.join("src")).unwrap();
+        for linked in ["node_modules", "package.json", "tsconfig.json"] {
+            std::os::unix::fs::symlink(engine.join(linked), copy.join(linked)).unwrap();
+        }
+        for source in fs::read_dir(engine.join("src")).unwrap().map(|entry| entry.unwrap().path()) {
+            let file = copy.join("src").join(source.file_name().unwrap());
+            fs::copy(&source, &file).unwrap();
+            fs::File::options().write(true).open(&file).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds)).unwrap();
+        }
+        copy.join("src/main.ts").into_os_string().into_string().unwrap()
+    };
+    let (older, newer) = (build("older", 1_000), build("newer", 2_000));
+    let servers = |engine: &str| {
+        let refused = home.rulebook_in(&["check", "--command", "npx tsc"], "", &[("RULEBOOK_ENGINE", engine)]);
+        assert_eq!(refused.status.code(), Some(1), "{}", String::from_utf8_lossy(&refused.stderr));
+        let listed = Command::new("ps").args(["-axww", "-o", "command="]).output().unwrap();
+        let started = format!("__run_server --socket {}", home.path().display());
+        String::from_utf8_lossy(&listed.stdout).lines().filter(|line| line.contains(&started)).map(|line| line.contains(&newer)).collect::<Vec<bool>>()
+    };
+    assert_eq!(servers(&older), [false]);
+    assert_eq!(servers(&newer), [true]);
+    assert_eq!(servers(&older), [true]);
+}
+
+#[test]
 fn every_harness_gets_the_refusal_in_its_own_form() {
     let home = Home::new();
     let (code, stdout, _) = home.hook("cursor", "beforeShellExecution", json!({ "command": "npx tsc", "cwd": home.project(), "conversation_id": "c" }));
