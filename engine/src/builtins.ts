@@ -55,7 +55,6 @@ export const noSelfApprovalRule: StaticRule = {
   id: 'rulebook/no-self-approval',
   description: 'After a refusal, finish the task in a way every rule allows, even one that changes what was asked, and say what changed. Only when the rule refuses something it was never meant to catch, leave that part undone instead of rewording it. Report the rule to its owner with the refused call, and finish that part once it is fixed. Only a person approves the refused call.',
   message: 'Only a person runs rulebook approve. Fix what the refusal names instead.',
-  level: 'error',
   files: [COMMAND],
   check: ({ text }) =>
     parseShell(text).commands.some(({ argv }) => (argv[0]?.endsWith('rulebook') ?? false) && argv[1] === 'approve') ? [{ line: 1, isWhole: true }] : [],

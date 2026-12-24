@@ -10,6 +10,7 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ### Changed
 - No Biome stays running between writes. rulebook starts the project's own Biome for each write.
+- No rule is on until a config turns it on. `rulebook/no-self-approval`, which refuses an agent's `rulebook approve`, was on in every project, and `recommended` now turns it on. A config that doesn't extend `recommended` keeps it with `rules: { 'rulebook/no-self-approval': 'error' }`.
 - An import loop still refuses the write that closes it, when the project's Biome config turns `noImportCycles` on. Biome's other rules that need the whole project, such as `noUnresolvedImports`, run in `rulebook check` and on a commit, no longer on a write.
 
 ### Removed

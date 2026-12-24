@@ -116,6 +116,6 @@ rulebook approve "git push --force"
 rulebook approve docs/generated/api.md --within 30
 ```
 
-The approval lets the next call with that exact command, or that file's write, through once in the next 10 minutes, or the minutes `--within` gives, and then it is gone. The built-in rule `rulebook/no-self-approval` refuses an agent that runs `rulebook approve`. It also tells every agent to never go around a wrong rule, and to report it to its owner with the refused call, so name each rule's owner in your CLAUDE.md.
+The approval lets the next call with that exact command, or that file's write, through once in the next 10 minutes, or the minutes `--within` gives, and then it is gone. The built-in rule `rulebook/no-self-approval`, which `recommended` turns on, refuses an agent that runs `rulebook approve`. It also tells every agent to never go around a wrong rule, and to report it to its owner with the refused call, so name each rule's owner in your CLAUDE.md.
 
 `rulebook log` lists each refusal, ask, warning, shadow finding, and approval in this project, newest last, and `--all` lists every project. `rulebook status` shows whether the engine runs, which harnesses are hooked, and the rules that fired most. Both take `--json`. They read `~/.local/state/rulebook`, or `$XDG_STATE_HOME/rulebook`, which holds the event log, each session's record of edits and commands, and the approvals. rulebook keeps no file or command text there beyond the command line or path a rule refused.

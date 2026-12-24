@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { answered, ask, check, edit, home, lineRule, NOTHING, project, rulebook, useProject, write } from './project.ts'
+import { answered, ask, check, edit, home, lineRule, NOTHING, project, rulebook, toolCall, useProject, write } from './project.ts'
 
 setDefaultTimeout(60_000)
 useProject()
@@ -77,6 +77,17 @@ test('a broken CLAUDE.md import is not flagged with no config, and is flagged on
   expect((await edit('Write', { file_path: join(project, 'CLAUDE.md'), content: '@gone.md\n' })).refuse).toBe('Edit to CLAUDE.md refused. Fix every error, then edit again.\n\n  1  error  rulebook/imports  The import names gone.md, which is not a file. Fix the path or remove the import.\n     > @gone.md')
   expect((await edit('Write', { file_path: join(project, '.claude', 'skills', 'deploy', 'SKILL.md'), content: 'Run x.\n' })).refuse).toBe("Edit to .claude/skills/deploy/SKILL.md refused. Fix every error, then edit again.\n\n  1  error  global/block-x  Don't run x.\n     > Run x.")
   expect(await edit('Write', { file_path: join(project, 'docs', 'notes.md'), content: 'Run x.\n' })).toEqual(NOTHING)
+})
+
+test('with no config no rule is on and an agent may run rulebook approve, and once a config extends recommended the rule against it is listed and refuses', async () => {
+  const approve = { tool_name: 'Bash', tool_input: { command: 'rulebook approve "git push"' } }
+  const listed = () => (JSON.parse(rulebook(['inspect', 'rules']).stdout) as { folders: { rules: { id: string }[] }[] }).folders.flatMap(({ rules }) => rules.map(({ id }) => id))
+  rmSync(join(home, 'config'), { recursive: true })
+  expect(listed()).toEqual([])
+  expect(await toolCall(approve)).toEqual(NOTHING)
+  write(join(home, 'config', 'rulebook', 'rulebook.config.ts'), `import { defineConfig, recommended } from '@cmodjs/rulebook'\nexport default defineConfig({ extends: [recommended] })\n`)
+  expect(listed()).toContain('rulebook/no-self-approval')
+  expect((await toolCall(approve))?.refuse).toContain('Only a person runs rulebook approve.')
 })
 
 test('a config that names a rule no plugin holds fails loudly', async () => {

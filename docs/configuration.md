@@ -16,7 +16,7 @@ rulebook turns on no rule by itself. `recommended`, which `@cmodjs/rulebook` exp
 .github/copilot-instructions.md, .github/instructions/**/*.instructions.md
 ```
 
-It turns on these built-in rules for every Prompt:
+It turns on these built-in rules:
 
 | Rule | Severity | What it flags |
 | --- | --- | --- |
@@ -25,8 +25,9 @@ It turns on these built-in rules for every Prompt:
 | `rulebook/stale-references` | warn | In a Prompt outside a `skills`, `agents`, or `commands` folder, which describe whatever project they run in: a path in backticks under a folder that exists, a `npm run`, `pnpm run`, `yarn run`, or `bun run` script `package.json` does not hold, or a `make` target the Makefile does not hold. A line that says "for example", "such as", or "create" is left alone, because it shows a layout. |
 | `rulebook/toolchain-contradictions` | warn | A command in backticks that runs a package manager the project's one lockfile contradicts, such as `npm install` beside a `bun.lock`. |
 | `rulebook/duplicate-instructions` | warn | A paragraph of 10 words or more that the same Prompt or a CLAUDE.md, AGENTS.md, or GEMINI.md in a folder above already holds. |
+| `rulebook/no-self-approval` | error | A shell command of an agent that runs `rulebook approve`. |
 
-Three more built-in rules stay off until a config sets their severity. `rulebook/no-suppressions` flags a comment that suppresses a linter's rule. `rulebook/unchecked-claims` flags each line of prose that says never, always, must, do not, or required, the instructions only the agent reading them enforces, so each one becomes a rule. `rulebook/no-self-approval` is always on and refuses an agent's `rulebook approve`. rulebook always registers the `@reply`, `@command`, and `@finish` messages, and flags a `rulebook-expect` comment outside a rule test as `rulebook/expect-comments`.
+Two more built-in rules stay off until a config sets their severity. `rulebook/no-suppressions` flags a comment that suppresses a linter's rule. `rulebook/unchecked-claims` flags each line of prose that says never, always, must, do not, or required, the instructions only the agent reading them enforces, so each one becomes a rule. rulebook always registers the `@reply`, `@command`, and `@finish` messages, and flags a `rulebook-expect` comment outside a rule test as `rulebook/expect-comments`.
 
 rulebook reads no config from the Claude Code plugins that are turned on. A plugin's rules, and the tool calls and folders its `messages` name, reach a project only when a config extends the plugin's `rulebook.config.ts`.
 
