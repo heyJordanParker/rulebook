@@ -1,0 +1,46 @@
+name: Trial
+on:
+  push:
+    branches: ['trial/one-process']
+permissions:
+  contents: read
+jobs:
+  biome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-unknown-linux-gnu, aarch64-apple-darwin]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+      - run: |
+          git clone -q --depth 1 --branch '@biomejs/biome@2.6.4' https://github.com/biomejs/biome /tmp/biome
+          cp -r trial/biome /tmp/biome/crates/biome_shared
+          cd /tmp/biome
+          rustup target add ${{ matrix.target }}
+          pipx install cargo-zigbuild
+          time cargo zigbuild --release -p biome_shared --target ${{ matrix.target }}
+          mkdir -p /tmp/out && cp target/${{ matrix.target }}/release/libbiome_shared.* /tmp/out/ && ls -la /tmp/out
+      - uses: actions/upload-artifact@v4
+        with: { name: 'biome-${{ matrix.target }}', path: /tmp/out }
+  typescript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+      - uses: actions/setup-go@v6
+        with: { go-version: '1.26' }
+      - run: |
+          git clone -q --depth 1 --branch typescript/v7.0.2 https://github.com/microsoft/typescript-go /tmp/tsgo
+          mkdir -p /tmp/tsgo/cmd/tsshared /tmp/out && cp trial/ts/main.go /tmp/tsgo/cmd/tsshared/
+          cd /tmp/tsgo
+          time CGO_ENABLED=1 go build -buildmode=c-shared -o /tmp/out/libts.so ./cmd/tsshared
+          F=/tmp/fw/CoreServices.framework && mkdir -p $F && cp $GITHUB_WORKSPACE/trial/CoreServices.tbd $F/
+          time CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 CC='zig cc -target aarch64-macos' CGO_LDFLAGS='-F/tmp/fw -framework CoreServices' go build -ldflags='-s -w' -buildmode=c-shared -o /tmp/out/libts.dylib ./cmd/tsshared
+          ls -la /tmp/out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: typescript, path: /tmp/out }
