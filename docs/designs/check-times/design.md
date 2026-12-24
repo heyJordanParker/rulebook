@@ -13,7 +13,7 @@
 > what is the precedent for this?
 > <cite>Jordan, 2026-12-24</cite>
 
-The flag and its table copy Biome's `biome check --profile-rules`. The record of past checks copies the event log of Buck2, a build tool whose background server writes one for every command, and which `buck2 log` reads.
+The flag and its table copy Biome's. The record of past checks copies the event log of Buck2, a build tool whose background server writes one for every command.
 
 > does it make sense to keep history/telemetry in some place?
 > <cite>Jordan, 2026-12-24</cite>
@@ -27,20 +27,22 @@ Yes. rulebook will keep one line for each check on the developer's computer, bes
 
 ## Related requests
 
-> I don't want to use the fucking inbox and I'm not REVIEWING YOUR GODDAMN FCUKIGN CODE.
-> <cite>Jordan, 2026-12-12, on the first Proposal for this request</cite>
+> We need a sensible architecture that allows us to track prompts, agent performance, telemetry & overall get actionable insights on how to run our agents.
+>
+> We need a proper extensible base so we CAN reuse the same APIs to build this on top of.
+> <cite>Jordan, 2026-12-24, on a telemetry product of its own, outside cmod</cite>
 
-The Proposal will show what a developer types and sees.
+rulebook will keep only what it alone knows, and give it to that product through one call.
 
 ## Problem
 
-A developer whose check is slow can't see what makes it slow: a rule, a linter, or rulebook itself. On 2026-12-23 a full check of 13 projects took 31 minutes, and an agent had to read the program with a profiler to find out why. Most of the wait was rulebook's own work in one project, and partly a rule in another.
+A developer whose check is slow can't see what makes it slow: a rule, a linter, or rulebook itself. On 2026-12-23 a full check of 13 projects took 31 minutes, and an agent had to read the program with a profiler to find out why. In PHP# it was partly one rule, which starts a formatter for each file.
 
 Agents also had about 29,000 calls checked a day since 2026-11-29, and nothing kept how long one took.
 
 ## Why
 
-A developer makes the right check faster without guessing, and sees over a week of real work whether the change held.
+A developer makes the right check faster, and sees over real work whether the change held.
 
 ## Goal
 
@@ -52,31 +54,31 @@ none
 
 ## Solution
 
-One flag, `--profile-rules`. On `rulebook check` it adds a table of times under the findings. On `rulebook log` it prints that table over past checks, whose times rulebook always keeps.
+One flag, `--profile-rules`. `rulebook check` then adds a table of times under the findings, and `rulebook log` prints that table over past checks, whose times rulebook always keeps.
 
 ## User's perspective
 
 - A developer will see what each rule and linter costs on a project, on named files, on a commit, and on one write, and how much of a run was rulebook's own.
-- They will see the same over any of the last 30 days, in one project or in all, and how long the agents waited.
-- They will hand an agent the record as JSON, for any other question.
+- They will see the same over any of the last 30 days on this computer, in one project or in all, and how long the agents waited.
 - They give up about 7 MB of disk a day, at most about 210 MB.
 
 ## UX
 
-**A slow check of a project.** The developer runs it again with the flag:
+**A slow check of a project.** The developer runs it with the flag:
 
 ```text
 $ rulebook check --profile-rules
-0 errors, 0 warnings in 1320 files
+35 errors, 0 warnings in 60 files
 
-Rule execution time (33436ms in all)
+Rule execution time (12505ms in all)
     total     avg     min     max  count  rule
-  23364ms    15ms  0.00ms  3548ms   1508  rulebook: parsing files
+  10969ms   183ms    53ms   708ms     60  sharp/require-rustfmt
+    907ms   907ms   907ms   907ms      1  rulebook: loading configs and rules
 ```
 
-The first row says that parsing took 23 of the 33 seconds, so no rule is what to make faster. A `rulebook:` row is a step of rulebook's own, and `count` is how many files a rule checked.
+The first row is the rule to make faster. A `rulebook:` row is a step of rulebook's own.
 
-**A new rule.** Its author times one write with `--stdin-file-path=List.tsx < List.tsx`. When `tsc` has just started, its row says so, and they run it again.
+**A new rule.** Its author times one write with `--stdin-file-path=List.tsx < List.tsx`.
 
 **Agents that felt slow last week.** The developer asks what they waited for:
 
@@ -89,9 +91,9 @@ $ rulebook log --profile-rules --since=2026-12-17
   5037ms    90ms  6.88ms   276ms     56  tsc
 ```
 
-The second row is the find: one rule took 40 ms in more than half of all checks. They fix it, and ask again later with `--since` on that day. `--until` ends the days, so two runs compare two weeks.
+The second row is the find: one rule took 40 ms in more than half of all checks. They fix it, and ask again later. `--until` ends the days, so two runs compare two weeks.
 
-Here `count` is how many checks the rule took 1 ms or longer in. Shorter times share one row, `every rule, when under 1ms`. These numbers are from a trial with 231 commands agents had run in Dent and 56 writes, at a load of about 170.
+Here `count` is how many checks the rule took 1 ms or longer in. Shorter times share one row, `every rule, when under 1ms`. The numbers are from a trial with 231 commands agents had run in Dent and 56 writes.
 
 rulebook has no UX.md.
 
@@ -105,9 +107,7 @@ an agent's write, command, reply, or Board post
 
 rulebook check, of a project or a commit
   -> an engine of its own, which writes one line at its end        <- added
-rulebook check --profile-rules
-  -> one write: the server. Every other check: an engine of its own
-  <- the findings, then the table                                  <- added
+  <- the findings, and with the flag the table                     <- added
 rulebook log --profile-rules
   -> an engine of its own reads the days asked for                 <- added
   <- the same table
@@ -117,29 +117,31 @@ rulebook log --profile-rules
   times/2026-12-24.jsonl  one line for each check                  <- added
 ```
 
-1. ESLint, the Module's Precedent, prints a table of rule times too. No linter keeps past times, so the record copies Buck2's: written for every command with no flag, kept on the computer, the oldest deleted, and read by a `log` command, which rulebook has.
-2. The Module's Precedent holds, with that one deviation.
+1. ESLint prints a table of rule times too. No linter keeps past times, so the record copies Buck2's: written for every command, kept on the computer, the oldest deleted, and read by a `log` command, which rulebook has.
+2. It holds, with that one deviation.
 3. The work needs one fact: how long each check and each step took. Every sum is worked out from it when asked. A refusal stays in `events.jsonl` alone, because `rulebook status` counts refusals since the first check.
 4. Today's Architecture supports it: `engine/src/check.ts` starts every rule and linter, and `engine/src/state.ts` alone writes the state folder.
 5. One flag asks for times, on `check` for now and on `log` for before.
 
 **One line** holds the time of day, the session, the project, the file's path or the kind of message, the whole wait, and each rule, linter, and step of 1 ms or longer. It never holds what a command, a reply, or a file says, and it stays on the computer.
 
-**The wait** runs from the moment the server gets the question until it answers. So it also holds the loading of a project's rules and the wait behind other agents' checks.
+**The wait** runs from the moment the server gets the question until it answers. So it also holds the wait behind other agents' checks.
 
-**How a time stays true.** For one write, and with the flag, pattern and script rules run one after the other, so each time is that rule's own. Linters and agentic rules run side by side, so their times overlap. A file is parsed once for all its rules, so parsing has its own row. A whole-project check without the flag keeps its rules side by side too, because a rule that starts a program for each file would slow it. So its line holds no single rule, only the whole time, each linter, and each step.
+**How a time stays true.** Every check is timed the same way, with the flag and without it. Pattern and script rules take turns, so each time is that rule's own. A rule that waits for another program gives its turn on, and its time is that wait, as a linter's is. Linters and agentic rules run side by side, so their times overlap. A file is parsed once for all its rules, so parsing has its own row.
+
+So the past explains a slow project check as the flag does. The table above is from a trial on PHP#. Taking turns cost no time that shows: constructor's check took 17.6 and 23.0 s with it and 18.8 and 20.0 s without, with the same findings.
 
 **What an agent waits for it:** nothing that shows. In the trial, 231 commands took 15.5 ms in the median with it and 14.6 ms without it, and 56 writes 208 and 255 ms. The answers were the same.
 
-**What the disk holds:** 236 bytes a line, so 7 MB for 29,000 checks. The first line of a day deletes files older than 30 days. A table over 30 full days took 3.5 s.
+**What the disk holds:** 236 bytes a line, so 7 MB for 29,000 checks. Files older than 30 days go. A table over 30 full days took 3.5 s.
 
 It adds the Decision `0028-rulebook-keeps-how-long-each-check-took.md`:
 
 > # rulebook keeps how long each check took
 >
-> A slow check is looked into days after it was slow, so rulebook writes one line for each check, with the time of each rule and linter of 1 ms or longer, and keeps 30 days of them on the computer. No linter keeps such a record, so it copies Buck2's event log.
+> A slow check is looked into days after it was slow, so rulebook keeps one line for each check, with the time of each rule and linter of 1 ms or longer, for 30 days on the computer. It copies Buck2's event log, because no linter keeps such a record.
 >
-> Rejected: an OpenTelemetry exporter, because every developer would have to run a collector to see one slow rule. Also rejected: every time however short, because times under 1 ms are 1% of the wait and most of the record.
+> Rejected: sending the times to a telemetry collector, because a developer who has only rulebook has none. One that wants them reads `rulebook log`. Also rejected: times under 1 ms, which are 1% of the wait and most of the record.
 
 ## rulebook, `.`
 
@@ -212,11 +214,10 @@ cmod, as today.
 ## Related work
 
 - [Each project decides when slow checks run](../../architecture/decisions/0017-each-project-decides-when-slow-checks-run.md): the table shows which checks to take out of an agent's writes.
-- [Limits answer a measured load](../../architecture/decisions/0010-limits-answer-a-measured-load.md): so do the 30 days.
 
 ## Overlaps
 
-none
+The telemetry of the agents, which is planned as a product of its own, will also say how long agents wait. rulebook owns the time of each check, because it alone sees one. Each line holds the session and the time of day, so that product can put a check beside the turn that waited for it. It reads the lines with `rulebook log --profile-rules --json` on each computer.
 
 ## Plan
 
@@ -226,8 +227,8 @@ none
 
 ## Verification
 
-- A test checks a project with one slow rule, one fast rule, and one linter. The table lists all three, the slow rule first, with the findings and exit code of a run without the flag. It fails today. It asks the same for one write, a commit, and JSON.
-- A test sends the server a write, a command, and a reply. `rulebook log --profile-rules` then counts three checks, the slow rule first, and the lines hold none of the text that was sent. It fails today.
+- A test checks a project with one slow rule, one fast rule, and one linter. The table lists all three, the slow rule first, with the findings and exit code of a run without the flag. It fails today.
+- A test sends the server a write, a command, and a reply, and checks a project. `rulebook log --profile-rules` then counts four checks, the slow rule first, and the lines hold none of the text that was sent. It fails today.
 - A file from 31 days ago is gone after the next check, and `--since` and `--until` bound the days.
 
 ## Done when
@@ -237,7 +238,8 @@ none
 
 ## Revisions
 
-4. rulebook keeps the times of past checks, and `rulebook log` reads them, because Jordan asked for the past too.
+5. A project check keeps each rule's time as well, and the record names the telemetry product that reads it.
+4. rulebook keeps the times of past checks.
 3. The Problem names its measurements.
-2. The table covers the whole run, because revision 1's rows hid most of a slow one.
+2. The table covers the whole run.
 1. The first design.
