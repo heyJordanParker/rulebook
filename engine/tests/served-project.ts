@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { stopBiome } from './linter-project.ts'
 
 export const MAIN = join(import.meta.dir, '..', 'src', 'main.ts')
 export const ASK = join(import.meta.dir, 'ask.ts')
@@ -56,7 +55,6 @@ export function useServer(): void {
 
   afterEach(async () => {
     await server.stop()
-    stopBiome(home)
     rmSync(home, { recursive: true, force: true })
   })
 }

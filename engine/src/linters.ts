@@ -1,11 +1,11 @@
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import packageJson from '../package.json' with { type: 'json' }
 import type { LinterName } from './api.ts'
 import type { Level } from './rules.ts'
 import { existingFolder, homeFolder, isStrings } from './config.ts'
-import { checkedDocument, oneLine, seconds, within, type Diagnostic, type Document } from './lsp.ts'
+import { checkedDocument, oneLine, seconds, within, type Diagnostic } from './lsp.ts'
 
 type LinterFinding = { readonly file: string; readonly line: number; readonly level: Level; readonly rule: string; readonly message: string }
 
@@ -40,7 +40,8 @@ const SELENE_REPORT = ['--display-style', 'json2', '--no-summary']
 const STYLELINT_CONFIGS = ['.stylelintrc', ...['json', 'yaml', 'yml', 'js', 'mjs', 'cjs', 'ts', 'mts', 'cts'].map((extension) => `.stylelintrc.${extension}`), ...['js', 'mjs', 'cjs', 'ts', 'mts', 'cts'].map((extension) => `stylelint.config.${extension}`)]
 const BIOME = `node_modules/@biomejs/cli-${process.platform}-${process.arch}`
 
-const BIOME_STARTS = 5
+const BIOME_CONFIGS = ['biome.json', 'biome.jsonc']
+const BIOME_CHECK = ['check', '--reporter', 'github', '--max-diagnostics', 'none']
 
 export const LINTERS: Readonly<Record<LinterName, Linter>> = {
   mago: {
@@ -67,7 +68,7 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
     isBuiltIn: true,
     runsOnBun: true,
     program: 'oxlint',
-    lintText: async (program, folder, file, text, timeout) => diagnosticFindings(file, await checkedDocument([...program.command, '--lsp'], program.env, folder, file, text, timeout, 1, (document) => document.open()), oxlintRule),
+    lintText: async (program, folder, file, text, timeout) => diagnosticFindings(file, await checkedDocument([...program.command, '--lsp'], program.env, folder, file, text, timeout, (document) => document.open()), oxlintRule),
     lintFolder: async (program, folder, _files, timeout) => {
       const { stdout } = await run(program, ['--format', 'json'], folder, undefined, timeout, [0, 1])
       const { diagnostics } = JSON.parse(stdout) as { diagnostics: readonly { code?: string; severity: string; message: string; help?: string; filename: string; labels: readonly { span: { line: number } }[] }[] }
@@ -76,25 +77,28 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
   },
   biome: {
     extensions: [...SCRIPTS, '.css', '.json', '.jsonc'],
-    configs: ['biome.json', 'biome.jsonc'],
+    configs: BIOME_CONFIGS,
     copies: [`${BIOME}/biome`, `${BIOME}-musl/biome`],
     isBuiltIn: true,
     program: 'biome',
-    lintText: (program, folder, file, text, timeout) =>
-      checkedDocument([...program.command, 'lsp-proxy'], program.env, folder, file, text, timeout, BIOME_STARTS, async (document) => {
-        if (await isIgnoredByBiome(document, folder, file)) return []
-        const published = document.open()
-        const edits = (await document.server.request('textDocument/formatting', { textDocument: { uri: document.uri }, options: { tabSize: 2, insertSpaces: true } })) as readonly { readonly range: Diagnostic['range'] }[] | null
-        const diagnostics = await published
-        const unformatted = edits === null || edits.length === 0 ? [] : [biomeFormatFinding(file, Math.min(...edits.map(({ range }) => range.start.line)) + 1)]
-        return [...diagnosticFindings(file, diagnostics, biomeRule).map((finding) => (finding.rule.startsWith('biome/assist/') ? { ...finding, level: 'error' as const } : finding)), ...unformatted]
-      }),
+    lintText: async (program, folder, file, text, timeout) => {
+      const temporary = realpathSync(mkdtempSync(join(tmpdir(), 'rulebook-biome-')))
+      try {
+        copyBiomeInputs(temporary, file)
+        const copy = join(temporary, file)
+        mkdirSync(dirname(copy), { recursive: true })
+        writeFileSync(copy, text)
+        const [{ code, stdout, stderr }, loops] = await Promise.all([run(program, [...BIOME_CHECK, '--no-errors-on-unmatched', '--skip=project', copy], join(temporary, folder), undefined, timeout, [0, 1]), biomeLoopFindings(program, temporary, folder, file, text, timeout)])
+        const found = biomeFindings(folder, stdout).map((finding) => ({ ...finding, file }))
+        if (code === 1 && found.length === 0) throw new Error(`it exited 1 and reported nothing: ${oneLine(stderr).replaceAll(temporary, '')}`)
+        return [...found.filter(({ rule }) => rule !== 'biome/format'), ...loops, ...(found.some(({ rule }) => rule === 'biome/format') ? await biomeFormatFindings(program, folder, file, text, timeout) : [])]
+      } finally {
+        rmSync(temporary, { recursive: true, force: true })
+      }
+    },
     lintFolder: async (program, folder, _files, timeout) => {
-      const { stdout } = await run(program, ['check', '--reporter', 'github', '--max-diagnostics', 'none'], folder, undefined, timeout, [0, 1])
-      const found = stdout.split('\n').flatMap((line): readonly LinterFinding[] => {
-        const match = /^::(error|warning|notice) title=([^,]*),file=([^,]*),line=(\d+),[^:]*::(.*)$/.exec(line)
-        return match === null ? [] : [{ file: resolve(folder, unescaped(match[3] ?? '')), line: Number(match[4]), level: levelOf(match[1] ?? ''), rule: biomeRule(unescaped(match[2] ?? '')), message: oneLine(unescaped(match[5] ?? '')) }]
-      })
+      const { stdout } = await run(program, BIOME_CHECK, folder, undefined, timeout, [0, 1])
+      const found = biomeFindings(folder, stdout)
       const unformatted = [...new Set(found.filter(({ rule }) => rule === 'biome/format').map(({ file }) => file))]
       const formats = await Promise.all(unformatted.map((file) => biomeFormatFindings(program, folder, file, readFileSync(file, 'utf8'), timeout)))
       return [...found.filter(({ rule }) => rule !== 'biome/format'), ...formats.flat()]
@@ -161,7 +165,7 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
     runsOnBun: true,
     program: 'tsc',
     lintText: (program, folder, file, text, timeout) =>
-      checkedDocument([...program.command, '--lsp', '--stdio'], program.env, folder, file, text, timeout, 1, async (document) => {
+      checkedDocument([...program.command, '--lsp', '--stdio'], program.env, folder, file, text, timeout, async (document) => {
         void document.open()
         const { items } = (await document.server.request('textDocument/diagnostic', { textDocument: { uri: document.uri } })) as { items: readonly Diagnostic[] }
         return diagnosticFindings(file, items.filter(({ severity }) => severity === 1), (code) => `tsc/TS${code}`)
@@ -353,15 +357,92 @@ function biomeFormatFinding(file: string, line: number): LinterFinding {
   return { file, line, level: 'error', rule: 'biome/format', message: "The file breaks Biome's formatting, and Biome's first change is on this line. Run biome format on the file to fix it." }
 }
 
-const biomeProjects = new WeakMap<Document['server'], Promise<number>>()
+function biomeFindings(folder: string, stdout: string): readonly LinterFinding[] {
+  return stdout.split('\n').flatMap((line): readonly LinterFinding[] => {
+    const match = /^::(error|warning|notice) title=([^,]*),file=([^,]*),line=(\d+),[^:]*::(.*)$/.exec(line)
+    return match === null ? [] : [{ file: resolve(folder, unescaped(match[3] ?? '')), line: Number(match[4]), level: levelOf(match[1] ?? ''), rule: biomeRule(unescaped(match[2] ?? '')), message: oneLine(unescaped(match[5] ?? '')) }]
+  })
+}
 
-async function isIgnoredByBiome({ server }: Document, folder: string, file: string): Promise<boolean> {
-  const project = biomeProjects.get(server) ?? (async () => {
-    await server.asked('client/registerCapability')
-    return ((await server.request('biome/open_project', { path: folder, openUninitialized: true })) as { projectKey: number }).projectKey
-  })()
-  biomeProjects.set(server, project)
-  return (await server.request('biome/is_path_ignored', { projectKey: await project, path: file, features: ['lint'], ignoreKind: 'ancestors' })) === true
+function copyBiomeInput(temporary: string, input: string): void {
+  const copy = join(temporary, input)
+  if (existsSync(copy) || statSync(input, { throwIfNoEntry: false })?.isFile() !== true) return
+  mkdirSync(dirname(copy), { recursive: true })
+  copyFileSync(input, copy)
+  if (!/\.jsonc?$/.test(input) || basename(input) === 'package.json') return
+  const { extends: bases = [], plugins = [] } = Bun.JSONC.parse(readFileSync(input, 'utf8')) as { extends?: string | readonly string[]; plugins?: readonly (string | { readonly path: string })[] }
+  for (const named of [bases, plugins.map((plugin) => (typeof plugin === 'string' ? plugin : plugin.path))].flat()) copyBiomeInput(temporary, resolve(dirname(input), named))
+}
+
+function copyBiomeInputs(temporary: string, file: string): void {
+  for (let folder = dirname(file); ; folder = dirname(folder)) {
+    for (const name of [...BIOME_CONFIGS, '.gitignore', '.ignore', '.editorconfig', 'package.json']) copyBiomeInput(temporary, join(folder, name))
+    const packages = join(folder, 'node_modules')
+    if (existsSync(packages)) {
+      mkdirSync(join(temporary, folder), { recursive: true })
+      symlinkSync(packages, join(temporary, packages))
+    }
+    if (dirname(folder) === folder) return
+  }
+}
+
+async function biomeLoopFindings(program: Program, temporary: string, folder: string, file: string, text: string, timeout: number): Promise<readonly LinterFinding[]> {
+  const reached = filesReached(folder, file, text)
+  if (!reached.has(file)) return []
+  for (const source of reached) {
+    if (source !== file) copyBiomeInput(temporary, source)
+    for (let above = dirname(source); above.startsWith(folder); above = dirname(above)) copyBiomeInput(temporary, join(above, 'tsconfig.json'))
+  }
+  const { stdout } = await run(program, [...BIOME_CHECK, '--no-errors-on-unmatched', join(temporary, file)], join(temporary, folder), undefined, timeout, [0, 1])
+  return biomeFindings(folder, stdout).filter(({ rule }) => rule === 'biome/suspicious/noImportCycles').map((finding) => ({ ...finding, file }))
+}
+
+function filesReached(folder: string, file: string, text: string): ReadonlySet<string> {
+  const real = realpathSync(folder)
+  const reached = new Set<string>()
+  const waiting: string[] = []
+  const follow = (from: string, paths: readonly string[]): void => {
+    for (const path of paths) {
+      const imported = resolvedImport(path, dirname(from))
+      if (imported?.startsWith(`${real}/`) && !imported.includes('/node_modules/')) waiting.push(join(folder, relative(real, imported)))
+    }
+  }
+  follow(file, importPaths(file, text))
+  for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+    if (reached.has(next)) continue
+    reached.add(next)
+    if (next !== file) follow(next, importPathsOnDisk(next))
+  }
+  return reached
+}
+
+const importsRead = new Map<string, { readonly modified: number; readonly paths: readonly string[] }>()
+
+function importPathsOnDisk(file: string): readonly string[] {
+  const modified = statSync(file, { throwIfNoEntry: false })?.mtimeMs
+  if (modified === undefined) return []
+  const read = importsRead.get(file)
+  if (read?.modified === modified) return read.paths
+  const paths = importPaths(file, readFileSync(file, 'utf8'))
+  importsRead.set(file, { modified, paths })
+  return paths
+}
+
+function importPaths(file: string, text: string): readonly string[] {
+  if (!SCRIPTS.includes(extname(file))) return []
+  try {
+    return new Bun.Transpiler({ loader: file.endsWith('x') ? 'tsx' : /\.[cm]?ts$/.test(file) ? 'ts' : 'jsx' }).scanImports(text.replace(/^#!.*/, '')).map(({ path }) => path)
+  } catch {
+    return []
+  }
+}
+
+function resolvedImport(path: string, folder: string): string | undefined {
+  try {
+    return Bun.resolveSync(path, folder)
+  } catch {
+    return undefined
+  }
 }
 
 type MagoSection = { readonly [key: string]: unknown }

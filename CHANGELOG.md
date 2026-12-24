@@ -4,6 +4,14 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+### Fixed
+- Biome finds every error in the file an agent writes, also while other folders are checked. Before, a write could go through with an error in it once a second folder, such as a worktree, used the same Biome.
+- A broken `biome.json` gives Biome's reason at once. Before, the check ran until its time limit.
+
+### Changed
+- No Biome stays running between writes. rulebook starts the project's own Biome for each write.
+- An import loop still refuses the write that closes it, when the project's Biome config turns `noImportCycles` on. Biome's other rules that need the whole project, such as `noUnresolvedImports`, run in `rulebook check` and on a commit, no longer on a write.
+
 ### Removed
 - rulebook has no program for Intel Macs anymore. It runs on Macs with Apple silicon, and on Linux on arm64 and x64.
 

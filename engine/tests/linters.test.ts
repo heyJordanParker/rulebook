@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
-import { chmodSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { edit, existingLineLands, home, NO_LINTERS_PATH, OWN_TSC, project, rulebook, stopped, useLinterProject, withLinters, write } from './linter-project.ts'
+import { edit, existingLineLands, home, NO_LINTERS_PATH, OWN_TSC, project, rulebook, useLinterProject, withLinters, write } from './linter-project.ts'
 
 setDefaultTimeout(120_000)
 useLinterProject()
@@ -60,22 +60,37 @@ test("biome checks a write's formatting and import order the way biome check doe
   expect(run.stdout).toContain("4  error  biome/format                         The file breaks Biome's formatting, and Biome's first change is on this line.")
 })
 
-test('biome checks a write when the first start of its server gives up, as it does on a busy machine, and leaves no server running', async () => {
+test('biome reads the config a write is checked with, the configs and plugins it names included', () => {
   withLinters('biome')
-  write(join(project, 'biome.json'), '{ "linter": { "rules": { "suspicious": { "noDebugger": "error" } } } }\n')
-  const program = join('node_modules', '@biomejs', `cli-${process.platform}-${process.arch}`, 'biome')
-  const biome = join(import.meta.dir, '..', program)
-  // As Biome's lsp-proxy does when its server is slow: it starts the server, gives up, and leaves it running.
-  chmodSync(write(join(project, program), `#!/bin/sh
-if [ -e '${home}/started' ]; then exec '${biome}' "$@"; fi
-'${biome}' __run_server --stop-on-disconnect --log-path='${home}/logs' >/dev/null 2>&1 &
-echo $! > '${home}/started'
-exit 1
-`), 0o755)
-  const answer = edit('Write', { file_path: join(project, 'src', 'app.ts'), content: 'debugger;\n' })
+  write(join(project, 'config', 'base.json'), '{ "formatter": { "enabled": false }, "linter": { "rules": { "suspicious": { "noDebugger": "error" } } } }\n')
+  write(join(project, 'config', 'no-eval.grit'), 'language js\n\n`eval($_)` as $call where { register_diagnostic(span = $call, message = "No eval here.") }\n')
+  write(join(project, 'biome.json'), '{ "extends": ["./config/base.json"], "plugins": ["./config/no-eval.grit"] }\n')
+  const answer = edit('Write', { file_path: join(project, 'src', 'app.ts'), content: 'debugger;\neval("2");\n' })
   expect(answer.failures).toEqual([])
-  expect(answer.refuse).toContain('1  error  biome/suspicious/noDebugger')
-  await stopped(Number(readFileSync(join(home, 'started'), 'utf8')))
+  expect(answer.findings.map(({ rule, line }) => `${line} ${rule}`)).toEqual(expect.arrayContaining(['1 biome/suspicious/noDebugger', '2 biome/plugin']))
+})
+
+test("biome refuses a write that closes an import loop, through a tsconfig path too, when the project's config turns that rule on", () => {
+  withLinters('biome')
+  const config = (level: string): string => `{ "formatter": { "enabled": false }, "linter": { "rules": { "suspicious": { "noImportCycles": "${level}" } } } }\n`
+  const biome = write(join(project, 'biome.json'), config('error'))
+  write(join(project, 'tsconfig.json'), '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }\n')
+  write(join(project, 'src/order.ts'), "#!/usr/bin/env bun\nimport { customer } from './customer'\n\nexport const order = () => customer\n")
+  write(join(project, 'package.json'), '{ "name": "shop" }\n')
+  const customer = write(join(project, 'src/customer.ts'), 'export const customer = 1\n')
+  const rulesOf = (content: string): readonly string[] => edit('Write', { file_path: customer, content }).findings.map(({ rule, line }) => `${line} ${rule}`)
+  const loop = "import { order } from '@/order'\n\nexport const customer = () => order\n"
+  expect(rulesOf(loop)).toEqual(['1 biome/suspicious/noImportCycles'])
+  expect(rulesOf("import type { order } from '@/order'\n\nexport const customer = (made: typeof order) => made\n")).toEqual([])
+  write(biome, config('off'))
+  expect(rulesOf(loop)).toEqual([])
+})
+
+test("a biome config with an unknown key fails the check with Biome's reason", () => {
+  withLinters('biome')
+  write(join(project, 'biome.json'), '{ "linter": { "rules": { "nope": 1 } } }\n')
+  const answer = edit('Write', { file_path: join(project, 'src', 'app.ts'), content: 'export const total = 2;\n' })
+  expect(answer.failures.join()).toContain('Found an unknown key `nope`')
 })
 
 test('a typescript with no language server gives its reason after one start', () => {

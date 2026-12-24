@@ -61,7 +61,7 @@ test('an edited stylelint.config.mjs takes effect on the next request, though th
   expect(await rulesOf()).toEqual(['stylelint/block-no-empty'])
 })
 
-test('one tsc, Biome, and oxlint language server per project answers every write, and an edited biome.json takes effect on the next write', async () => {
+test('one tsc and one oxlint language server per project and a Biome started for each write answer, and an edited biome.json takes effect on the next write', async () => {
   write(join(project, 'rulebook.config.ts'), "export default { linters: ['tsc', 'biome', 'oxlint'] }\n")
   write(join(project, 'tsconfig.json'), '{ "compilerOptions": { "strict": true } }\n')
   mkdirSync(join(project, 'node_modules'))
@@ -77,6 +77,19 @@ test('one tsc, Biome, and oxlint language server per project answers every write
   write(biome, '{ "formatter": { "indentStyle": "tab" } }\n')
   expect(await rulesOf(app('export const total: number = 2;\n'))).toEqual([])
   expect(await rulesOf(app('export function total(): number {\n  return 2;\n}\n'))).toEqual(['2 biome/format'])
+})
+
+test('biome finds the same errors in a project and in its worktree, whichever is checked first, and no Biome stays running', async () => {
+  const folders = [project, join(project, 'worktrees', 'next')]
+  for (const folder of folders) {
+    write(join(folder, 'rulebook.config.ts'), "export default { linters: ['biome'] }\n")
+    write(join(folder, 'package.json'), '{ "devDependencies": { "vitest": "4.0.0" } }\n')
+    write(join(folder, 'biome.json'), '{ "formatter": { "enabled": false }, "assist": { "enabled": false } }\n')
+  }
+  const rulesIn = async (folder: string) => ((await ask('call', written(join(folder, 'tests', 'total.test.ts'), "import { it } from 'vitest';\nit('adds', () => {});\nexport const total = 2;\n"))).answer as { findings: { rule: string; line: number }[] }).findings.map(({ rule, line }) => `${line} ${rule}`)
+  for (const folder of [...folders, ...folders.toReversed()]) expect(await rulesIn(folder)).toEqual(['3 biome/suspicious/noExportsInTest'])
+  expect(await Promise.all([...folders, ...folders].map(rulesIn))).toEqual(Array(4).fill(['3 biome/suspicious/noExportsInTest']))
+  expect(descendants(server.pid).filter((command) => command.includes('biome'))).toEqual([])
 })
 
 test('a broken config fails the answer with its reason, and the fixed config answers on the next request', async () => {

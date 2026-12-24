@@ -19,4 +19,4 @@ The `rulebook` program is how every harness, git hook, CI run, and the Claude Co
 - `src/commands/` holds one file per command, `init.rs` with `uninstall`. `approve`, `log`, `status`, `inspect rules`, and `doctor` ask the server, so the engine alone reads the state and the rules.
 - `init` writes a file only when its text changes, so running it again changes nothing. It names each hooks file it creates in `.git/info/exclude` between `# >>> rulebook >>>` markers, because a trailing comment breaks a gitignore pattern.
 - `init --ci` runs `bunx @cmodjs/rulebook@<version>`, so CI needs no install step.
-- `tests/hook.rs` runs the built program on the checkout's engine in a home under `/tmp`, because Biome's socket path must stay under 104 bytes.
+- `tests/hook.rs` runs the built program on the checkout's engine in a home under `/tmp`, because a Unix socket's path must stay under 104 bytes.
