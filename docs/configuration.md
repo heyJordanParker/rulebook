@@ -46,7 +46,7 @@ export default defineConfig({
     'global/writing/require-plain-words': { severity: 'warn', model: 'sonnet' },
     'app/require-owners': { runs: 'manual', timeout: 300_000 },
   },
-  linters: ['oxlint', 'ruff'],
+  linters: ['bun', 'ruff'],
   programs: { ruff: ['uv', 'run', 'ruff'] },
 })
 ```
@@ -60,7 +60,7 @@ export default defineConfig({
 | `timeout` | How long an agentic rule or a linter run may take, in milliseconds, unless the rule sets its own. 30 000 by default. |
 | `existingErrors` | `warn`, the default, lets an edit through an error that was already in the file. `error` blocks it too. Either way, an edit's answer lists only the findings on lines the edit wrote, and counts the rest in one line that names the `rulebook check <file>` command that lists them. An edit that adds and removes more than 1,000 lines in all counts every line as written, because finding the lines it wrote took 18 s for a rewrite of a 10,000-line file. |
 | `rules` | A severity, `"off"`, or the settings of any rule: `severity`, `runs`, `failurePolicy`, `files`, and for an agentic rule `timeout`, `agent`, `model`, `effort`. `model: 'jev'` runs the rule on Jev, and `threshold` sets the probability a line needs to pass on Jev. `reason` says why a rule is weaker than at the base commit, for `rulebook check --ci`. |
-| `linters` | The linters to run on every write, every commit, and every full run, such as `['mago', 'oxlint']`. A linter no config lists never runs. |
+| `linters` | The linters to run on every write, every commit, and every full run, such as `['bun', 'mago']`. A linter no config lists never runs. |
 | `programs` | The command that runs a linter in place of the program rulebook finds, such as `{ mago: ['bun', 'scripts/mago.ts'] }`. It runs in the linter's folder, and rulebook adds its usual arguments, so a project's own wrapper can set the linter's arguments and environment, or build what the linter reads first. |
 | `messages` | Where rulebook finds a message by itself. `tools` checks each matching tool call as `@<name>` before it runs, so `fetch: { tools: ['WebFetch'] }` checks each WebFetch as `@fetch`. A call is checked under the first message that matches its tool, the global config's messages first. `folder` makes a full run check each file under that folder, relative to the config, as `@<name>/<path>`. A rule covers any `@` name without it. |
 
@@ -70,6 +70,7 @@ rulebook runs each linter a config's `linters` lists on every write, on the text
 
 | Linter | Files | Its config |
 | --- | --- | --- |
+| `bun` | JavaScript, TypeScript, CSS, and JSON | `bunfig.toml` with a `[lint]` or `[fmt]` section, an oxlint config, or an `eslint.config.*`, and `tsconfig.json` for types. [Check JavaScript and TypeScript](#check-javascript-and-typescript) says what it finds. |
 | `mago` | `.php`, or the extensions `mago.toml` lists in `source.extensions` | `mago.toml`. rulebook runs `mago lint` on a write, and `mago lint` and `mago analyze` in a full run and a commit. |
 | `oxlint` | JavaScript and TypeScript | `.oxlintrc.json`, `.oxlintrc.jsonc`, `oxlint.config.ts`, or `oxlint.config.mts`. Its `jsPlugins` rules run on a write and in a full run. |
 | `biome` | JavaScript, TypeScript, CSS, and JSON | `biome.json` or `biome.jsonc`. rulebook checks what `biome check` checks: the linter, the formatter as `biome/format` on the first line Biome would change, and assists such as `biome/assist/source/organizeImports`. Biome's config turns each one off. |
@@ -81,9 +82,30 @@ rulebook runs each linter a config's `linters` lists on every write, on the text
 | `pint` | `.php` | `pint.json`. rulebook runs `pint --test`, which changes no file, and names each fixer Pint would apply, such as `pint/braces_position`, on the first line Pint would change. |
 | `tsc` | JavaScript and TypeScript | `tsconfig.json`. rulebook asks TypeScript 7's language server, `tsc --lsp`, on a write, and runs `tsc -b --noEmit` in a full run and a commit. |
 
+### Check JavaScript and TypeScript
+
+`linters: ['bun']` checks types, mistakes, and format with the checker of Bun 1.5, which comes with rulebook, so a project installs no other. It takes the place of `tsc`, `biome`, and `oxlint`, which leave rulebook in a later version. Nothing stays running: rulebook starts Bun for each write, and it ends once it has answered.
+
+- **Types** come from `bun check`, with the nearest `tsconfig.json`. A wrong type is `bun/TS2322`, with TypeScript's own code. Bun checks the whole project on the pending text and saves what it found, so the next write checks only what changed. A write's answer holds the errors of its own file, and a full run and a commit hold every file's. A file with no `tsconfig.json` above it gets no type check.
+- **Mistakes** come from `bun lint`, such as `bun/react-hooks/exhaustive-deps`, with [Bun's default rules](https://bun.com/docs/lint) and what `bunfig.toml` sets. A write that closes an import loop is refused once `"import/no-cycle"` is on. A rule that needs types, such as `@typescript-eslint/no-floating-promises`, runs in a full run and a commit, never on a write.
+- **Format** is `bun/format`, one finding a file, which names the first five changes. It checks JavaScript and TypeScript once `"bun/format"` is on, and CSS and JSON once `bunfig.toml` has a `[fmt]` section.
+
+```toml title="bunfig.toml"
+[fmt]
+printWidth = 100
+sortImports = true
+
+[lint]
+ignorePatterns = ["*.gen.ts"]
+
+[lint.rules]
+"bun/format" = "error"
+"import/no-cycle" = "error"
+```
+
 rulebook finds a listed linter's config in the file's folder or the nearest folder above it in the project, and runs the linter in that folder, so the linter reads its own config, ignore files, and baseline for the real path. A listed linter runs the way its own command line runs in that folder: with its config when it finds one, and with its own defaults when it finds none. A linter that refuses to run without a config, such as Stylelint, lands the write with a note that quotes its refusal.
 
-rulebook runs the project's own copy first, so the linter matches the version the project's CI runs: `vendor/bin/mago`, `vendor/bin/sharp`, `vendor/bin/pint`, `node_modules/oxlint`, `node_modules/stylelint`, and `node_modules/typescript` under Bun, Biome's native program in `node_modules/@biomejs/cli-<os>-<arch>`, and `.venv/bin/ruff`. rulebook brings its own oxlint 1.86.0, Biome 2.6.4, and Stylelint 17.15.0, built into the program, and runs them when the project has none. For Mago, `sharp`, Pint, `tsc`, ruff, selene, and shellcheck, rulebook runs the program on `PATH` next, and when neither copy exists the write lands with a note that names the missing program.
+rulebook runs the project's own copy first, so the linter matches the version the project's CI runs: `vendor/bin/mago`, `vendor/bin/sharp`, `vendor/bin/pint`, `node_modules/oxlint`, `node_modules/stylelint`, and `node_modules/typescript` under Bun, Biome's native program in `node_modules/@biomejs/cli-<os>-<arch>`, and `.venv/bin/ruff`. rulebook brings its own oxlint 1.86.0, Biome 2.6.4, and Stylelint 17.15.0, built into the program, and runs them when the project has none. For Mago, `sharp`, Pint, `tsc`, ruff, selene, and shellcheck, rulebook runs the program on `PATH` next, and `bun` is always the one in rulebook, or the Bun 1.5 that runs `@cmodjs/rulebook`. When neither copy exists the write lands with a note that names the missing program.
 
 Pint reads only files on disk, so on a write rulebook copies the pending text to the file's path inside a temporary folder outside the project and runs `pint --test` there with the project's `pint.json`. Its `exclude`, `notName`, and `notPath` apply to that path as they do in the project, and nothing lands in the project folder. A file Pint cannot parse is a `pint/error` finding on the line Pint names.
 
@@ -113,6 +135,7 @@ It flags each line that holds a suppression comment of a linter rulebook runs, w
 
 | Linter | Suppression comments |
 | --- | --- |
+| `bun` | The comments of `oxlint` and `tsc`, and `prettier-ignore` |
 | `oxlint` | `oxlint-disable`, `oxlint-disable-line`, `oxlint-disable-next-line`, and the same `eslint-disable` forms |
 | `biome` | `biome-ignore`, `biome-ignore-all`, and `biome-ignore-start` |
 | `mago` | `@mago-expect` and `@mago-ignore` |

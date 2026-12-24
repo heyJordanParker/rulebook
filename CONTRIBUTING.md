@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Bun 1.4.4, which runs the engine and the mod
+- Bun 1.5.0, which runs the engine and the mod, and checks JavaScript and TypeScript in the built program
 - Rust stable with `clippy`, which builds the `rulebook` program
 - zig and `cargo-zigbuild`, to build the programs of other machines, and on Linux every program
 

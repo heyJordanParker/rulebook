@@ -195,7 +195,7 @@ function validConfig(file: string, value: unknown): Config {
   if (value.existingErrors !== undefined && value.existingErrors !== 'error' && value.existingErrors !== 'warn') fail('existingErrors is "error" or "warn".')
   if (value.rules !== undefined && !isRecord(value.rules)) fail('rules maps each rule name, such as "global/block-em-dashes", to a severity or to settings.')
   for (const [id, override] of Object.entries(isRecord(value.rules) ? value.rules : {})) validOverride(file, id, override)
-  if (value.linters !== undefined && !isStrings(value.linters)) fail(`linters is a list of the linters to run, such as ['oxlint', 'biome']. The linters are ${Object.keys(LINTERS).join(', ')}.`)
+  if (value.linters !== undefined && !isStrings(value.linters)) fail(`linters is a list of the linters to run, such as ['bun', 'ruff']. The linters are ${Object.keys(LINTERS).join(', ')}.`)
   for (const name of isStrings(value.linters) ? value.linters : []) if (!Object.hasOwn(LINTERS, name)) fail(`linters names "${name}", which is not a linter rulebook runs. The linters are ${Object.keys(LINTERS).join(', ')}.`)
   if (value.programs !== undefined && !isRecord(value.programs)) fail("programs maps each linter to the command that runs it, such as { mago: ['bun', 'scripts/mago.ts'] }.")
   for (const [name, command] of Object.entries(isRecord(value.programs) ? value.programs : {})) {

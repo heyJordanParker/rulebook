@@ -1,4 +1,5 @@
 import { extname } from 'node:path'
+import { oneLine, seconds, within } from './program.ts'
 
 export type Diagnostic = {
   readonly range: { readonly start: { readonly line: number } }
@@ -155,27 +156,4 @@ async function read(stream: ReadableStream<Uint8Array>, receive: (message: Messa
       buffer = buffer.subarray(header + 4 + length)
     }
   }
-}
-
-export async function within<T>(work: Promise<T>, timeout: number, late?: () => void): Promise<T> {
-  let timer: Timer | undefined
-  const ranPast = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      late?.()
-      reject(new Error(`it ran past ${seconds(timeout)}`))
-    }, timeout)
-  })
-  try {
-    return await Promise.race([work, ranPast])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-export function seconds(ms: number): string {
-  return ms < 1000 ? `${ms} ms` : `${ms / 1000} s`
-}
-
-export function oneLine(text: string): string {
-  return text.split('\n').map((line) => line.trim()).filter((line) => line !== '').join(' ')
 }

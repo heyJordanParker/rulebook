@@ -6,8 +6,11 @@ import { importSources } from './files.ts'
 import { linterConfigs } from './linters.ts'
 import { answer, type Question } from './questions.ts'
 import { collectTrees } from './rules.ts'
+import { deleteStaleTypes } from './state.ts'
 
 declare const self: Worker
+
+deleteStaleTypes()
 
 export type Asked = { readonly id: number; readonly question: Question; readonly input: unknown; readonly root: string }
 

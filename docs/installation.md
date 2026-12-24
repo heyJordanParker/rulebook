@@ -30,7 +30,7 @@ A project with a `package.json` adds `@cmodjs/rulebook` as a dev dependency, so 
 bun add -d @cmodjs/rulebook
 ```
 
-Its `node_modules/.bin/rulebook` runs the engine under Bun and answers `rulebook check` and `rulebook inspect rules`. Rules and configs also run without the package, because the program serves `@cmodjs/rulebook` to them itself.
+Its `node_modules/.bin/rulebook` runs the engine under your own Bun, 1.5 or newer, and answers `rulebook check` and `rulebook inspect rules`. Rules and configs also run without the package, because the program serves `@cmodjs/rulebook` to them itself.
 
 ## From source
 

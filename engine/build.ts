@@ -12,6 +12,7 @@ const PARSER_FOLDERS = {
 type Machine = keyof typeof PARSER_FOLDERS
 
 const root = import.meta.dir
+if (Bun.semver.order(Bun.version, '1.5.0') < 0) throw new Error(`rulebook builds with Bun 1.5.0 or newer, because its Bun checks JavaScript and TypeScript, and this is Bun ${Bun.version}. Run bun upgrade.`)
 const archive = join(root, 'dist', `linters-${process.pid}.tgz`)
 const named = (process.env.CMOD_MACHINES || Object.keys(PARSER_FOLDERS).join(' ')).trim().split(/\s+/)
 const machines = named.filter((name): name is Machine => Object.hasOwn(PARSER_FOLDERS, name))

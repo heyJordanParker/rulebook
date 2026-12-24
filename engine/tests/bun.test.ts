@@ -1,0 +1,163 @@
+import { expect, setDefaultTimeout, test } from 'bun:test'
+import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { ask, descendants, home, project, server, useServer, write, written } from './served-project.ts'
+import { edit, project as linted, rulebook, useLinterProject, write as writeLinted } from './linter-project.ts'
+
+setDefaultTimeout(120_000)
+useServer()
+useLinterProject()
+
+const CONFIG = "export default { linters: ['bun'] }\n"
+const BUNFIG = '[fmt]\nsemi = false\nsingleQuote = true\n\n[lint.rules]\n"bun/format" = "error"\n"import/no-cycle" = "error"\n'
+const TSCONFIG = `{
+  "compilerOptions": {
+    "strict": true,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "noUnusedLocals": true,
+    "types": []
+  },
+  "include": ["src"]
+}
+`
+
+function setUp(folder: string): string {
+  write(join(folder, 'rulebook.config.ts'), CONFIG)
+  write(join(folder, 'bunfig.toml'), BUNFIG)
+  write(join(folder, 'tsconfig.json'), TSCONFIG)
+  write(join(folder, 'package.json'), '{ "name": "shop", "type": "module" }\n')
+  return folder
+}
+
+type Answer = { readonly refuse?: string; readonly failures: readonly string[]; readonly findings: readonly { readonly rule: string; readonly line: number; readonly message: string }[] }
+
+const answerTo = async (folder: string, path: string, content: string): Promise<Answer> => (await ask('call', written(join(folder, path), content, folder))).answer as Answer
+const rulesOf = async (folder: string, path: string, content: string): Promise<readonly string[]> => {
+  const { failures, findings } = await answerTo(folder, path, content)
+  expect(failures).toEqual([])
+  return findings.map(({ rule, line }) => `${line} ${rule}`)
+}
+
+test('a TypeScript write in each of three projects leaves one rulebook process and gets its wrong type and unused import back once', async () => {
+  const folders = [project, join(home, 'second'), join(home, 'third')].map(setUp)
+  for (const folder of folders) {
+    write(join(folder, 'src/price.ts'), 'export const price = 2\n')
+    expect(await rulesOf(folder, 'src/app.ts', "import { price } from './price'\n\nexport const total: number = 'two'\n")).toEqual(['1 bun/@typescript-eslint/no-unused-vars', '3 bun/TS2322'])
+  }
+  expect(descendants(server.pid)).toEqual([])
+})
+
+test("a write's types are checked against the files on disk as they are now, and a file that imports the written one reads the pending text", async () => {
+  setUp(project)
+  const price = write(join(project, 'src/price.ts'), 'export const price = 2\n')
+  const app = "import { price } from './price'\n\nexport const total: number = price\n"
+  expect(await rulesOf(project, 'src/app.ts', app)).toEqual([])
+  for (const [text, found] of [["'two'", ['3 bun/TS2322']], ['3', []], ["'three'", ['3 bun/TS2322']]] as const) {
+    write(price, `export const price = ${text}\n`)
+    expect(await rulesOf(project, 'src/app.ts', app)).toEqual([...found])
+  }
+  write(join(project, 'src/parts/order.ts'), "import type { Cart } from '../cart'\n\nexport class Order {\n  constructor(public cart: Cart) {}\n}\n")
+  write(join(project, 'src/cart.ts'), 'export class Cart {}\n')
+  expect(await rulesOf(project, 'src/cart.ts', "import { Order } from './parts/order'\n\nexport class Cart {\n  private items = 1\n  count(): number {\n    return this.items\n  }\n  order(): Order {\n    return new Order(this)\n  }\n}\n")).toEqual([])
+})
+
+test('a write reads files added and deleted since the last one, wherever the last one was, and changes nothing in the project', async () => {
+  setUp(project)
+  write(join(project, 'src/a/one.ts'), 'export const one = 1\n')
+  expect(await rulesOf(project, 'src/a/new.ts', "import { one } from './one'\n\nexport const two: number = one\n")).toEqual([])
+  write(join(project, 'src/a/three.ts'), 'export const three = 3\n')
+  expect(await rulesOf(project, 'src/b/new.ts', "import { three } from '../a/three'\n\nexport const four: number = three\n")).toEqual([])
+  rmSync(join(project, 'src/a/one.ts'))
+  expect(await rulesOf(project, 'src/a/new.ts', "import { one } from './one'\n\nexport const two: number = one\n")).toEqual(['1 bun/TS2307'])
+  expect([...new Bun.Glob('src/**').scanSync(project)]).toEqual(['src/a/three.ts'])
+})
+
+test('a write in a package is checked with its own tsconfig.json and the one it extends above it', async () => {
+  setUp(project)
+  write(join(project, 'packages/shop/tsconfig.json'), '{ "extends": "../../tsconfig.json", "include": ["src"] }\n')
+  expect(await rulesOf(project, 'packages/shop/src/new/app.ts', 'export const total = (value) => value\n')).toEqual(['1 bun/TS7006'])
+})
+
+test('a write that closes an import loop is refused, and one that loops only through a type is not', async () => {
+  setUp(project)
+  write(join(project, 'src/order.ts'), "import { customer } from './customer'\n\nexport const order = () => customer\n")
+  write(join(project, 'src/customer.ts'), 'export const customer = 1\n')
+  expect(await rulesOf(project, 'src/customer.ts', "import { order } from './order'\n\nexport const customer = (): unknown => order\n")).toEqual(['1 bun/import/no-cycle'])
+  expect(await rulesOf(project, 'src/customer.ts', "import type { order } from './order'\n\nexport const customer = (made: typeof order): unknown => made\n")).toEqual([])
+})
+
+test('an unformatted write gets one finding that names what to change, and CSS and JSON are checked when bunfig.toml has a [fmt] section', async () => {
+  setUp(project)
+  const { findings } = await answerTo(project, 'src/app.ts', 'export const a = 1;\nexport const b = 2;\n')
+  expect(findings).toMatchObject([{ rule: 'bun/format', line: 1, message: 'Format the file as Bun does. line 1: Delete `;`, line 2: Delete `;`.' }])
+  expect(await rulesOf(project, 'src/a.json', '{\n  "a": 1,\n     "b": 2\n}\n')).toEqual(['3 bun/format'])
+  expect(await rulesOf(project, 'src/a.json', '{\n  "a" 1\n}\n')).toEqual(['2 bun/syntax'])
+  expect(await rulesOf(project, 'src/a.css', 'a {\n  color:red;\n}\n')).toEqual(['2 bun/format'])
+  write(join(project, 'bunfig.toml'), '[lint.rules]\n"no-debugger" = "error"\n')
+  expect(await rulesOf(project, 'src/a.css', 'a {\n  color:red;\n}\n')).toEqual([])
+})
+
+test('a syntax error is reported once, and one in another file that stops the type check is named', async () => {
+  setUp(project)
+  expect(await rulesOf(project, 'src/app.ts', 'export const = 2\n')).toEqual(['1 bun/syntax'])
+  write(join(project, 'src/broken.ts'), 'export const = 2\n')
+  const { failures, findings } = await answerTo(project, 'src/app.ts', 'export const total = 2\n')
+  expect(findings).toEqual([])
+  expect(failures).toEqual(['bun did not run on src/app.ts: the type check stopped at an error in src/broken.ts on line 1: TS1134 Variable declaration expected.'])
+})
+
+test("a file that bunfig.toml's ignorePatterns name is left alone, an unknown rule gives Bun's reason, and an .oxlintrc.json works as it is", async () => {
+  setUp(project)
+  write(join(project, 'bunfig.toml'), '[lint]\nignorePatterns = ["*.gen.ts"]\n\n[lint.rules]\n"no-debugger" = "error"\n')
+  expect(await rulesOf(project, 'src/app.gen.ts', 'debugger\n')).toEqual([])
+  expect(await rulesOf(project, 'src/app.ts', 'debugger\n')).toEqual(['1 bun/no-debugger'])
+  expect(await rulesOf(project, 'src/app.ts', "// eslint-disable-next-line no-debugger\nexport const total: number = 'two'\n")).toEqual(['1 bun/report-unused-disable-directives', '2 bun/TS2322'])
+  write(join(project, 'bunfig.toml'), '[lint.rules]\n"nope" = "error"\n')
+  expect((await answerTo(project, 'src/app.ts', 'export {}\n')).failures.join()).toContain('Unknown rule "nope"')
+  rmSync(join(project, 'bunfig.toml'))
+  write(join(project, '.oxlintrc.json'), '{ "plugins": ["typescript"], "rules": { "typescript/no-explicit-any": "error" } }\n')
+  expect(await rulesOf(project, 'src/app.ts', 'export const total = (value: any): number => value\n')).toEqual(['1 bun/typescript/no-explicit-any'])
+})
+
+test("the saved results of a project's types are deleted at the next start of a worker once its folder is gone", async () => {
+  const [gone, kept] = [setUp(join(home, 'gone')), setUp(project)]
+  for (const folder of [gone, kept]) {
+    mkdirSync(join(folder, 'src'))
+    expect(await rulesOf(folder, 'src/app.ts', 'export const total = 2\n')).toEqual([])
+  }
+  const saved = (folder: string): string => join(home, 'state/types', folder, 'tsconfig.bun-check.tsbuildinfo')
+  expect([gone, kept].map((folder) => existsSync(saved(folder)))).toEqual([true, true])
+  rmSync(gone, { recursive: true })
+  const other = join(home, 'other')
+  setUp(other)
+  await rulesOf(other, 'src/app.ts', 'export const total = 2\n')
+  expect([gone, kept].map((folder) => existsSync(saved(folder)))).toEqual([false, true])
+})
+
+test('a full check and a commit find what a write breaks in another file, once each', () => {
+  setUpLinted()
+  writeLinted(join(linted, 'src/price.ts'), 'export const price = 2\n')
+  writeLinted(join(linted, 'src/app.ts'), "import { price } from './price'\n\nexport const total: number = price\n")
+  writeLinted(join(linted, 'src/a.json'), '{ "a": 1 }\n')
+  expect(rulebook(['check']).stdout).toBe('0 errors, 0 warnings in 0 files\n')
+  const git = (...args: readonly string[]): void => void Bun.spawnSync(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: linted })
+  git('add', '.')
+  git('commit', '-qm', 'first')
+  expect(edit('Write', { file_path: join(linted, 'src/price.ts'), content: "export const price = 'two'\n" })).toEqual({ failures: [], findings: [] })
+  writeLinted(join(linted, 'src/price.ts'), "export const price = 'two'\n")
+  writeLinted(join(linted, 'src/a.json'), '{"a": 1}\n')
+  const found = "src/app.ts\n  3  error  bun/TS2322  Type 'string' is not assignable to type 'number'.\n     > export const total: number = price"
+  expect(rulebook(['check']).stdout).toContain(found)
+  expect(rulebook(['check']).stdout).toContain('1  error  bun/format')
+  git('add', 'src/price.ts')
+  const commit = rulebook(['check', '--staged'])
+  expect(commit.stdout).toContain(found)
+  expect(commit.stdout).not.toContain('bun/format')
+})
+
+function setUpLinted(): void {
+  writeLinted(join(linted, 'rulebook.config.ts'), CONFIG)
+  writeLinted(join(linted, 'bunfig.toml'), BUNFIG)
+  writeLinted(join(linted, 'tsconfig.json'), TSCONFIG)
+}

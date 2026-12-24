@@ -28,11 +28,11 @@ import { defineConfig } from '@cmodjs/rulebook'
 
 export default defineConfig({
   plugins: { app: './rules' },
-  linters: ['oxlint'],
+  linters: ['bun'],
 })
 ```
 
-`plugins` names `rules/` as the `app` rule folder, and `linters` runs oxlint with the project's own config. Add your first rule as `rules/block-console-log.yml`:
+`plugins` names `rules/` as the `app` rule folder, and `linters` has Bun check the types, mistakes, and format of JavaScript and TypeScript, with nothing else to install. Add your first rule as `rules/block-console-log.yml`:
 
 ```yaml
 description: Don't log to the console.

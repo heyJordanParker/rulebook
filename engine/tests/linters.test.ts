@@ -18,7 +18,7 @@ test('the pending text is linted, not the file on disk', () => {
 test('linters in a config is a list of linter names, and any other shape fails the config', () => {
   write(join(project, 'rulebook.config.ts'), "export default { linters: { oxlint: 'off' } }\n")
   const run = rulebook(['check', '--stdin-file-path=src/app.ts'], 'export const total = 2\n')
-  expect(run.stderr).toBe(`rulebook: ${join(project, 'rulebook.config.ts')}: linters is a list of the linters to run, such as ['oxlint', 'biome']. The linters are mago, oxlint, biome, stylelint, ruff, selene, shellcheck, pint, sharp, tsc.\n`)
+  expect(run.stderr).toBe(`rulebook: ${join(project, 'rulebook.config.ts')}: linters is a list of the linters to run, such as ['bun', 'ruff']. The linters are bun, mago, oxlint, biome, stylelint, ruff, selene, shellcheck, pint, sharp, tsc.\n`)
   expect(run.code).toBe(2)
 })
 

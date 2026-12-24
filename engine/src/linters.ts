@@ -5,16 +5,17 @@ import packageJson from '../package.json' with { type: 'json' }
 import type { LinterName } from './api.ts'
 import type { Level } from './rules.ts'
 import { existingFolder, homeFolder, isStrings } from './config.ts'
-import { checkedDocument, oneLine, seconds, within, type Diagnostic } from './lsp.ts'
+import { bunFolder, bunProgram, bunText, isBunConfig } from './bun.ts'
+import { DATA, filesReached, SCRIPTS } from './imports.ts'
+import { checkedDocument, type Diagnostic } from './lsp.ts'
+import { oneLine, run, within, type Program } from './program.ts'
 import { timed } from './profile.ts'
 
-type LinterFinding = { readonly file: string; readonly line: number; readonly level: Level; readonly rule: string; readonly message: string }
+export type LinterFinding = { readonly file: string; readonly line: number; readonly level: Level; readonly rule: string; readonly message: string }
 
-export type Covering = { readonly name: LinterName; readonly folder: string; readonly config: string | undefined; readonly command?: readonly string[] | undefined }
+export type Covering = { readonly name: LinterName; readonly folder: string; readonly root: string; readonly config: string | undefined; readonly command?: readonly string[] | undefined }
 
 export type ProjectLinter = Covering & { readonly files: readonly string[] }
-
-type Program = { readonly path: string; readonly command: readonly string[]; readonly env: Readonly<Record<string, string>> }
 
 type StylelintResult = { readonly source?: string; readonly warnings: readonly { readonly line: number; readonly rule: string; readonly severity: string; readonly text: string }[] }
 
@@ -23,17 +24,18 @@ type Linter = {
   readonly configExtensions?: (config: string) => readonly string[] | undefined
   readonly shebang?: RegExp
   readonly configs: readonly string[]
+  readonly isConfig?: (file: string) => boolean
+  readonly alsoReads?: readonly string[]
   readonly copies: readonly string[]
   readonly includes?: (config: string) => readonly string[]
   readonly inputs?: (config: string) => readonly string[]
   readonly isBuiltIn?: boolean
   readonly runsOnBun?: boolean
   readonly program: string
-  readonly lintText?: (program: Program, folder: string, file: string, text: string, timeout: number) => Promise<readonly LinterFinding[]>
-  lintFolder(program: Program, folder: string, files: readonly string[], timeout: number): Promise<readonly LinterFinding[]>
+  readonly lintText?: (program: Program, folder: string, file: string, text: string, timeout: number, root: string) => Promise<readonly LinterFinding[]>
+  lintFolder(program: Program, folder: string, files: readonly string[], timeout: number, root: string): Promise<readonly LinterFinding[]>
 }
 
-const SCRIPTS = ['.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts']
 const MAGO_REPORT = ['--reporting-format', 'json']
 const MAGO_LEVELS = ['note', 'help', 'warning', 'error']
 const SHELLCHECK_REPORT = ['--format', 'json1']
@@ -44,7 +46,20 @@ const BIOME = `node_modules/@biomejs/cli-${process.platform}-${process.arch}`
 const BIOME_CONFIGS = ['biome.json', 'biome.jsonc']
 const BIOME_CHECK = ['check', '--reporter', 'github', '--max-diagnostics', 'none']
 
+const OXLINT_CONFIGS = ['.oxlintrc.json', '.oxlintrc.jsonc', 'oxlint.config.ts', 'oxlint.config.mts']
+const ESLINT_CONFIGS = ['js', 'mjs', 'cjs', 'ts', 'mts', 'cts'].map((extension) => `eslint.config.${extension}`)
+
 export const LINTERS: Readonly<Record<LinterName, Linter>> = {
+  bun: {
+    extensions: [...SCRIPTS, ...DATA],
+    configs: ['bunfig.toml', ...OXLINT_CONFIGS, ...ESLINT_CONFIGS],
+    isConfig: isBunConfig,
+    alsoReads: ['tsconfig.json'],
+    copies: [],
+    program: 'bun',
+    lintText: (program, folder, file, text, timeout, root) => bunText(program, folder, root, file, text, timeout),
+    lintFolder: (program, folder, files, timeout, root) => bunFolder(program, folder, root, files, timeout),
+  },
   mago: {
     extensions: ['.php'],
     configs: ['mago.toml'],
@@ -64,7 +79,7 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
   },
   oxlint: {
     extensions: SCRIPTS,
-    configs: ['.oxlintrc.json', '.oxlintrc.jsonc', 'oxlint.config.ts', 'oxlint.config.mts'],
+    configs: OXLINT_CONFIGS,
     copies: ['node_modules/oxlint/bin/oxlint'],
     isBuiltIn: true,
     runsOnBun: true,
@@ -121,6 +136,7 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
   ruff: {
     extensions: ['.py', '.pyi'],
     configs: ['ruff.toml', '.ruff.toml', 'pyproject.toml'],
+    isConfig: (file) => basename(file) !== 'pyproject.toml' || /^\s*\[tool\.ruff[.\]]/m.test(readFileSync(file, 'utf8')),
     copies: ['.venv/bin/ruff'],
     program: 'ruff',
     lintText: async (program, folder, file, text, timeout) => ruffFindings(await run(program, ['check', '--output-format', 'json', '--force-exclude', '--stdin-filename', file, '-'], folder, text, timeout, [0, 1])),
@@ -186,16 +202,16 @@ export function coveringLinters(names: readonly LinterName[], programs: Partial<
 
 export function isLinterInput(name: LinterName, file: string, root: string): boolean {
   const linter = LINTERS[name]
-  if (linter.configs.includes(basename(file))) return true
+  if (linter.configs.includes(basename(file)) || linter.alsoReads?.includes(basename(file)) === true) return true
   const { config } = nearestCovering(name, file, root)
   return config !== undefined && (linter.inputs?.(readFileSync(config, 'utf8')) ?? []).some((input) => resolve(dirname(config), input) === file)
 }
 
 function nearestCovering(name: LinterName, file: string, root: string): Covering {
   for (let folder = dirname(file); ; folder = dirname(folder)) {
-    const config = LINTERS[name].configs.map((config) => join(folder, config)).find(isConfig)
-    if (config !== undefined) return { name, folder, config }
-    if (folder === root || dirname(folder) === folder) return { name, folder: existingFolder(dirname(file)), config: undefined }
+    const config = LINTERS[name].configs.map((config) => join(folder, config)).find((config) => isConfig(LINTERS[name], config))
+    if (config !== undefined) return { name, folder, root, config }
+    if (folder === root || dirname(folder) === folder) return { name, folder: existingFolder(dirname(file)), root, config: undefined }
   }
 }
 
@@ -206,17 +222,17 @@ export function projectLinters(names: readonly LinterName[], programs: Partial<R
     const configOf = (folder: string): string | undefined => {
       if (outermost.has(folder)) return outermost.get(folder)
       const above = folder === root || dirname(folder) === folder ? undefined : configOf(dirname(folder))
-      const config = above ?? linter.configs.map((config) => join(folder, config)).find(isConfig)
+      const config = above ?? linter.configs.map((config) => join(folder, config)).find((config) => isConfig(linter, config))
       outermost.set(folder, config)
       return config
     }
-    const runs = new Map<string, { name: LinterName; folder: string; config: string | undefined; command: readonly string[] | undefined; files: string[] }>()
+    const runs = new Map<string, { name: LinterName; folder: string; root: string; config: string | undefined; command: readonly string[] | undefined; files: string[] }>()
     const extensions = new Map<string | undefined, readonly string[]>()
     for (const file of files) {
       const config = configOf(dirname(file))
       if (!extensions.has(config)) extensions.set(config, extensionsOf(linter, config))
       if (!covers(linter, extensions.get(config) ?? linter.extensions, file, () => firstLine(file))) continue
-      const run = runs.get(config ?? '') ?? { name, folder: config === undefined ? root : dirname(config), config, command: programs[name], files: [] }
+      const run = runs.get(config ?? '') ?? { name, folder: config === undefined ? root : dirname(config), root, config, command: programs[name], files: [] }
       run.files.push(file)
       runs.set(config ?? '', run)
     }
@@ -233,11 +249,11 @@ export function linterConfigs(): readonly string[] {
 export async function lintText(linter: Covering, file: string, text: string, timeout: number): Promise<readonly LinterFinding[]> {
   const check = LINTERS[linter.name].lintText
   if (linter.config !== undefined) checkedConfigs.add(linter.config)
-  return check === undefined ? [] : timed(linter.name, async () => check(await programOf(linter), linter.folder, file, text, timeout))
+  return check === undefined ? [] : timed(linter.name, async () => check(await programOf(linter), linter.folder, file, text, timeout, linter.root))
 }
 
 export async function lintFolder(linter: ProjectLinter, timeout: number): Promise<readonly LinterFinding[]> {
-  return timed(linter.name, async () => LINTERS[linter.name].lintFolder(await programOf(linter), linter.folder, linter.files, timeout))
+  return timed(linter.name, async () => LINTERS[linter.name].lintFolder(await programOf(linter), linter.folder, linter.files, timeout, linter.root))
 }
 
 function extensionsOf(linter: Linter, config: string | undefined): readonly string[] {
@@ -249,10 +265,8 @@ function covers(linter: Linter, extensions: readonly string[], file: string, fir
   return extensions.includes(extension) || (extension === '' && linter.shebang?.test(firstLineOf()) === true)
 }
 
-function isConfig(file: string): boolean {
-  if (!existsSync(file)) return false
-  if (basename(file) !== 'pyproject.toml') return true
-  return /^\s*\[tool\.ruff[.\]]/m.test(readFileSync(file, 'utf8'))
+function isConfig(linter: Linter, file: string): boolean {
+  return existsSync(file) && (linter.isConfig?.(file) ?? true)
 }
 
 function firstLine(file: string): string {
@@ -269,6 +283,7 @@ function firstLine(file: string): string {
 async function programOf({ name, folder, command }: Covering): Promise<Program> {
   const linter = LINTERS[name]
   if (command !== undefined) return { path: resolve(folder, command[0] ?? ''), command, env: {} }
+  if (name === 'bun') return bunProgram()
   const copy = copyAbove(linter, folder) ?? (linter.isBuiltIn === true ? copyAbove(linter, await builtInFolder()) : undefined)
   if (copy !== undefined) return linter.runsOnBun === true ? { path: copy, command: [process.execPath, copy], env: { BUN_BE_BUN: '1' } } : { path: copy, command: [copy], env: {} }
   if (linter.isBuiltIn === true) throw new Error(`this rulebook build holds no ${name}. Build it with the build script in cli/package.json, which builds oxlint, Biome, and Stylelint in.`)
@@ -310,22 +325,6 @@ async function extractedLinters(): Promise<string> {
     if (!existsSync(folder)) throw error
   }
   return folder
-}
-
-async function run(program: Program, args: readonly string[], cwd: string, stdin: string | undefined, timeout: number, passing: readonly number[]): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
-  const output = mkdtempSync(join(tmpdir(), 'rulebook-linter-'))
-  try {
-    const [stdoutFile, stderrFile] = [join(output, 'stdout'), join(output, 'stderr')]
-    const started = performance.now()
-    const child = Bun.spawn([...program.command, ...args], { cwd, env: { ...process.env, ...program.env }, stdin: stdin === undefined ? 'ignore' : new Blob([stdin]), stdout: Bun.file(stdoutFile), stderr: Bun.file(stderrFile), timeout })
-    const code = await child.exited
-    const [stdout, stderr] = [stdoutFile, stderrFile].map((file) => (existsSync(file) ? readFileSync(file, 'utf8') : '')) as [string, string]
-    if (child.signalCode !== null) throw new Error(performance.now() - started >= timeout ? `it ran past ${seconds(timeout)}` : `it stopped on ${child.signalCode}`)
-    if (!passing.includes(code)) throw new Error(`it exited ${code}: ${oneLine(stderr) || oneLine(stdout)}`)
-    return { code, stdout, stderr }
-  } finally {
-    rmSync(output, { recursive: true, force: true })
-  }
 }
 
 function diagnosticFindings(file: string, diagnostics: readonly Diagnostic[], ruleOf: (code: string | undefined) => string | undefined): readonly LinterFinding[] {
@@ -396,54 +395,6 @@ async function biomeLoopFindings(program: Program, temporary: string, folder: st
   }
   const { stdout } = await run(program, [...BIOME_CHECK, '--no-errors-on-unmatched', join(temporary, file)], join(temporary, folder), undefined, timeout, [0, 1])
   return biomeFindings(folder, stdout).filter(({ rule }) => rule === 'biome/suspicious/noImportCycles').map((finding) => ({ ...finding, file }))
-}
-
-function filesReached(folder: string, file: string, text: string): ReadonlySet<string> {
-  const real = realpathSync(folder)
-  const reached = new Set<string>()
-  const waiting: string[] = []
-  const follow = (from: string, paths: readonly string[]): void => {
-    for (const path of paths) {
-      const imported = resolvedImport(path, dirname(from))
-      if (imported?.startsWith(`${real}/`) && !imported.includes('/node_modules/')) waiting.push(join(folder, relative(real, imported)))
-    }
-  }
-  follow(file, importPaths(file, text))
-  for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
-    if (reached.has(next)) continue
-    reached.add(next)
-    if (next !== file) follow(next, importPathsOnDisk(next))
-  }
-  return reached
-}
-
-const importsRead = new Map<string, { readonly modified: number; readonly paths: readonly string[] }>()
-
-function importPathsOnDisk(file: string): readonly string[] {
-  const modified = statSync(file, { throwIfNoEntry: false })?.mtimeMs
-  if (modified === undefined) return []
-  const read = importsRead.get(file)
-  if (read?.modified === modified) return read.paths
-  const paths = importPaths(file, readFileSync(file, 'utf8'))
-  importsRead.set(file, { modified, paths })
-  return paths
-}
-
-function importPaths(file: string, text: string): readonly string[] {
-  if (!SCRIPTS.includes(extname(file))) return []
-  try {
-    return new Bun.Transpiler({ loader: file.endsWith('x') ? 'tsx' : /\.[cm]?ts$/.test(file) ? 'ts' : 'jsx' }).scanImports(text.replace(/^#!.*/, '')).map(({ path }) => path)
-  } catch {
-    return []
-  }
-}
-
-function resolvedImport(path: string, folder: string): string | undefined {
-  try {
-    return Bun.resolveSync(path, folder)
-  } catch {
-    return undefined
-  }
 }
 
 type MagoSection = { readonly [key: string]: unknown }
