@@ -18,15 +18,12 @@ Biome will be near instant and will not stay running.
 > The POINT of our rules is for them to run on edit.
 > <cite>Jordan, 2026-12-03</cite>
 
-Every Biome error one file can show will be found on the edit.
+Every error Dent's Biome config forbids will be found on the edit.
 
 > too late for this. loops should be stopped on file edits, not commits
 > <cite>Jordan, 2026-12-20, on a check of import loops rulebook would have brought</cite>
 
-> No, this is pointless & has no real precedent & reason in the code. ALl of this here is mental mastrubation.
-> <cite>Jordan, 2026-12-20, half an hour later, on the same check, once he read that it would have caught nothing in 90 days</cite>
-
-His last word on that check is a no. So an import loop that a project's own Biome config forbids will be found on the commit, and no longer on the edit.
+He later refused that check, which was rulebook's own. Dent's Biome config turns on Biome's check of import loops, `noImportCycles`, and it will keep refusing the edit that closes a loop.
 
 ## Problem
 
@@ -54,14 +51,15 @@ rulebook keeps a Biome language server running and asks it about each write. Wit
 
 ## Solution
 
-rulebook will start the project's own Biome for each write, on a copy of the pending text beside the configs that apply to it. It will read what Biome's own command reads for one file, and it will end with its answer.
+rulebook will start the project's own Biome for each write, on a copy of the pending text beside the configs that apply to it, and it will end with its answer. When the file's imports lead back to the file, it will copy the files they reach too, and a second start of Biome will say whether they form a loop the project forbids.
 
 ## User's perspective
 
 - An agent will hear of every Biome error one file can show, in every folder, whatever else is open.
+- An agent will still be refused the write that closes an import loop, when the project's Biome config forbids loops.
 - An agent will hear why a broken `biome.json` can't be read, at once.
 - A developer will have no Biome process left running by rulebook.
-- What goes away: a Biome rule that has to read the whole project will no longer answer on a write. Of the rules Dent turns on, that is `noImportCycles`. It was refused 4 times on a write in Dent's whole record, and the commit still refuses it.
+- Nothing goes away in Dent, the one project of ours with a Biome config. Biome's other rules that read the whole project, such as `noUnresolvedImports`, will answer in `rulebook check` and on a commit. No project of ours turns one on.
 
 ## UX
 
@@ -78,6 +76,9 @@ an agent's write
        the ignore files, and each package.json to a temporary folder
          -> starts the project's own  biome check  there
          <- its findings, and it ends
+       follows the file's imports, and only when they lead back to it:
+         -> copies the files they reach, and starts  biome check  again
+         <- noImportCycles, and it ends
        deletes the temporary folder
   <- refused, with each line
 ```
@@ -88,13 +89,15 @@ an agent's write
 4. Today's Architecture supports it. The language-server code that only Biome used goes: its restarts, and the question whether a file is ignored.
 5. No call changes.
 
-**The time a write waits:** Biome's part takes 67 ms at the median, 156 ms at the 95th percentile, and 531 ms at most, over 152 files in Dent's folders at a load of 30 to 50. Today's part takes about 255 ms.
+**The time a write waits:** Biome's part takes 67 ms at the median, 156 ms at the 95th percentile, and 531 ms at most, over 152 files in Dent's folders at a load of 30 to 50. Today's part takes about 255 ms. Following the imports was added after that run. With it, 67 files took 78 ms at the median and 382 ms at the 95th percentile, at a load of 124. A write that closes a loop took 246 ms at the median and 1.4 s at the 95th percentile at that load, and it is refused.
 
 **The Decision it adds**, 0027, Biome starts for each write:
 
 > rulebook copies the pending text into a temporary folder, with the Biome configs, plugins, ignore files, and `package.json` files that apply to it, and starts the project's own `biome check` there. Every folder that uses one Biome version shares one Biome language server on the computer, and that server misses findings once a second folder opens in it. A start answers 152 of 152 files of a large project with the findings of a whole check, in 67 ms at the median, and leaves no process running, as Decision 0009 asks.
 >
-> Rejected: Biome's language server, which misses findings and stays running; Biome built into rulebook as a library, which brings a second version beside the project's own; and Biome's project domain on a write, such as `noImportCycles`, which reads every file of the project and took 341 to 926 ms. Those rules run in `rulebook check` and on a commit.
+> An import loop through the written file holds only files its imports reach. So rulebook follows them, and only when they lead back to the file does it copy those files too and start Biome a second time, whose `noImportCycles` answers. A write that closes no loop pays for no second start.
+>
+> Rejected: Biome's language server, which misses findings and stays running; Biome built into rulebook as a library, which brings a second version beside the project's own; and Biome over the whole project on a write, which took 341 to 926 ms. So the other rules of Biome's project domain, such as `noUnresolvedImports`, run in `rulebook check` and on a commit.
 
 Decision 0003 keeps its text for oxlint and `tsc`, and loses its lines on Biome.
 
@@ -174,14 +177,18 @@ none
 
 - `bun test tests/serve.test.ts -t worktree` in `engine/` checks a project and its worktree in turn and at once, and finds the error each time with no Biome left running. It fails on today's code.
 - On a copy of Dent with an error planted in each of 152 files, a write check of each file in Dent's main folder and its `speed` worktree gives the findings of one whole `biome check`.
+- `bun test tests/linters.test.ts -t loop` in `engine/` closes an import loop with a write and is refused, and the same write passes when the config turns the rule off. It fails without the second start.
+- An import loop planted in each of 38 files of Dent is refused 38 times.
 - `bun run test` passes in the root, no slower than before.
 
 ## Done when
 
 - A write that adds an error one file can show is refused in a project and in its worktree, checked in either order: `bun test tests/serve.test.ts -t worktree`.
 - No Biome process stays after a write: the same test.
+- A write that closes an import loop is refused when the project's Biome config forbids loops: `bun test tests/linters.test.ts -t loop`.
 - Each Biome check of a write in Dent takes under 350 ms at the 95th percentile.
 
 ## Revisions
 
 1. The first design.
+2. An import loop is refused on the write again. Revision 1 left it to the commit, which took from Dent a refusal its agents get, and credited the Architect with a decision he never made.
