@@ -4,6 +4,8 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+## [0.19.0]
+
 ### Added
 - `linters: ['bun']` checks the types, mistakes, and format of JavaScript and TypeScript with Bun 1.5.0, which comes with rulebook, so a project needs no TypeScript, Biome, or oxlint for it. It reads `bunfig.toml`, an oxlint or ESLint config, and `tsconfig.json`. Each write starts it, and nothing stays running.
 - `rulebook check --profile-rules` adds a table with the time each rule, linter, and step of the check took, the slowest first. With `--reporter=json` the times are under `profile`.
@@ -13,7 +15,7 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 - A broken `biome.json` gives Biome's reason at once. Before, the check ran until its time limit.
 
 ### Changed
-- One rulebook server runs on a computer, whatever versions are installed. A newer version ends the older one's server, and an older version asks the newer one. Before, each version ran its own.
+- One rulebook server runs on a computer, whatever versions are installed. A newer version ends the older one's server, and an older version asks the newer one. Before, each version ran its own. A session that still runs 0.18 keeps its server until you reload it.
 - `biome`, `oxlint`, and `tsc` leave rulebook in a later version. `bun` takes their place.
 - `@cmodjs/rulebook` from npm needs Bun 1.5 or newer.
 - No Biome stays running between writes. rulebook starts the project's own Biome for each write.
