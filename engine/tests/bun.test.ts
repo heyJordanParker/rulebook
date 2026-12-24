@@ -112,6 +112,7 @@ test("a file that bunfig.toml's ignorePatterns name is left alone, an unknown ru
   write(join(project, 'bunfig.toml'), '[lint]\nignorePatterns = ["*.gen.ts"]\n\n[lint.rules]\n"no-debugger" = "error"\n')
   expect(await rulesOf(project, 'src/app.gen.ts', 'debugger\n')).toEqual([])
   expect(await rulesOf(project, 'src/app.ts', 'debugger\n')).toEqual(['1 bun/no-debugger'])
+  expect(await rulesOf(project, 'src/app.ts', "// eslint-disable-next-line no-debugger\nexport const total: number = 'two'\n")).toEqual(['1 bun/report-unused-disable-directives', '2 bun/TS2322'])
   write(join(project, 'bunfig.toml'), '[lint.rules]\n"nope" = "error"\n')
   expect((await answerTo(project, 'src/app.ts', 'export {}\n')).failures.join()).toContain('Unknown rule "nope"')
   rmSync(join(project, 'bunfig.toml'))

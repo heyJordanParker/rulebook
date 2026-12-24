@@ -4,8 +4,6 @@ import { dirname, join } from 'node:path'
 
 const MAIN = join(import.meta.dir, '..', 'src', 'main.ts')
 const ASK = join(import.meta.dir, 'ask.ts')
-export const OWN_OXLINT = join(import.meta.dir, '..', 'node_modules', 'oxlint', 'bin', 'oxlint')
-export const OWN_TSC = join(import.meta.dir, '..', 'node_modules', 'typescript', 'lib', 'tsc.js')
 export const NO_LINTERS_PATH = '/usr/bin:/bin'
 
 export let home: string

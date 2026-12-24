@@ -98,12 +98,16 @@ function lintFindings(folder: string, root: string, stdout: string): readonly Li
 }
 
 function reported(folder: string, report: EslintReport | OxlintReport): readonly LinterFinding[] {
-  if ('diagnostics' in report) return report.diagnostics.map(({ code, severity, message, help, filename, labels }) => ({ file: resolve(folder, filename), line: labels[0]?.span.line ?? 1, level: severity === 'error' ? 'error' : 'warning', rule: oxlintRule(code), message: oneLine(help === undefined ? message : `${message} help: ${help}`) }))
-  return report.flatMap(({ filePath, messages }) => messages.map(({ ruleId, severity, message, line = 1 }) => ({ file: resolve(folder, filePath), line, level: severity === 2 ? ('error' as const) : ('warning' as const), rule: ruleId === null ? 'bun/syntax' : `bun/${ruleId.replace(/^bun\//, '')}`, message: oneLine(message) })))
+  if ('diagnostics' in report) return report.diagnostics.map(({ code, severity, message, help, filename, labels }) => ({ file: resolve(folder, filename), line: labels[0]?.span.line ?? 1, level: severity === 'error' ? 'error' : 'warning', rule: code === undefined ? unnamedRule(message) : oxlintRule(code), message: oneLine(help === undefined ? message : `${message} help: ${help}`) }))
+  return report.flatMap(({ filePath, messages }) => messages.map(({ ruleId, severity, message, line = 1 }) => ({ file: resolve(folder, filePath), line, level: severity === 2 ? ('error' as const) : ('warning' as const), rule: ruleId === null ? unnamedRule(message) : `bun/${ruleId.replace(/^bun\//, '')}`, message: oneLine(message) })))
 }
 
-function oxlintRule(code: string | undefined): string {
-  const match = /^([^(]+)\((.+)\)$/.exec(code ?? '')
+function unnamedRule(message: string): string {
+  return /^Unused \S+-(disable|enable)\b/.test(message) ? 'bun/report-unused-disable-directives' : 'bun/syntax'
+}
+
+function oxlintRule(code: string): string {
+  const match = /^([^(]+)\((.+)\)$/.exec(code)
   if (match === null) return 'bun/syntax'
   return match[1] === 'eslint' || match[1] === 'bun' ? `bun/${match[2]}` : `bun/${match[1]}/${match[2]}`
 }
