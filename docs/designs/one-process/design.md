@@ -5,43 +5,50 @@
 > can they be near instant WITHOUT staying runnning?
 > <cite>Jordan, 2026-11-03, on oxlint, Biome, and `tsc`</cite>
 
-Yes, with Bun 1.5. Each will start for a write and end with its answer.
+- **Biome can,** and it already starts for each write and ends.
+- **oxlint's rules can,** with Bun 1.5. A start takes 26 ms.
+- **`tsc` can't.** A start took 2.6 to 4 s on a Dent file, because it first reads the project.
 
 > also I don't want to have 30 fucking running processes for ONE fucking mod. At most we should have ONE running process.
 > <cite>Jordan, 2026-11-03</cite>
 
-rulebook's server is that one process, also after an update.
+rulebook's server will be that one process, also after an update, and TypeScript will run inside it.
 
 > hmm, the most recent bun 1.5 added some of this (I think ALL of this) natively
 > <cite>Jordan, 2026-12-24</cite>
 
-It did. Bun 1.5, of 2026-12-18, holds a port of TypeScript 7.1's checker and a linter that reads oxlint's config. One call of `bun lint` does the work of both on text that isn't saved yet. rulebook is built with Bun, so its own program holds them.
+It added a linter that runs oxlint's rules, and rulebook will use it. It also added a type checker, but that one loads the project again for every check. In Dent, writing a file again then took 250 to 390 ms at the median, in place of 100 to 140 ms.
 
 > also make sure this tracks from first principles & is what we'd build from scratch
 > we don't want to patch this.
 > <cite>Jordan, 2026-12-24</cite>
 
-A check needs the text of the write, the project's files on disk, and a checker. The checker now sits in the program that runs anyway. So nothing is kept, and the part that kept two linters running goes.
+Agents write the same few projects all day. So the loaded project is worth keeping, in the one process that runs anyway, and everything else starts and ends.
 
 ## Related requests
 
 > why are we we watchign FILES instead of AGENT WRITES?
 > <cite>Jordan, 2026-11-04</cite>
 
-No linter watches files any more, and every check still runs on the write.
+`tsc` will stop watching the disk, and every check still runs on the write.
+
+> worth the complexity?
+> <cite>Jordan, 2026-12-03, on keeping one oxlint running per project to save 45 ms on an edit</cite>
+
+No. It goes.
 
 > okay, our checker should, overall, be instant & take less than 350ms
 > <cite>Jordan, 2026-12-18, on Dent's checker</cite>
 
-At least as many of Dent's passing writes finish within 350 ms as today.
+37 of 39 checks in Dent did, today's way and the new way.
 
 ## Problem
 
-A developer runs many agents, and rulebook adds processes with every project they write in. Its server keeps one `tsc` and one oxlint running for each project folder, worktrees included. With five folders open they held 2.7 GB. After an update a second server joins, because each version of rulebook starts its own.
+A developer runs many agents, and rulebook adds processes with every project they write in. Its server keeps one `tsc` and one oxlint running for each folder that turns them on. Dent and constructor do, in every worktree. After an update a second server joins.
 
 ## Why
 
-A developer sees one rulebook process on their computer, whatever their agents do, and gets the memory back.
+A developer sees one rulebook process on their computer, whatever their agents do.
 
 ## Goal
 
@@ -49,23 +56,23 @@ none
 
 ## Current state
 
-A kept `tsc` watches the disk and can answer from an old copy of another file. When a trial changed a file and checked its importer at once, 15 of 30 answers were wrong.
+`tsc` watches the disk itself and can answer from an old copy of another file. When a trial changed a file and checked its importer at once, 15 of 30 answers were wrong.
 
 ## Solution
 
-rulebook's own Bun checks types and oxlint's rules, started for each write as Biome is. A newer rulebook takes the place of an older one.
+rulebook's server will hold TypeScript itself. Its own Bun will check oxlint's rules, started for each write as Biome is. A newer rulebook will take the place of an older one.
 
 ## User's perspective
 
-- Between writes rulebook holds only its server, about 280 MB.
-- An agent's first TypeScript write in a project waits 2 to 3 s in Dent, in place of 3 to 6 s.
-- No answer comes from an old copy of a file.
-- The usual write waits about as long as today. A write with a type error waits about a second longer in Dent, because the error is confirmed first.
-- Types are checked as TypeScript 7.1 does, also where a project installed 7.0. A commit still runs the project's own `tsc` and oxlint.
+- An agent will no longer be refused, or let through, because of an old copy of another file.
+- An agent will wait about 30 ms longer for the usual TypeScript write.
+- An agent's first TypeScript write in a project will still wait for it to load, 2 to 4 s in Dent.
+- Memory will still grow with each folder, and be about a fifth less than today between writes.
+- A project on a TypeScript newer than rulebook's last release will wait for a start on each write.
 
 ## UX
 
-Three agents each write a TypeScript file in a project of their own. The process list shows one rulebook server after the writes. rulebook has no UX.md.
+Three agents write TypeScript in three projects, and the process list shows one rulebook server. rulebook has no UX.md.
 
 ## Architecture
 
@@ -73,56 +80,59 @@ Three agents each write a TypeScript file in a project of their own. The process
 rulebook's server, one per computer
   main thread
     + ends when a newer rulebook starts
-  worker thread per project                 (as today)
-    a write -> its rules, in the worker     (as today)
-            -> Biome: starts, and ends      (as today)
-            + bun lint: starts, and ends    <- types and oxlint's rules
-- tsc --lsp per folder                      <- stayed running
-- oxlint --lsp per folder                   <- stayed running
-- engine/src/lsp.ts                         <- kept them, and spoke to them
+  worker thread per project                          (as today)
+    + one TypeScript session, in the library of the project's version
+    a write -> TypeScript, and beside it the look for changed files
+            -> Biome: starts, and ends               (as today)
+            + bun lint: starts, and ends             <- oxlint's rules
+- tsc --lsp per folder
+- oxlint --lsp per folder
 - a server per version of rulebook
 ```
 
-**The run.** The server starts its own program as Bun, with the pending text on standard input: `bun lint --stdin --type-aware --type-check`. In a project with an oxlint config, that one run gives the config's findings, its plugins' included, and the type errors.
+**TypeScript.** The libraries, 7.0.2 and 7.1.2 today, are each TypeScript's own Go source built with `-buildmode=c-shared`, and one Go file of ours, which opens a session and lists the changed files it read. `engine/src/lsp.ts` will speak to it as to a started `tsc` today. TypeScript 7 had two releases in six months, and the second changed 12 lines of our file. Each library adds 9 MB to the download.
 
-**A project with `tsc` and no oxlint** gets two steps, because loading all 3,694 files Dent's config covers takes most of the time. The first run loads the file, what it imports, and the project's `.d.ts` files, about 950 files. When it finds nothing, the write passes. When it finds an error, a second run loads the whole project, and only its answer counts.
+**oxlint's rules.** The server starts its own program as Bun, with the pending text on standard input: `bun lint --stdin`. It reads the project's oxlint config and plugins, and gave every finding oxlint gives in four of our projects.
 
-**A project Bun can't check** still gets its answer. When a config holds a rule Bun doesn't have, or the project is on a TypeScript older than 7, the project's own linter starts for the write and ends.
+**One server.** Its socket and lock lose the version from their names. A newer program ends the running server and takes its place, and an older one asks the newer server, which keeps answering the questions of earlier releases.
 
-**One server.** Its socket and lock lose the version from their names. A newer program ends the running server and takes its place. An older one asks the newer server, which keeps answering the questions of earlier releases. An engine named by `RULEBOOK_ENGINE` keeps a server of its own, for tests.
-
-1. It copies ESLint: a check is a run that ends, and the checker comes with the tool that runs it.
-2. The Precedent holds, with one deviation, below.
-3. The work needs the pending text and the project on disk. Nothing is stored, and nothing is kept in memory between writes.
-4. Today's Architecture works around slow starts with kept servers. They go.
+1. It copies ESLint, which keeps its parser in its own process.
+2. The Precedent holds, with one deviation more, below.
+3. The work needs the pending text, the project on disk, and the version it installed. Nothing new is stored.
+4. Today's Architecture supports it, and its workers stay.
 5. No call changes.
 
-**The time a write waits.** The whole check of 40 Dent files, every rule and linter on, both ways in turn, at a load of about 130 on 12 cores:
+**The time a write waits.** 39 Dent files were each checked with every rule and linter Dent turns on, today's way and the new way in turn, at a load of about 70.
 
-| A write that | today, median | new, median | today, within 350 ms | new, within 350 ms |
-| --- | --- | --- | --- | --- |
-| passes, first 20 files | 553 ms | 438 ms | 6 | 9 |
-| passes, other 20 files | 379 ms | 256 ms | 8 | 13 |
-| holds a type error, first 20 | 325 ms | 1,285 ms | 12 | 0 |
-| holds a type error, other 20 | 219 ms | 1,073 ms | 16 | 0 |
+| Whole check of a write | median | 95th percentile | within 350 ms |
+| --- | --- | --- | --- |
+| today | 128 ms | 515 ms | 37 of 39 |
+| new | 159 ms | 479 ms | 37 of 39 |
 
-Each file's passing write came first, which costs the kept `tsc` more than a repeated one. So the table shows that passing writes get no slower, and not that all get faster. `tsc` refused 386 writes in the six days since 2026-12-19, and agents write about 4,300 times a day.
+All answers were the same.
 
-**The answers.** All 80 were the same, and so were 72 more with the whole project loaded. Loading only the imports gave false errors in 2 of 18 other files, which is why the second run exists.
+In constructor, 36 checks with `bun lint` gave the same answers as today, and writing a file again took 76 ms at the median in place of 117 ms.
 
-It could also miss an error that only a file nobody imports causes. With five stricter options on, the whole project's check found 189 errors in 150 files, and the first run found all 189. The commit's check loads the whole project, so it would catch one.
+**The processor time a write takes.** A kept `tsc` uses about 270 ms in Dent today, and the library runs the same code. A `bun lint` adds 15 ms.
 
-On rulebook, anyhost, and totalrecall, oxlint and `bun lint` gave the same 319 findings. On cmod, Bun ran its plugin and its rules that need types.
+**The memory it holds,** with `tsc` turned on in each folder.
 
-**What it costs:** a first run uses 0.3 s of processor time and 137 MB while it runs, and a second one 0.75 s and 270 MB.
+| Folders open | today | new, after the writes | new, between writes |
+| --- | --- | --- | --- |
+| rulebook, cmod, Dent | 1,144 MB | 1,237 MB | 943 MB |
+| the same and two Dent worktrees | 2,655 MB | 2,887 MB | 2,086 MB |
 
-**The Decision it adds**, `0029-linters-start-for-each-write.md`, which replaces 0003 and deletes its file:
+**What a crash does:** a crash in TypeScript will end the whole server, where it ends one linter today. cmod starts it again within seconds, and the write in progress goes through with a note. One trial crashed when it opened one file twice at once, which `engine/src/lsp.ts` prevents, and 3,882 checks after it ran through.
 
-> Each linter starts for a write and ends with its answer, because one process may stay running (Decision 0009). rulebook's own Bun checks types and oxlint's rules, since version 1.5 holds both. It first loads only the file and its imports, and confirms an error with the whole project, because loading a large project takes most of a check.
+**The Decision it adds**, 0029, TypeScript runs inside the server, which replaces 0003 and deletes its file:
+
+> `tsc` checks each write from inside rulebook's server, because one process may stay running (Decision 0009) and a start of `tsc` costs seconds on a large project. So rulebook carries the two newest TypeScript releases as libraries, one session per project, because an installed `tsc` can't be loaded. A project on another version gets its own `tsc` started for each write. oxlint's rules run in rulebook's own Bun, started for each write.
+>
+> At each check the server looks for changes in the files `tsc` read, because `tsc`'s own file watching is up to 200 ms late.
 >
 > `mago analyze` runs only over the whole project, because one analyzed write took up to 105 s. Stylelint runs under rulebook's own Bun.
 >
-> Rejected: a kept `tsc` for each folder, whose number grows with the projects and which answers from old copies of files. Rejected: TypeScript built from its source into the server, which rulebook would have to rebuild for every TypeScript release.
+> Rejected: one `tsc` beside the server, which makes two processes; one TypeScript session for all projects, which took up to 2.1 s for a check; and Bun 1.5's own type checker, which loads the project again for each check, which made writing a file again 150 to 250 ms slower. Once Bun can keep a project loaded, it replaces the libraries.
 
 Decision 0009 loses `(not built)` and its sentence on today's language servers, and gains that a newer server replaces an older one.
 
@@ -162,14 +172,12 @@ Decision 0009 loses `(not built)` and its sentence on today's language servers, 
  - A mod author can read the results of a `/rulebook` run, and hear when they change.
 ```
 
-No line changes.
-
 ### Precedent
 
 ESLint, with the deviations its Precedent.md lists, and one more:
 
 ```diff
-+- Deviation: a write's types are checked by rulebook's own Bun, and a commit's by the project's TypeScript <- A developer can run a project's own linters through the same check as its rules.
++- Deviation: rulebook carries TypeScript and a linter for oxlint's rules itself <- A developer can run a project's own linters through the same check as its rules.
 ```
 
 ### API
@@ -184,43 +192,44 @@ ESLint, with the deviations its Precedent.md lists, and one more:
  - `/rulebook:write-rule`: the steps an agent follows to write a rule.
 ```
 
-No call changes.
-
 ### Depends on
 
-cmod, as today. rulebook is built with Bun 1.5 in place of 1.4.
+cmod, as today. rulebook is built with Bun 1.5 in place of 1.4, and with Go and TypeScript's source.
 
 ## Related work
 
 - [One process](../../architecture/decisions/0009-rulebook-runs-one-process.md) is the Decision this builds.
-- [Biome starts for each write](../../architecture/decisions/0027-biome-starts-for-each-write.md) has the same shape.
+- [Biome starts for each write](../../architecture/decisions/0027-biome-starts-for-each-write.md) ended Biome's share.
 
 ## Overlaps
 
-cmod keeps one copy among its sessions. rulebook owns that one runs on the computer, because its program also starts it without cmod.
+cmod keeps one copy among its sessions. rulebook owns that one runs on the computer.
 
 ## Plan
 
-1. rulebook is built with Bun 1.5. The 75 engine tests I ran on it pass.
-2. `bun lint` checks each write, and the kept linters and their code go. One process per version is then left.
-3. One server per computer, also across versions.
+1. One server per computer, also across versions.
+2. rulebook on Bun 1.5, and `bun lint` for oxlint's rules. The kept oxlint goes.
+3. The TypeScript libraries, their build, and a session per worker. One process is then left.
 
 ## Verification
 
 - `bun test tests/serve.test.ts -t process` in `engine/` writes a TypeScript file in three projects and finds no process the server started. It fails today.
-- `bun test tests/serve.test.ts -t importer` changes a file and checks its importer at once, 30 times, and gets the right answer each time. It fails today.
-- A test checks a file whose types another file declares without being imported. The write passes.
-- A test plants an oxlint error, a plugin's error, and a type error in one write. All three come back.
-- Two versions of the program each ask a question, in both orders, and one server is left, the newer one.
+- Two versions of the program each ask a question, and only the newer one's server is left.
+- `bun test tests/serve.test.ts -t importer` changes a file and checks its importer at once, 30 times, and gets the right answer each time.
+- Projects on three versions of TypeScript each get their own version's findings.
+- A changed `tsconfig.json`, oxlint config, and oxlint plugin each apply to the next write.
+- A write with a planted oxlint error and a plugin's error gets both back.
 
 ## Done when
 
 - With three projects open and a TypeScript file written in each, one rulebook process runs after the writes: the first check above.
-- In a paired run of whole checks in Dent, at least as many passing writes finish within 350 ms as today, and every answer is the same.
+- In a paired run of whole checks in Dent, at least as many finish within 350 ms as today, the median stays within 40 ms of today's, and a write takes at most a tenth more processor time.
+- 30 s after the last write, rulebook holds less memory than today with the same folders open.
 
 ## Revisions
 
-4. Bun 1.5's own checker and linter start for each write, because Jordan pointed to them. Revision 3 put TypeScript, built by us, into the server.
+5. TypeScript stays loaded in the server, as in revision 3, and Bun 1.5 takes over oxlint's rules. With revision 4, writing a file again took about 3 times as long.
+4. Bun 1.5's own checker and linter start for each write.
 3. The usual write was measured.
 2. One server runs across rulebook's versions, and only a write loads a project.
 1. The first design.
