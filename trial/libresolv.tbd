@@ -1,0 +1,8 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-macos ]
+install-name: '/usr/lib/libresolv.9.dylib'
+exports:
+  - targets: [ arm64-macos ]
+    symbols: [ _res_9_ninit, _res_9_nsearch, _res_9_nclose ]
+...
