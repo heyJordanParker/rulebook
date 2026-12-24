@@ -62,7 +62,7 @@ rulebook's server will load TypeScript's own language server as a library, and t
 ## User's perspective
 
 - An agent will no longer be refused, or let through, because of an old copy of another file.
-- An agent will wait about 20 ms longer for the usual TypeScript write.
+- An agent will wait about 30 ms longer for the usual TypeScript write.
 - An agent's first TypeScript write in a project will still wait for the project to load, 2 to 4 s in Dent.
 - Memory will still grow with each project folder. Between writes rulebook will hold about a fifth less than today.
 - A project that moves to a TypeScript newer than rulebook's last release will wait for a start on each write until rulebook's next release.
