@@ -11,7 +11,7 @@ description: Write or change a rulebook rule, a check rulebook runs on any file,
 - `extends` merges config paths, `~` as home, and objects such as `recommended`, left to right, before the config's own keys.
 - `plugins` names each rule folder. A rule is a file at any depth, named `<plugin>/<path without extension>`: `rules/writing/block-em-dashes.ts` under `global` is `global/writing/block-em-dashes`.
 - `rules` sets a rule to `'off'`, a severity, or an object that also overrides `files`, `runs`, `failurePolicy`, an agentic rule's `timeout`, `agent`, `model`, `effort`, and `threshold`, and gives the `reason` a rule is weaker for `rulebook check --ci`.
-- No rule is on by default. `extends: [recommended]` turns on the built-in checks of a Prompt's imports, links, references, and duplicates. `no-suppressions` and `unchecked-claims` wait for a severity. A plugin's rules apply only when a config extends its `rulebook.config.ts`.
+- No rule is on by default. `extends: [recommended]` turns on every built-in rule except `no-suppressions` and `unchecked-claims`, which wait for a severity. A plugin's rules apply only when a config extends its `rulebook.config.ts`.
 - `files` lists the Prompts a rule without `files` checks, and `tests` the rule tests, relative to the config's folder.
 - `messages` registers a message: `tools` checks each matching tool call as `@<name>`, and `folder` makes a full run check its files as `@<name>/<path>`. `@reply`, `@command`, and `@finish` are built in.
 - `linters` lists the linters to run.
