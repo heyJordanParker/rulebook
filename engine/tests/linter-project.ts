@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+import { BUN } from './project.ts'
+
 const MAIN = join(import.meta.dir, '..', 'src', 'main.ts')
 const ASK = join(import.meta.dir, 'ask.ts')
 export const OWN_OXLINT = join(import.meta.dir, '..', 'node_modules', 'oxlint', 'bin', 'oxlint')
@@ -35,7 +37,7 @@ export function withLinters(...names: readonly string[]): void {
 }
 
 export function rulebook(args: readonly string[], stdin?: string, path = process.env.PATH ?? '', entry = MAIN) {
-  const run = Bun.spawnSync([process.execPath, entry, ...args], {
+  const run = Bun.spawnSync([BUN, entry, ...args], {
     cwd: project,
     stdin: stdin === undefined ? 'ignore' : new Blob([stdin]),
     env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, 'config'), RULEBOOK_STATE_DIR: join(home, 'state'), PATH: path },

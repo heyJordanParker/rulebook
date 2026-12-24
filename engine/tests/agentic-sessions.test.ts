@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { watch } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { agenticRule, check, edit, home, MAIN, project, useProject, write } from './project.ts'
+import { agenticRule, BUN, check, edit, home, MAIN, project, useProject, write } from './project.ts'
 
 setDefaultTimeout(60_000)
 useProject()
@@ -46,7 +46,7 @@ function agenticProject(name: string): string {
 }
 
 function startCheck(cwd: string, claude: string) {
-  return Bun.spawn([process.execPath, MAIN, 'check'], {
+  return Bun.spawn([BUN, MAIN, 'check'], {
     cwd,
     stdin: 'ignore',
     stdout: 'pipe',

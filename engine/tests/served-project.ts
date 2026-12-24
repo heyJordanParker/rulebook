@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+import { BUN } from './project.ts'
+
 export const MAIN = join(import.meta.dir, '..', 'src', 'main.ts')
 export const ASK = join(import.meta.dir, 'ask.ts')
 export const EM_DASH = String.fromCharCode(0x2014)
@@ -71,7 +73,7 @@ export async function restartServer(): Promise<void> {
 }
 
 async function served() {
-  const child = Bun.spawn([process.execPath, MAIN, '__run_server'], { cwd: home, env: environment, stdout: 'pipe', stderr: 'inherit' })
+  const child = Bun.spawn([BUN, MAIN, '__run_server'], { cwd: home, env: environment, stdout: 'pipe', stderr: 'inherit' })
   const { value } = await child.stdout.getReader().read()
   const address = new TextDecoder().decode(value).trim()
   expect(address).toMatch(/^unix:\/.+\.sock$/)
@@ -92,7 +94,7 @@ export async function ask(question: string, input: unknown): Promise<{ readonly 
 }
 
 export function rulebook(args: readonly string[], stdin: string, cwd = project, entry = MAIN): unknown {
-  const run = Bun.spawnSync([process.execPath, entry, ...args], { cwd, stdin: new Blob([stdin]), env: environment })
+  const run = Bun.spawnSync([BUN, entry, ...args], { cwd, stdin: new Blob([stdin]), env: environment })
   expect(run.stderr.toString()).toBe('')
   return JSON.parse(run.stdout.toString())
 }

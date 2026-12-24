@@ -1,6 +1,7 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
 import { join } from 'node:path'
 import { ask, ASK, EM_DASH, environment, MAIN, project, rulebook, useServer, write, written } from './served-project.ts'
+import { BUN } from './project.ts'
 
 setDefaultTimeout(120_000)
 useServer()
@@ -54,7 +55,7 @@ test('the rulebook server answers check with what rulebook check prints for the 
   write(join(project, 'CLAUDE.md'), `Run it ${EM_DASH} now.\nIt probably works.\n`)
   write(join(project, 'docs', 'CLAUDE.md'), 'A fact.\n')
   const fresh = (args: readonly string[], stdin = '') => {
-    const run = Bun.spawnSync([process.execPath, MAIN, 'check', ...args], { cwd: project, stdin: new Blob([stdin]), env: environment })
+    const run = Bun.spawnSync([BUN, MAIN, 'check', ...args], { cwd: project, stdin: new Blob([stdin]), env: environment })
     expect(run.stderr.toString()).toBe('')
     return { status: 200, answer: { output: run.stdout.toString().replace(/\n$/, ''), exitCode: run.exitCode } }
   }

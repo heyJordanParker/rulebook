@@ -6,6 +6,8 @@ import { parseArgs } from 'node:util'
 
 export const MAIN = join(import.meta.dir, '..', 'src', 'main.ts')
 
+export const BUN = Bun.which('bun')!
+
 export let home: string
 export let project: string
 export let calls: string
@@ -47,7 +49,7 @@ export function useProject(): void {
   beforeAll(async () => {
     repository = mkdtempSync(join(tmpdir(), 'rulebook-repository-'))
     Bun.spawnSync(['git', 'init', '-q'], { cwd: repository })
-    server = Bun.spawn([process.execPath, MAIN, '__run_server'], { stdin: 'ignore', stdout: 'pipe', stderr: 'inherit' })
+    server = Bun.spawn([BUN, MAIN, '__run_server'], { stdin: 'ignore', stdout: 'pipe', stderr: 'inherit' })
     const { value } = await server.stdout.getReader().read()
     socket = new TextDecoder().decode(value).trim().slice('unix:'.length)
   })
@@ -156,7 +158,7 @@ export async function check(args: readonly string[], claude?: string, cwd = proj
 }
 
 export function rulebook(args: readonly string[], stdin?: string): Run {
-  const run = Bun.spawnSync([process.execPath, MAIN, ...args], {
+  const run = Bun.spawnSync([BUN, MAIN, ...args], {
     cwd: project,
     stdin: stdin === undefined ? 'ignore' : new Blob([stdin]),
     env: { ...process.env, CLAUDE_CONFIG_DIR: undefined, ...environment(silentClaude()) },
