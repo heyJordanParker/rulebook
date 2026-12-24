@@ -30,7 +30,7 @@ It added all of it: types, mistakes, and format. Bun becomes the one checker of 
 
 ## Problem
 
-A developer turns on three checkers for one language. They overlap: since 2026-11-30, Biome and `tsc` complained about the same write 252 times. rulebook keeps a `tsc` and an oxlint running for each project folder, 2.7 GB with five folders open. After an update a second server joins.
+A developer turns on three checkers for one language. Since 2026-11-30, Biome and `tsc` complained about the same write 252 times. rulebook keeps a `tsc` and an oxlint running for each project folder, 2.7 GB with five folders open. After an update a second server joins.
 
 ## Why
 
@@ -50,17 +50,16 @@ rulebook will run Bun 1.5's checker for each write, and Biome, oxlint, and `tsc`
 
 ## User's perspective
 
-- An agent is told of every kind of mistake it was told of since 2026-11-30, but two: an ARIA attribute on an element with no role that takes it, which Biome reported on three prototype files, and a stray semicolon in JSX, reported once.
-- Its first write in a project no longer waits 2 to 6 s, but 0.5 to 2.3 s. That happens once for a project folder, and today again after 15 quiet minutes.
-- Writing one file again takes 225 to 268 ms at the median, in place of 79 to 116 ms.
+- An agent is told of every kind of mistake it was told of since 2026-11-30, but two: an ARIA attribute on an element with no role that takes it, which Biome reported on three prototype files, and a stray semicolon in JSX, reported once. Biome's check for a JSON key written twice also goes, and reported none.
+- Its first write in a project waits 0.5 to 2.3 s, in place of 2 to 6 s. That happens once a project folder, and today after each 15 quiet minutes.
+- Writing one file again takes about 250 ms, in place of about 100.
 - A write that changes what a file used everywhere exports takes 0.3 to 0.9 s, because the files that use it are checked again.
-- A commit in Dent waits about 3 s for these checks, in place of about 27 s.
 - A developer writes the settings of Biome in `bunfig.toml`. Bun reads those of oxlint as they are. 25 of Dent's 631 files in `admin/` get formatted anew, and the imports of 331 more change their order.
 - They no longer choose the checker of JavaScript and TypeScript, or its version. Both come with rulebook, and its changelog names each change of version.
 
 ## UX
 
-An agent writes a wrong type and an unused import in three projects. One checker names both, and one rulebook process is left. rulebook has no UX.md.
+An agent writes a wrong type and an unused import in three projects. One checker names both, and one process is left. There is no UX.md.
 
 ## Architecture
 
@@ -89,21 +88,20 @@ flowchart TB
 | an import loop, 4, and other mistakes, 98 | Biome, oxlint | `bun lint` |
 | syntax, 28 | Biome, oxlint, `tsc` | `bun lint` |
 | mistakes in CSS, 0 | Biome, Stylelint | Stylelint |
-| format of CSS, 2, and JSON, 0 | Biome | `bun fmt` |
+| format of CSS, 2, and of JSON, 0, and JSON that can't be read, 0 | Biome | `bun fmt` |
 | what only one project forbids | its rules, Biome plugins | its rules |
 
 A finding both would give, such as unused code, comes from its owner alone.
 
-**Types.** `bun check --incremental` saves its results, and next time checks only what a change reaches. So it checks the whole project, and nothing stays loaded. It reads files from disk, so for a write the server makes a temporary folder with the pending text and links to the rest of the project. The saved results stay in rulebook's state folder, one file for each project folder. Writes in one project take turns, about 0.2 s each. The agent hears only of its own file, as today.
+**Types.** `bun check --incremental` saves its results, and next time checks only what a change reaches. So it checks the whole project, and nothing stays loaded. It reads files from disk, so for a write the server makes a temporary folder with the pending text and links to the rest of the project. The saved results stay in rulebook's state folder, one file of about 2 MB named after its project folder. When a project's worker starts, rulebook deletes the files of folders that are gone. Writes in one project take turns, about 0.2 s each. The agent hears only of its own file, as today.
 
-**Mistakes and format.** `bun lint --stdin`, with the rules `bun/format` and `import/no-cycle`. A pending write that closed a loop was found.
+**Mistakes and format.** `bun lint --stdin`, with the rules `bun/format` and `import/no-cycle`.
 
-**A commit and a whole check** run `bun check` and `bun lint` over the project, and find what breaks in other files. In Dent that took 2.1 to 2.5 s and 0.7 to 1.0 s, in place of 17 to 18 s for `tsc` and 9 to 10 s for Biome.
+**A commit and a whole check** run `bun check` and `bun lint` over the project, and find what breaks in other files. In Dent that took 2.1 to 2.5 s and 0.7 to 1.0 s, in place of 17 to 18 s for `tsc` and 9 to 10 s for Biome, so a commit waits 3 s, not 27.
 
 **One server.** Its socket and lock lose the version. A newer program ends the running server, and an older one asks the newer.
 
-1. It copies ESLint: one linter, one config, plugins for the rest.
-2. One deviation joins it, below: the checker comes with rulebook.
+1 and 2. It copies ESLint: one linter, one config, plugins for the rest. `### Precedent` names the one new deviation.
 3. The work needs the pending text, the project on disk, and what the last check found. Only the last is stored.
 4 and 5. Today's Architecture supports it, and no call changes.
 
@@ -126,7 +124,7 @@ All 33 planted type errors were found. When another file changed on disk just be
 >
 > Each kind of mistake has one owner in each language. A project's own bans are its rules, never a second linter's plugins.
 >
-> The checker's version comes with rulebook. A project's own version would need its own program beside ours. The changelog names each new version.
+> The checker's version comes with rulebook. The changelog names each new version.
 >
 > Rejected: Biome, oxlint, and `tsc` side by side, which overlap; TypeScript kept loaded, which holds gigabytes; and a type check of only the file and its imports, which showed errors the project does not have in 9 of 889 files.
 
@@ -201,13 +199,13 @@ cmod, as today. rulebook is built with Bun 1.5.
 
 ## Overlaps
 
-none left between checkers of one language. Dent and constructor are the only projects known to run these checkers through rulebook.
+none left between checkers of one language.
 
 ## Plan
 
 1. One server per computer, also across versions.
 2. rulebook on Bun 1.5, with the checker `bun`.
-3. Dent and constructor move their settings, and Dent its four Biome plugins into its rules. Their orchestrators do it.
+3. Dent and constructor, the only projects known to run these checkers, move their settings, and Dent its four Biome plugins into its rules. Their orchestrators do it.
 4. `biome`, `oxlint`, and `tsc` leave rulebook.
 
 ## Verification
@@ -218,6 +216,7 @@ none left between checkers of one language. Dent and constructor are the only pr
 - Every TypeScript file of Dent, unchanged, gets no type error.
 - A file changes on disk, and the next write of a file that uses it is right, 30 times.
 - A commit that breaks another file's types is refused.
+- A project folder is deleted, and its saved file goes at the next start of a worker.
 
 ## Done when
 
@@ -226,6 +225,6 @@ none left between checkers of one language. Dent and constructor are the only pr
 
 ## Revisions
 
-8. Bun saves the results of its type check, so it checks the whole project within the limit. Refused in 7: a second check of 1 s to confirm an error, no word on commits, on the lost choice of checker, or on CSS.
+9. Says who finds unreadable JSON, and when saved results are deleted.
+8. Bun saves the results of its type check, so it checks the whole project within the limit. Refused in 7: a second check of 1 s, and no word on commits, the lost choice of checker, or CSS.
 7. Bun is the one checker. Refused in 6: three checkers with no clear owner.
-1 to 6. TypeScript inside one server, or Bun beside Biome.
