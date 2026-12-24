@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 
-const LINTERS = ['oxlint', '@biomejs/biome', 'stylelint']
+const LINTERS = ['stylelint']
 
 const PARSER_FOLDERS = {
   'darwin-arm64': 'prebuild-macOS-ARM64',

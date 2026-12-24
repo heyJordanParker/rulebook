@@ -45,15 +45,12 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 
 ## Linters
 - Pint is Composer's `laravel/pint`, never Homebrew's `pint`.
-- `mago analyze` runs only over the whole project, because analyzing a write is too slow for a write check (Decision 0003).
-- oxlint has no stdin, and its napi ignores config files on disk, so `engine/src/lsp.ts` reads it and `tsc` from language servers each worker keeps per folder (Decision 0003). Each write opens and closes its document, so a refused text never reaches another file's check.
-- Biome starts for each write, on a copy of the pending text beside its configs in a temporary folder, because every folder shares one Biome language server, which misses findings once a second folder opens in it (Decision 0027).
-- rulebook declares no file watching to `tsc --lsp`, because `tsc` then watches the disk itself and answers behind it (Decision 0003).
-- A worker watches every linter config a write read, so an edited config replaces the worker and its servers.
+- `mago analyze` runs only over the whole project, because one analyzed write took up to 105 s.
+- A worker watches every linter config a write read, because Stylelint stays loaded in it.
 - `bun check` reads files from disk, so `engine/src/bun.ts` keeps a folder of links to the project in the temporary folder, and writes the pending text there. Bun follows those links by the path they stand at, so a file that imports the written one reads the pending text.
 - `bun lint --stdin` reads the written file's own imports from disk when it looks for a loop, so a write whose imports lead back to it is linted once more in a copy of the files they reach.
 - `bun lint --stdin` and `bun fmt --stdin-filepath` skip no ignored file, so `isIgnored` reads `ignorePatterns` itself.
-- oxlint and Stylelint run under rulebook's own Bun, because oxlint starts several times faster than under Node.
+- Stylelint runs under rulebook's own Bun, so a project needs no Node.
 - Linter output goes to temp files, because Bun leaves a child's stdout non-blocking.
 
 ## Build and release

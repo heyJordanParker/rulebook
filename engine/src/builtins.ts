@@ -6,6 +6,7 @@ import type { LinterName } from './api.ts'
 import { displayPath } from './check.ts'
 import { importedFile } from './claude-md.ts'
 import { COMMAND, type Settings } from './config.ts'
+import { SCRIPTS } from './imports.ts'
 import { LINTERS } from './linters.ts'
 import type { CheckedFile, Finding, StaticRule } from './rules.ts'
 
@@ -29,8 +30,6 @@ export function importsRule(settings: Settings): StaticRule {
 
 const SUPPRESSIONS: Readonly<Record<LinterName, RegExp>> = {
   mago: /(?:\/\/|#|\*)\s*@mago-(?:expect|ignore)\b/,
-  oxlint: /(?:\/\/|\/\*)\s*(?:oxlint|eslint)-disable\b/,
-  biome: /(?:\/\/|\/\*)\s*biome-ignore(?:-all|-start)?(?![\w-])/,
   stylelint: /(?:\/\/|\/\*)\s*stylelint-disable\b/,
   ruff: /#\s*(?:(?:ruff|flake8):\s*)?noqa\b|#\s*ruff:\s*(?:ignore|disable|file-ignore)\[/i,
   selene: /--#?\s*selene:\s*allow\(/,
@@ -38,7 +37,6 @@ const SUPPRESSIONS: Readonly<Record<LinterName, RegExp>> = {
   pint: /(?:\/\/|\*)\s*@php-cs-fixer-ignore\b/,
   sharp: /(?:\/\/|#|\*)\s*@mago-(?:expect|ignore)\b/,
   bun: /(?:\/\/|\/\*)\s*(?:(?:oxlint|eslint)-disable\b|@ts-(?:expect-error|ignore|nocheck)\b|prettier-ignore\b)/,
-  tsc: /(?:\/\/|\/\*)\s*@ts-(?:expect-error|ignore|nocheck)\b/,
 }
 
 export const noSuppressionsRule: StaticRule = {
@@ -52,14 +50,12 @@ export const noSuppressionsRule: StaticRule = {
   }),
 }
 
-const TYPE_CHECKERS: readonly LinterName[] = ['bun', 'tsc']
-
 export function defineBeforeUseRule(settings: Settings): StaticRule {
   return {
     ...BUILT_IN,
     id: 'rulebook/define-before-use',
     description: 'Write what code uses before the code that uses it: first the import, the declaration, the export, or the new file, then the edit that uses it.',
-    files: settings.linters.some((linter) => TYPE_CHECKERS.includes(linter)) ? [`**/*.{${LINTERS.tsc.extensions.map((extension) => extension.slice(1)).join(',')}}`] : [],
+    files: settings.linters.includes('bun') ? [`**/*.{${SCRIPTS.map((extension) => extension.slice(1)).join(',')}}`] : [],
     check: () => [],
   }
 }

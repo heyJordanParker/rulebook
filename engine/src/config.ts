@@ -36,6 +36,7 @@ export type Settings = {
 
 const KEYS = new Set(['extends', 'plugins', 'files', 'tests', 'timeout', 'existingErrors', 'rules', 'linters', 'programs', 'messages'])
 const RULE_KEYS = new Set(['severity', 'runs', 'failurePolicy', 'files', 'timeout', 'agent', 'model', 'effort', 'threshold', 'reason'])
+const REPLACED = ['biome', 'oxlint', 'tsc']
 const MESSAGE_KEYS = new Set(['tools', 'folder'])
 export const COMMAND = '@command'
 export const FINISH = '@finish'
@@ -192,6 +193,7 @@ function validConfig(file: string, value: unknown): Config {
   if (value.rules !== undefined && !isRecord(value.rules)) fail('rules maps each rule name, such as "global/block-em-dashes", to a severity or to settings.')
   for (const [id, override] of Object.entries(isRecord(value.rules) ? value.rules : {})) validOverride(file, id, override)
   if (value.linters !== undefined && !isStrings(value.linters)) fail(`linters is a list of the linters to run, such as ['bun', 'ruff']. The linters are ${Object.keys(LINTERS).join(', ')}.`)
+  for (const name of [...(isStrings(value.linters) ? value.linters : []), ...Object.keys(isRecord(value.programs) ? value.programs : {})]) if (REPLACED.includes(name)) fail(`rulebook no longer runs ${name}. List bun in linters in its place, which checks the types, mistakes, and format of JavaScript and TypeScript.`)
   for (const name of isStrings(value.linters) ? value.linters : []) if (!Object.hasOwn(LINTERS, name)) fail(`linters names "${name}", which is not a linter rulebook runs. The linters are ${Object.keys(LINTERS).join(', ')}.`)
   if (value.programs !== undefined && !isRecord(value.programs)) fail("programs maps each linter to the command that runs it, such as { mago: ['bun', 'scripts/mago.ts'] }.")
   for (const [name, command] of Object.entries(isRecord(value.programs) ? value.programs : {})) {
