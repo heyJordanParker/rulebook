@@ -4,6 +4,9 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+### Added
+- `rulebook check --profile-rules` adds a table with the time each rule, linter, and step of the check took, the slowest first. With `--reporter=json` the times are under `profile`.
+
 ### Fixed
 - Biome finds every error in the file an agent writes, also while other folders are checked. Before, a write could go through with an error in it once a second folder, such as a worktree, used the same Biome.
 - A broken `biome.json` gives Biome's reason at once. Before, the check ran until its time limit.

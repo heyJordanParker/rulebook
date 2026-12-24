@@ -9,6 +9,7 @@ rulebook check --ci=<base>               Check the whole project, and fail on ea
 rulebook check --stdin-file-path=<path>  Check stdin as the text of the file or message at <path>, such as @reply or @command.
 rulebook check --command=<line>          Check one shell command line as an agent's command is checked, without running it.
 rulebook check --reporter=json           Print the results as JSON.
+rulebook check --profile-rules           Add a table with the time each rule, linter, and step of the check took, the slowest first.
 rulebook check --skip=<name>             Skip a rule, a plugin or folder of rules, a linter, or every agentic rule with --skip=agentic.
 rulebook inspect rules                   Print the rules on in each folder that holds a rulebook.config.ts, with the files they cover, as JSON.
 rulebook init                            Write a config and each harness's hooks, with --harness, --git-hook, and --ci.
@@ -26,6 +27,19 @@ A full run also checks every file a rule's `files` cover, and every file in each
 A full run also runs each listed linter once over its project, in the linter's own whole-project mode, from the outermost folder that holds its config, and once from the project root with the linter's own defaults for the files no config folder holds, and lists its findings with the rest. So a full run gives each file the findings an edit gives it. Named files list only their own linter findings.
 
 `rulebook check --stdin-file-path=@reply` checks the text on stdin as the agent's reply, and `--stdin-file-path=src/app.ts` checks it as the text that file will hold, with the rules and linters an edit runs. It prints what an agent reads: a refusal, which exits 1, or a note with the warnings, and nothing when nothing is flagged. A refusal names what it refused, such as `Reply refused.` or, for `@fetch`, `Fetch refused.`, and quotes each line it flags. With `--reporter=json`, every check prints `{ reports, failures }`: each checked file's `path`, `findings`, and the `failures` of rules and linters that did not run, and the rule files that did not load.
+
+## Find what makes a check slow
+
+`--profile-rules` adds a table under the findings of any `rulebook check`, on a project, named files, a commit, or one write:
+
+```text
+Rule execution time (12505ms in all)
+    total    avg    min    max  count  rule
+  10969ms  183ms   53ms  708ms     60  app/require-formatting
+    907ms  907ms  907ms  907ms      1  rulebook: loading rules
+```
+
+The first row is the rule or linter to make faster. A `rulebook:` row is a step of rulebook's own. Linters and agentic rules run side by side, so their times overlap and can add up to more than the whole. The flag and its table are Biome's.
 
 `/rulebook` in a session runs the same check and lists the results in the Sidebar.
 

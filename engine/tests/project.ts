@@ -147,7 +147,7 @@ export function edit(tool: string, input: Readonly<Record<string, unknown>>, cla
 }
 
 export async function check(args: readonly string[], claude?: string, cwd = project, extra?: Readonly<Record<string, string>>): Promise<Run> {
-  const { values, positionals } = parseArgs({ args: [...args], allowPositionals: true, options: { skip: { type: 'string', multiple: true, default: [] }, reporter: { type: 'string', default: 'default' }, ci: { type: 'string' } } })
+  const { values, positionals } = parseArgs({ args: [...args], allowPositionals: true, options: { skip: { type: 'string', multiple: true, default: [] }, reporter: { type: 'string', default: 'default' }, ci: { type: 'string' }, 'profile-rules': { type: 'boolean' } } })
   const response = await ask('check', { cwd, ...values, ...(positionals.length > 0 ? { files: positionals } : {}) }, claude, extra)
   const text = await response.text()
   if (!response.ok) return { code: 2, stdout: '', stderr: `rulebook: ${text}\n` }

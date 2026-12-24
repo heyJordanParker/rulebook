@@ -6,6 +6,7 @@ import { weakenings } from './commit.ts'
 import { COMMAND, CONFIG_FILE, FINISH, globalConfigFile, isRecord, isSeverity, isStrings, loadSettings, projectRoot, REPLY, type Settings } from './config.ts'
 import { checkEdit, EDIT_TOOLS, editedFile, editRoot, fileRoot, realFile } from './edit.ts'
 import { filesBySettings, importedFiles, listedFiles, loadImportedFiles, projectFiles, ruleTestFiles } from './files.ts'
+import { profiled, timed } from './profile.ts'
 import { checkOutput, type CheckOutput, editAnswer, type EditAnswer } from './report.ts'
 import { collectTrees, type LoadedRule, loadRules, severityOf, withSeverities } from './rules.ts'
 import { approve, editStep, events, finishText, recorded, recordStep } from './state.ts'
@@ -18,7 +19,7 @@ type Text = { readonly name: string; readonly text: string; readonly cwd: string
 
 type Stop = { readonly call: Call; readonly reply?: string }
 
-type Checked = { readonly cwd: string; readonly skip: readonly string[]; readonly isJson: boolean; readonly files?: readonly string[]; readonly stdin?: Stdin; readonly base?: string }
+type Checked = { readonly cwd: string; readonly skip: readonly string[]; readonly isJson: boolean; readonly isProfiled: boolean; readonly files?: readonly string[]; readonly stdin?: Stdin; readonly base?: string }
 
 type Stdin = { readonly path: string; readonly text: string }
 
@@ -95,7 +96,8 @@ const QUESTIONS: Readonly<Record<Question, Answerer>> = {
     },
     answer: (input, root) => {
       const checked = checkedOf(input)
-      return checked.stdin === undefined ? checkProject(checked, root) : checkStdin(checked, checked.stdin, root)
+      const run = () => (checked.stdin === undefined ? checkProject(checked, root) : checkStdin(checked, checked.stdin, root))
+      return checked.isProfiled ? profiled(checked.isJson, run) : run()
     },
   },
 }
@@ -147,13 +149,13 @@ async function checkProject({ cwd, skip, isJson, files, base }: Checked, root: s
     for (const failure of loaded.failures) unloaded.add(failure)
     return loaded.rules
   }
-  const rules = await rulesOf(settings)
+  const rules = await timed('rulebook: loading rules', () => rulesOf(settings))
   const sources = new Set(rules.flatMap((rule) => (rule.kind === 'static' && rule.examples !== undefined ? [rule.source] : [])))
   const named = files?.map((file) => namedFile(file, cwd))
   const examined = named?.filter((file) => sources.has(file))
-  const groups = named === undefined
+  const groups = await timed('rulebook: finding files', async () => (named === undefined
     ? new Map([[settings, []], ...(await filesBySettings(root, projectFiles(settings, await listedFiles(cwd))))])
-    : await filesBySettings(root, named.filter((file) => !sources.has(file)))
+    : await filesBySettings(root, named.filter((file) => !sources.has(file)))))
   const projectImports = named === undefined ? importedFiles(root, groups) : undefined
   const imported = (): Promise<ReadonlySet<string>> => (projectImports === undefined ? loadImportedFiles(root) : Promise.resolve(projectImports))
   const checked = named?.filter((file) => !sources.has(file)) ?? [...new Set([...(await coveredFiles(groups, rulesOf)), ...(await imported()), ...messageFiles(settings)])]
@@ -162,10 +164,10 @@ async function checkProject({ cwd, skip, isJson, files, base }: Checked, root: s
     const own = displayPath(settings, file).startsWith('@') ? settings : await loadSettings(dirname(file), root)
     const report = await checkFile(own, await rulesOf(own), file, await Bun.file(file).text(), { scope: 'all', imported, skip })
     if (report === undefined && named !== undefined) throw new Error(`${file} is not a Prompt, a rule test, a pattern rule, or a file a rule's files cover.`)
-    await collectTrees()
+    await timed('rulebook: freeing memory', collectTrees)
     return report
   })
-  const examples = examined?.length === 0 ? [] : await exampleReports(settings, rules, examined === undefined ? undefined : new Set(examined))
+  const examples = examined?.length === 0 ? [] : await timed("rulebook: proving rules' examples", () => exampleReports(settings, rules, examined === undefined ? undefined : new Set(examined)))
   const linted = new Map([...groups].map(([own, owned]) => [{ ...own, linters: own.linters.filter((name) => !isSkipped(skip, name)) }, owned]))
   const weakened = base === undefined ? [] : [await weakenings(root, base)].filter(({ findings }) => findings.length > 0)
   const linterReports = await lintProject(linted, reports.filter((report) => report !== undefined), named === undefined ? undefined : checked)
@@ -175,7 +177,7 @@ async function checkProject({ cwd, skip, isJson, files, base }: Checked, root: s
 async function checkStdin({ cwd, skip, isJson }: Checked, { path, text }: Stdin, root: string): Promise<CheckOutput> {
   const file = path.startsWith('@') ? path : realFile(path, cwd)
   const settings = await loadSettings(file.startsWith('@') ? cwd : dirname(file), root)
-  const { rules, failures } = await loadRules(settings)
+  const { rules, failures } = await timed('rulebook: loading rules', () => loadRules(settings))
   const report = await checkFile(settings, rules, file, text, { scope: 'edit', imported: () => loadImportedFiles(root), skip })
   const { refuse, note } = editAnswer(report)
   return { output: isJson ? JSON.stringify({ reports: report === undefined ? [] : [report], failures }) : (refuse ?? note ?? ''), exitCode: refuse === undefined ? 0 : 1 }
@@ -339,17 +341,17 @@ function textsOf(value: unknown): readonly string[] {
 }
 
 function checkedOf(input: unknown): Checked {
-  const usage = 'The check question reads {"cwd"}, with "files", "stdin" as {"path", "text"}, or the "ci" base, one at a time, the "skip" names, and the "reporter", default or json.'
+  const usage = 'The check question reads {"cwd"}, with "files", "stdin" as {"path", "text"}, or the "ci" base, one at a time, the "skip" names, the "reporter", default or json, and "profile-rules", true or false.'
   if (!isRecord(input) || typeof input.cwd !== 'string') throw new Error(usage)
-  const { files, stdin, ci, skip = [], reporter = 'default' } = input
+  const { files, stdin, ci, skip = [], reporter = 'default', 'profile-rules': isProfiled = false } = input
   const target = {
     ...(isStrings(files) && files.length > 0 ? { files } : {}),
     ...(isRecord(stdin) && typeof stdin.path === 'string' && typeof stdin.text === 'string' ? { stdin: { path: stdin.path, text: stdin.text } } : {}),
     ...(typeof ci === 'string' ? { base: ci } : {}),
   }
   const given = [files, stdin, ci].filter((value) => value !== undefined).length
-  if (given > 1 || Object.keys(target).length !== given || !isStrings(skip) || (reporter !== 'default' && reporter !== 'json')) throw new Error(usage)
-  return { cwd: input.cwd, skip, isJson: reporter === 'json', ...target }
+  if (given > 1 || Object.keys(target).length !== given || !isStrings(skip) || (reporter !== 'default' && reporter !== 'json') || typeof isProfiled !== 'boolean') throw new Error(usage)
+  return { cwd: input.cwd, skip, isJson: reporter === 'json', isProfiled, ...target }
 }
 
 function cwdOf(input: unknown): string {

@@ -6,6 +6,7 @@ import type { LinterName } from './api.ts'
 import type { Level } from './rules.ts'
 import { existingFolder, homeFolder, isStrings } from './config.ts'
 import { checkedDocument, oneLine, seconds, within, type Diagnostic } from './lsp.ts'
+import { timed } from './profile.ts'
 
 type LinterFinding = { readonly file: string; readonly line: number; readonly level: Level; readonly rule: string; readonly message: string }
 
@@ -232,11 +233,11 @@ export function linterConfigs(): readonly string[] {
 export async function lintText(linter: Covering, file: string, text: string, timeout: number): Promise<readonly LinterFinding[]> {
   const check = LINTERS[linter.name].lintText
   if (linter.config !== undefined) checkedConfigs.add(linter.config)
-  return check === undefined ? [] : check(await programOf(linter), linter.folder, file, text, timeout)
+  return check === undefined ? [] : timed(linter.name, async () => check(await programOf(linter), linter.folder, file, text, timeout))
 }
 
 export async function lintFolder(linter: ProjectLinter, timeout: number): Promise<readonly LinterFinding[]> {
-  return LINTERS[linter.name].lintFolder(await programOf(linter), linter.folder, linter.files, timeout)
+  return timed(linter.name, async () => LINTERS[linter.name].lintFolder(await programOf(linter), linter.folder, linter.files, timeout))
 }
 
 function extensionsOf(linter: Linter, config: string | undefined): readonly string[] {

@@ -4,6 +4,7 @@ import packageJson from '../package.json' with { type: 'json' }
 import { checkStaged } from './commit.ts'
 import { projectRoot } from './config.ts'
 import { answer, projectOf } from './questions.ts'
+import { profiled } from './profile.ts'
 import { type CheckOutput, commitReport } from './report.ts'
 import { serve } from './serve.ts'
 
@@ -15,6 +16,7 @@ Usage:
   rulebook check --ci=<base>               Check like rulebook check, and fail when a rule is weaker than at <base> without a reason: deleted, turned down or off, made manual, covering less, or no longer flagging an invalid example.
   rulebook check --stdin-file-path=<path>  Check stdin as the text of the file or message at <path>, such as @reply or @command, with the rules that run always, as an agent's write is checked.
   rulebook check --reporter=json           Print the results as JSON.
+  rulebook check --profile-rules           Add a table with the time each rule, linter, and step of the check took, the slowest first.
   rulebook check --skip=<name>             Skip a rule, every rule of a plugin or folder, a linter, or every agentic rule, such as --skip=agentic. Repeat it to skip more.
   rulebook inspect rules                   Print, for each folder that holds a rulebook.config.ts, each rule that is on there, with its description and the files it covers, and each message with the tools that send it, as JSON.
   rulebook --version                       Print the version.
@@ -34,6 +36,7 @@ async function main(argv: readonly string[]): Promise<number> {
       ci: { type: 'string' },
       'stdin-file-path': { type: 'string' },
       reporter: { type: 'string', default: 'default' },
+      'profile-rules': { type: 'boolean', default: false },
       skip: { type: 'string', multiple: true, default: [] },
       socket: { type: 'string' },
       'idle-exit': { type: 'string' },
@@ -51,11 +54,12 @@ async function main(argv: readonly string[]): Promise<number> {
   const isJson = values.reporter === 'json'
   const stdinPath = values['stdin-file-path']
   if ([values.staged === true, stdinPath !== undefined, named.length > 0, values.ci !== undefined].filter(Boolean).length > 1) throw new Error('rulebook check takes files, --staged, --stdin-file-path, or --ci, one at a time.')
-  if (values.staged === true) return staged(values.skip, isJson)
+  if (values.staged === true) return staged(values.skip, isJson, values['profile-rules'])
   const input = {
     cwd: process.cwd(),
     skip: values.skip,
     reporter: values.reporter,
+    'profile-rules': values['profile-rules'],
     ...(named.length > 0 ? { files: named } : {}),
     ...(stdinPath === undefined ? {} : { stdin: { path: stdinPath, text: await Bun.stdin.text() } }),
     ...(values.ci === undefined ? {} : { ci: values.ci }),
@@ -71,11 +75,15 @@ async function inspect([target, ...rest]: readonly string[]): Promise<number> {
   return print(JSON.stringify(await answer('rules', input, projectOf('rules', input))))
 }
 
-async function staged(skip: readonly string[], isJson: boolean): Promise<number> {
-  const { reports, failures } = await checkStaged(projectRoot(process.cwd(), process.cwd()), skip)
-  const { text, isRefused } = commitReport(reports, failures)
-  await print(isJson ? JSON.stringify({ reports, failures }) : text)
-  return isRefused ? 1 : 0
+async function staged(skip: readonly string[], isJson: boolean, isProfiled: boolean): Promise<number> {
+  const run = async (): Promise<CheckOutput> => {
+    const { reports, failures } = await checkStaged(projectRoot(process.cwd(), process.cwd()), skip)
+    const { text, isRefused } = commitReport(reports, failures)
+    return { output: isJson ? JSON.stringify({ reports, failures }) : text, exitCode: isRefused ? 1 : 0 }
+  }
+  const { output, exitCode } = await (isProfiled ? profiled(isJson, run) : run())
+  await print(output)
+  return exitCode
 }
 
 async function print(text: string): Promise<number> {

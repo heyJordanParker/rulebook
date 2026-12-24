@@ -102,6 +102,8 @@ struct Check {
     ci: Option<String>,
     #[arg(long, value_enum, default_value = "default")]
     reporter: Reporter,
+    #[arg(long, help = "Add a table with the time each rule, linter, and step of the check took, the slowest first")]
+    profile_rules: bool,
     #[arg(long, value_name = "NAME", help = "Skip a rule, a plugin or folder of rules, a linter, or every agentic rule with --skip=agentic. Repeat it to skip more")]
     skip: Vec<String>,
 }
@@ -153,7 +155,7 @@ fn run_check(check: Check) -> anyhow::Result<ExitCode> {
     };
     if !check.files.is_empty() || stdin.is_some() {
         let reporter = if check.reporter == Reporter::Json { "json" } else { "default" };
-        let mut input = serde_json::json!({ "cwd": commands::cwd()?, "skip": check.skip, "reporter": reporter });
+        let mut input = serde_json::json!({ "cwd": commands::cwd()?, "skip": check.skip, "reporter": reporter, "profile-rules": check.profile_rules });
         if let Some(stdin) = stdin {
             input["stdin"] = stdin;
         } else {
@@ -171,6 +173,9 @@ fn run_check(check: Check) -> anyhow::Result<ExitCode> {
     let mut args: Vec<OsString> = vec!["check".into()];
     if check.reporter == Reporter::Json {
         args.push("--reporter=json".into());
+    }
+    if check.profile_rules {
+        args.push("--profile-rules".into());
     }
     for skipped in &check.skip {
         args.push(format!("--skip={skipped}").into());

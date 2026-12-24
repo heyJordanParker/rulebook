@@ -11,6 +11,7 @@ import { isJev, runJev } from './jev.ts'
 import { coveringLinters, lintFolder, lintText, projectLinters, type Covering, type ProjectLinter } from './linters.ts'
 import { seconds } from './lsp.ts'
 import { syntaxProblem } from './modules.ts'
+import { timed, timedInTurn } from './profile.ts'
 import { levelOf, type AgenticRule, type CheckedFile, type Finding, type Level, type LoadedRule, type StaticRule } from './rules.ts'
 import { withSlot } from './slots.ts'
 
@@ -144,7 +145,7 @@ export async function checkFile(settings: Settings, rules: readonly LoadedRule[]
   }
   const runChosen = (shared?: AbortSignal) => Promise.all(chosen.map(async (rule) => {
     try {
-      const found = rule.kind === 'static' ? await rule.check(prompt, doc) : await askModel(rule, shared)
+      const found = rule.kind === 'static' ? await timedInTurn(rule.id, () => rule.check(prompt, doc)) : await timed(rule.id, () => askModel(rule, shared))
       return { rule, found: validFindings(rule.id, prompt, found) }
     } catch (error) {
       return { rule, failure: error instanceof Error ? error.message : String(error) }

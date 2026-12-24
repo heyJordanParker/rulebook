@@ -10,6 +10,7 @@ import { COMMAND, FINISH, isFailurePolicy, isRecord, isRuns, isSeverity, isStrin
 import { isJev } from './jev.ts'
 import { cacheFolder } from './linters.ts'
 import { importDefault } from './modules.ts'
+import { timedParsing } from './profile.ts'
 
 export type Level = 'error' | 'warning' | 'ask' | 'shadow'
 
@@ -96,7 +97,7 @@ type Parse = (typeof import('@ast-grep/napi'))['parse']
 
 function treeOf(parse: Parse, language: string, text: string): SgNode {
   parsedSinceCollection += text.length
-  return parse(language, text).root()
+  return timedParsing(() => parse(language, text).root())
 }
 
 export async function collectTrees(): Promise<void> {
