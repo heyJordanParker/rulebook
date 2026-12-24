@@ -53,7 +53,7 @@ test('a write that adds an oxlint-disable-next-line comment lands with no config
   const content = '// oxlint-disable-next-line no-debugger\ndebugger\n'
   expect(await edit('Write', { file_path: join(project, 'src', 'app.ts'), content })).toEqual(NOTHING)
   write(join(project, 'rulebook.config.ts'), NO_SUPPRESSIONS)
-  expect((await edit('Write', { file_path: join(project, 'src', 'app.ts'), content })).refuse).toBe('Edit to src/app.ts refused. Fix every error, then edit again.\n\n  1  error  rulebook/no-suppressions  This comment suppresses oxlint. Fix the code oxlint flags, and remove the comment.\n     > // oxlint-disable-next-line no-debugger')
+  expect((await edit('Write', { file_path: join(project, 'src', 'app.ts'), content })).refuse).toBe('Edit to src/app.ts refused. Fix every error, then edit again.\n\n  1  error  rulebook/no-suppressions  This comment suppresses bun. Fix the code bun flags, and remove the comment.\n     > // oxlint-disable-next-line no-debugger')
 })
 
 test('an edit elsewhere in a file that already held a suppression comment lands with the existing-findings count line, and rulebook lists the suppression', async () => {
@@ -62,20 +62,18 @@ test('an edit elsewhere in a file that already held a suppression comment lands 
   const answer = await edit('Edit', { file_path: file, old_string: 'const a = 1', new_string: 'const a = 2' })
   expect(answer.refuse).toBeUndefined()
   expect(answer.note).toBe('Edit to src/app.ts allowed with warnings:\n\n1 warning in this file was there before this edit. `rulebook check src/app.ts` lists it.')
-  expect((await check(['src/app.ts'])).stdout).toBe('src/app.ts\n  1  error  rulebook/no-suppressions  This comment suppresses oxlint. Fix the code oxlint flags, and remove the comment.\n     > // oxlint-disable-next-line no-debugger\n\n1 error, 0 warnings in 1 file\n')
+  expect((await check(['src/app.ts'])).stdout).toBe('src/app.ts\n  1  error  rulebook/no-suppressions  This comment suppresses bun. Fix the code bun flags, and remove the comment.\n     > // oxlint-disable-next-line no-debugger\n\n1 error, 0 warnings in 1 file\n')
 })
 
 test.each([
-  ['oxlint', 'app.ts', '// oxlint-disable-next-line no-debugger'],
-  ['oxlint', 'app.ts', 'debugger // oxlint-disable-line no-debugger'],
-  ['oxlint', 'app.ts', '/* oxlint-disable no-debugger */'],
-  ['oxlint', 'app.js', '// eslint-disable-next-line no-debugger'],
-  ['oxlint', 'app.js', 'debugger // eslint-disable-line no-debugger'],
-  ['oxlint', 'app.js', '/* eslint-disable */'],
-  ['biome', 'app.ts', '// biome-ignore lint/suspicious/noDebugger: reason'],
-  ['biome', 'app.ts', '// biome-ignore-all lint/suspicious/noDebugger: reason'],
-  ['biome', 'app.ts', '// biome-ignore-start lint/suspicious/noDebugger: reason'],
-  ['biome', 'style.css', '/* biome-ignore lint/complexity/noImportantStyles: reason */'],
+  ['bun', 'app.ts', '// oxlint-disable-next-line no-debugger'],
+  ['bun', 'app.ts', 'debugger // oxlint-disable-line no-debugger'],
+  ['bun', 'app.ts', '/* oxlint-disable no-debugger */'],
+  ['bun', 'app.js', '// eslint-disable-next-line no-debugger'],
+  ['bun', 'app.js', 'debugger // eslint-disable-line no-debugger'],
+  ['bun', 'app.js', '/* eslint-disable */'],
+  ['bun', 'app.ts', '// @ts-expect-error: reason'],
+  ['bun', 'app.ts', '// prettier-ignore'],
   ['mago', 'app.php', '// @mago-expect lint:no-shorthand-ternary'],
   ['mago', 'app.php', '// @mago-ignore all'],
   ['mago', 'app.php', ' * @mago-ignore analysis:missing-return-statement'],
@@ -103,7 +101,7 @@ test.each([
 
 test('rulebook/no-suppressions flags neither a comment that ends a suppression nor a Prompt that names one', async () => {
   write(join(project, 'rulebook.config.ts'), NO_SUPPRESSIONS)
-  expect(await edit('Write', { file_path: join(project, 'src', 'app.ts'), content: '/* oxlint-enable no-debugger */\n// biome-ignore-end lint/suspicious/noDebugger: reason\n' })).toEqual(NOTHING)
+  expect(await edit('Write', { file_path: join(project, 'src', 'app.ts'), content: '/* oxlint-enable no-debugger */\n' })).toEqual(NOTHING)
   expect(await edit('Write', { file_path: join(project, 'CLAUDE.md'), content: 'Never write `// oxlint-disable-next-line`.\n' })).toEqual(NOTHING)
 })
 

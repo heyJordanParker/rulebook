@@ -69,7 +69,7 @@ src/app.ts
      > console.log(order)
 
 src/checkout.ts
-  14  error  tsc/TS2322  Type 'string' is not assignable to type 'number'.
+  14  error  bun/TS2322  Type 'string' is not assignable to type 'number'.
       > const total: number = formatTotal(order)
 
 2 errors, 0 warnings in 4 files

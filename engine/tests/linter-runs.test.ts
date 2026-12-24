@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
 import { mkdirSync, readdirSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { edit, OWN_TSC, project, rulebook, useLinterProject, withLinters, write } from './linter-project.ts'
+import { edit, project, rulebook, useLinterProject, withLinters, write } from './linter-project.ts'
 
 setDefaultTimeout(120_000)
 useLinterProject()
@@ -38,13 +38,13 @@ test("pint flags a write's pending text with each fixer it would apply, at the f
 })
 
 test('a full run runs each listed linter once over its project and lists its findings', () => {
-  withLinters('oxlint', 'ruff')
+  withLinters('bun', 'ruff')
   write(join(project, '.oxlintrc.json'), '{ "rules": { "no-unused-vars": "error" } }\n')
   write(join(project, 'src', 'app.ts'), 'export function total(): number {\n  const unused = 1\n  return 2\n}\n')
   write(join(project, 'ruff.toml'), '')
   write(join(project, 'tools', 'report.py'), 'def total():\n    unused = 1\n    return 2\n')
   const run = rulebook(['check'])
-  expect(run.stdout).toContain("src/app.ts\n  2  error  oxlint/no-unused-vars  Variable 'unused' is declared but never used.")
+  expect(run.stdout).toContain("src/app.ts\n  2  error  bun/no-unused-vars  Variable 'unused' is declared but never used.")
   expect(run.stdout).toContain('tools/report.py\n  2  error  ruff/F841  Local variable `unused` is assigned to but never used')
   expect(run.stdout).toEndWith('2 errors, 0 warnings in 2 files\n')
   expect(run.code).toBe(1)
@@ -52,13 +52,13 @@ test('a full run runs each listed linter once over its project and lists its fin
 })
 
 test("a full run gives every file the findings an edit gives it, under its own nearest rulebook config: a file outside every linter config folder gets the linter's defaults, and a package whose config lists no linter gets none", () => {
-  withLinters('oxlint')
+  withLinters('bun')
   write(join(project, 'packages', 'a', '.oxlintrc.json'), '{ "rules": { "no-unused-vars": "error" } }\n')
   const unused = 'export function total(): number {\n  const unused = 1\n  return 2\n}\n'
   const debug = 'export function total(): number {\n  debugger\n  return 2\n}\n'
   write(join(project, 'packages', 'b', 'rulebook.config.ts'), 'export default {}\n')
-  expect(edit('Write', { file_path: join(project, 'packages', 'a', 'app.ts'), content: unused }).findings).toEqual([expect.objectContaining({ rule: 'oxlint/no-unused-vars', line: 2, level: 'error' })])
-  expect(edit('Write', { file_path: join(project, 'tools', 'debug.ts'), content: debug }).findings).toEqual([expect.objectContaining({ rule: 'oxlint/no-debugger', line: 2, level: 'warning' })])
+  expect(edit('Write', { file_path: join(project, 'packages', 'a', 'app.ts'), content: unused }).findings).toEqual([expect.objectContaining({ rule: 'bun/no-unused-vars', line: 2, level: 'error' })])
+  expect(edit('Write', { file_path: join(project, 'tools', 'debug.ts'), content: debug }).findings).toEqual([expect.objectContaining({ rule: 'bun/no-debugger', line: 2, level: 'error' })])
   expect(edit('Write', { file_path: join(project, 'packages', 'b', 'debug.ts'), content: debug })).toEqual({ failures: [], findings: [] })
   write(join(project, 'packages', 'a', 'app.ts'), unused)
   write(join(project, 'tools', 'debug.ts'), debug)
@@ -66,26 +66,14 @@ test("a full run gives every file the findings an edit gives it, under its own n
   const run = rulebook(['check'])
   expect(run.stdout).toBe([
     'packages/a/app.ts',
-    "  2  error  oxlint/no-unused-vars  Variable 'unused' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.",
+    "  2  error  bun/no-unused-vars  Variable 'unused' is declared but never used. Unused variables should start with a '_'. help: Consider removing this declaration.",
     '     > const unused = 1',
     '',
     'tools/debug.ts',
-    '  2  warning  oxlint/no-debugger  `debugger` statement is not allowed help: Remove the debugger statement',
+    "  2  error  bun/no-debugger  Unexpected 'debugger' statement.",
     '     > debugger',
     '',
-    '1 error, 1 warning in 2 files',
+    '2 errors, 0 warnings in 2 files',
     '',
   ].join('\n'))
-})
-
-test("tsc refuses a write that breaks a type against the project's other files, and a full run of the nearest tsconfig.json's program gives the same finding", () => {
-  withLinters('tsc')
-  write(join(project, 'tsconfig.json'), '{ "compilerOptions": { "strict": true } }\n')
-  write(join(project, 'node_modules', 'typescript', 'bin', 'tsc'), `await import(${JSON.stringify(OWN_TSC)})\n`)
-  write(join(project, 'src', 'price.ts'), "export const price = 'two'\n")
-  const file = join(project, 'src', 'app.ts')
-  const text = "import { price } from './price'\n\nexport const total: number = price\n"
-  expect(edit('Write', { file_path: file, content: text }).refuse).toBe("Edit to src/app.ts refused. Fix every error, then edit again.\n\n  3  error  tsc/TS2322  Type 'string' is not assignable to type 'number'.\n     > export const total: number = price")
-  write(file, text)
-  expect(rulebook(['check']).stdout).toBe("src/app.ts\n  3  error  tsc/TS2322  Type 'string' is not assignable to type 'number'.\n     > export const total: number = price\n\n1 error, 0 warnings in 1 file\n")
 })

@@ -28,8 +28,6 @@ export function importsRule(settings: Settings): StaticRule {
 
 const SUPPRESSIONS: Readonly<Record<LinterName, RegExp>> = {
   mago: /(?:\/\/|#|\*)\s*@mago-(?:expect|ignore)\b/,
-  oxlint: /(?:\/\/|\/\*)\s*(?:oxlint|eslint)-disable\b/,
-  biome: /(?:\/\/|\/\*)\s*biome-ignore(?:-all|-start)?(?![\w-])/,
   stylelint: /(?:\/\/|\/\*)\s*stylelint-disable\b/,
   ruff: /#\s*(?:(?:ruff|flake8):\s*)?noqa\b|#\s*ruff:\s*(?:ignore|disable|file-ignore)\[/i,
   selene: /--#?\s*selene:\s*allow\(/,
@@ -37,7 +35,6 @@ const SUPPRESSIONS: Readonly<Record<LinterName, RegExp>> = {
   pint: /(?:\/\/|\*)\s*@php-cs-fixer-ignore\b/,
   sharp: /(?:\/\/|#|\*)\s*@mago-(?:expect|ignore)\b/,
   bun: /(?:\/\/|\/\*)\s*(?:(?:oxlint|eslint)-disable\b|@ts-(?:expect-error|ignore|nocheck)\b|prettier-ignore\b)/,
-  tsc: /(?:\/\/|\/\*)\s*@ts-(?:expect-error|ignore|nocheck)\b/,
 }
 
 export const noSuppressionsRule: StaticRule = {
