@@ -4,6 +4,8 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+## [0.19.1]
+
 ### Fixed
 - With `linters: ['bun']`, a commit with a syntax error is refused, and so is every type error in the files beside it. A write is also checked while another file has a syntax error. Before, one syntax error stopped the whole type check, and the commit or the write went through with a note.
 
