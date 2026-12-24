@@ -33,7 +33,7 @@ The same flag will time one write, on the server that checks the agents' writes.
 
 ## Problem
 
-A developer whose check is slow can't see what makes it slow: a rule, a linter, or rulebook itself. On 2026-12-23 a full check of 13 projects took 31 minutes, and an agent had to read the program with a profiler to find out why. Some of the wait was in rules, such as one that starts a formatter for each file. Most of it was rulebook's own work, such as parsing files that no rule needed parsed. How often developers outside this business look for this is unknown.
+A developer whose check is slow can't see what makes it slow: a rule, a linter, or rulebook itself. On 2026-12-23 a full check of 13 projects took 31 minutes, and an agent had to read the program with a profiler to find out why. In constructor, most of the wait was rulebook's own work, such as parsing files that no rule needed parsed: without `tsc`, the check fell from 62 to 14 seconds once that work was gone. In PHP#, which took 18 of the 31 minutes, some of the wait was also in rules, such as one that starts a formatter for each of 1,641 files. How often developers outside this business look for this is unknown.
 
 ## Why
 
@@ -224,5 +224,6 @@ none
 
 ## Revisions
 
+3. The Problem says which project each cause was measured in. The design is the same.
 2. The table covers the whole run, rulebook's own steps included. One write is timed on the server agents use, and a linter's first start is named. Revision 1 was refused because its rows hid most of a slow run, and because its `tsc` time came from a fresh start that a usual write does not wait for.
 1. The first design.
