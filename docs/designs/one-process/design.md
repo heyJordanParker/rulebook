@@ -26,16 +26,11 @@ It added all of it: types, mistakes, and format. Bun becomes the one checker of 
 > okay, our checker should, overall, be instant & take less than 350ms
 > <cite>Jordan, 2026-12-18, on Dent's checker</cite>
 
-79 of 104 writes were, against 83 today.
-
-> worth the complexity?
-> <cite>Jordan, 2026-12-03, on keeping one oxlint running per project</cite>
-
-No. It goes.
+99 of 132 writes were, against 104 today, and half of every kind.
 
 ## Problem
 
-A developer turns on three checkers for one language. Biome, oxlint, and `tsc` each read a file whole, and overlap: since 2026-11-30, Biome and `tsc` complained about the same write 252 times. rulebook keeps a `tsc` and an oxlint running for each project folder, 2.7 GB with five folders open. After an update a second server joins.
+A developer turns on three checkers for one language. They overlap: since 2026-11-30, Biome and `tsc` complained about the same write 252 times. rulebook keeps a `tsc` and an oxlint running for each project folder, 2.7 GB with five folders open. After an update a second server joins.
 
 ## Why
 
@@ -47,80 +42,93 @@ none
 
 ## Current state
 
-Dent runs Biome and `tsc` on TypeScript, and constructor runs oxlint and `tsc`. Both report unused code in Dent.
+Dent runs Biome and `tsc` on TypeScript, and constructor runs oxlint and `tsc`.
 
 ## Solution
 
-rulebook will run Bun 1.5's checker, which is built into the program rulebook ships, for each write. Biome, oxlint, and `tsc` leave rulebook. One server runs on a computer, whatever the versions.
+rulebook will run Bun 1.5's checker for each write, and Biome, oxlint, and `tsc` leave. One server runs on a computer, whatever the versions.
 
 ## User's perspective
 
-- An agent is told of every kind of mistake it is told of today, but two: an ARIA attribute on an element with no role that takes it, which Biome reported on three prototype files, and a stray semicolon in JSX, reported once.
-- The first write in a project no longer waits 1 to 4 s for `tsc` to load it, but 0.6 to 1 s.
-- Writing one file again takes longer: 209 to 249 ms at the median, in place of 83 to 111 ms.
-- A write with a type error is refused after about 1.2 s. One write in 70 has one.
-- A developer moves the settings of Biome and oxlint into `bunfig.toml`, and 25 of Dent's 631 files in `admin/` get formatted anew. The imports of 331 more change their order.
+- An agent is told of every kind of mistake it was told of since 2026-11-30, but two: an ARIA attribute on an element with no role that takes it, which Biome reported on three prototype files, and a stray semicolon in JSX, reported once.
+- Its first write in a project no longer waits 2 to 6 s, but 0.5 to 2.3 s. That happens once for a project folder, and today again after 15 quiet minutes.
+- Writing one file again takes 225 to 268 ms at the median, in place of 79 to 116 ms.
+- A write that changes what a file used everywhere exports takes 0.3 to 0.9 s, because the files that use it are checked again.
+- A commit in Dent waits about 3 s for these checks, in place of about 27 s.
+- A developer writes the settings of Biome in `bunfig.toml`. Bun reads those of oxlint as they are. 25 of Dent's 631 files in `admin/` get formatted anew, and the imports of 331 more change their order.
+- They no longer choose the checker of JavaScript and TypeScript, or its version. Both come with rulebook, and its changelog names each change of version.
 
 ## UX
 
-An agent writes a wrong type and an unused import in three projects. It gets both from one checker, and one rulebook process is left. rulebook has no UX.md.
+An agent writes a wrong type and an unused import in three projects. One checker names both, and one rulebook process is left. rulebook has no UX.md.
 
 ## Architecture
 
 ```mermaid
 flowchart TB
   write["An agent's write"] -->|asks| server["rulebook's server, one per computer"]
+  commit["A commit or a whole check"] -->|starts| engine["rulebook's engine, which ends"]
   server -->|runs| rules["The project's rules"]
-  server -->|"JavaScript, TypeScript: types, inside the server"| types["Bun's type check"]
-  server -->|"JavaScript, TypeScript, CSS, JSON: starts, ends"| lint["Bun's linter, with bun/format"]
+  server -->|"JavaScript, TypeScript: starts, ends"| bun["Bun: check, lint, fmt"]
   server -->|"CSS: starts, ends"| stylelint["Stylelint"]
   server -->|"PHP: starts, ends"| pint["Pint or Mago"]
+  engine -->|runs the same| rules
+  engine -->|"the whole project"| bun
+  bun -->|"reads and writes"| saved[("Saved results, in rulebook's state folder")]
 ```
 
 **What each checker gives an agent, and its owner.** The counts are reports since 2026-11-30.
 
 | An agent's write is checked for | today | owner after |
 | --- | --- | --- |
-| names and imports that don't exist, 506 | `tsc` | Bun's type check |
-| wrong arguments, fields, props, and types, 338 | `tsc` | Bun's type check |
-| unused code, 935 | Biome, oxlint, `tsc` | Bun's linter |
-| format and import order, 235 | Biome | Bun's linter |
-| React hooks, 88, and accessibility, 45 | Biome | Bun's linter |
-| other mistakes, 102 | Biome, oxlint | Bun's linter |
-| syntax, 28 | Biome, oxlint, `tsc` | Bun's linter |
+| names and imports that don't exist, 506 | `tsc` | `bun check` |
+| wrong arguments, fields, props, and types, 338 | `tsc` | `bun check` |
+| unused code, 935 | Biome, oxlint, `tsc` | `bun lint` |
+| format and import order, 235 | Biome | `bun lint` |
+| React hooks, 88, and accessibility, 45 | Biome | `bun lint` |
+| an import loop, 4, and other mistakes, 98 | Biome, oxlint | `bun lint` |
+| syntax, 28 | Biome, oxlint, `tsc` | `bun lint` |
+| mistakes in CSS, 0 | Biome, Stylelint | Stylelint |
+| format of CSS, 2, and JSON, 0 | Biome | `bun fmt` |
 | what only one project forbids | its rules, Biome plugins | its rules |
 
-**Types.** `Bun.build` with `check` and the pending text checks the file and its imports, plus the project's files that add global types. 9 of 889 Dent files then showed an error the whole project does not have. So an error is confirmed by the whole project before it refuses. No error was missed in 189 planted.
+A finding both would give, such as unused code, comes from its owner alone.
 
-**Mistakes and format.** The server starts its own program as Bun: `bun lint --stdin`, with the rule `bun/format`. For CSS and JSON it is `bun fmt --stdin-filepath`.
+**Types.** `bun check --incremental` saves its results, and next time checks only what a change reaches. So it checks the whole project, and nothing stays loaded. It reads files from disk, so for a write the server makes a temporary folder with the pending text and links to the rest of the project. The saved results stay in rulebook's state folder, one file for each project folder. Writes in one project take turns, about 0.2 s each. The agent hears only of its own file, as today.
+
+**Mistakes and format.** `bun lint --stdin`, with the rules `bun/format` and `import/no-cycle`. A pending write that closed a loop was found.
+
+**A commit and a whole check** run `bun check` and `bun lint` over the project, and find what breaks in other files. In Dent that took 2.1 to 2.5 s and 0.7 to 1.0 s, in place of 17 to 18 s for `tsc` and 9 to 10 s for Biome.
 
 **One server.** Its socket and lock lose the version. A newer program ends the running server, and an older one asks the newer.
 
 1. It copies ESLint: one linter, one config, plugins for the rest.
-2. The Precedent holds, with one deviation fewer to come: rulebook no longer keeps other linters running.
-3. The work needs the pending text and the project on disk. Nothing is kept between writes.
-4. Today's Architecture supports it.
-5. No call changes.
+2. One deviation joins it, below: the checker comes with rulebook.
+3. The work needs the pending text, the project on disk, and what the last check found. Only the last is stored.
+4 and 5. Today's Architecture supports it, and no call changes.
 
-**The time a write waits**, the whole check of 26 Dent files, 104 writes, both ways in turn, at a load of 80 to 150.
+**The time a write waits**, the whole check, each way in turn: 22 files of Dent and 11 of constructor, 132 writes. The load was 133 to 253.
 
-| Write | today, median | new, median | within 350 ms, today | new |
+| Write | Dent today | Dent new | constructor today | constructor new |
 | --- | --- | --- | --- | --- |
-| first of a file | 140, 204 ms | 202, 188 ms | 19 of 26 | 20 of 26 |
-| again | 83, 111 ms | 249, 209 ms | 44 of 52 | 39 of 52 |
-| with an error, before it is confirmed | 176, 191 ms | 225, 295 ms | 20 of 26 | 20 of 26 |
+| first of a file | 251, 125 ms | 305, 252 ms | 603 ms | 331 ms |
+| again | 116, 79 ms | 261, 268 ms | 92 ms | 225 ms |
+| refused for a type error | 173, 108 ms | 256, 279 ms | 61 ms | 336 ms |
+| within 350 ms | 77 of 88 | 69 of 88 | 27 of 44 | 30 of 44 |
 
-The slowest 5% got faster: 477 to 887 ms, in place of 574 to 2,848 ms. At a load of 200, writing a file again took about 530 ms in place of 230 ms.
+All 33 planted type errors were found. When another file changed on disk just before, 20 of 20 answers were right, and today 15 of 30 were.
 
-**Processor time** is about 300 ms a write, as today. **Memory** is about 280 MB in place of 2.7 GB with five folders.
+**Processor time** is about 490 ms a write in Dent. Today it is 250 to 380 ms for `tsc`, and Biome's start beside it. **Memory** is about 200 MB while a check runs, in place of 2.7 GB kept with five folders.
 
 **The Decision it adds**, 0029, Bun checks JavaScript and TypeScript, which replaces 0003 and 0027 and deletes their files:
 
-> rulebook checks JavaScript and TypeScript with the checker of its own Bun, started for each write, because one checker for a language reports a mistake once and leaves no process running (Decision 0009). A type error counts only once the whole project confirms it.
+> rulebook checks JavaScript and TypeScript with the checker of its own Bun, started for each write, because one checker for a language reports a mistake once and leaves no process running (Decision 0009). It saves its results between checks, so a write checks the whole project's types without loading it all again.
 >
-> Each other language has one checker too, and a project's own bans are its rules, never a second linter's plugins.
+> Each kind of mistake has one owner in each language. A project's own bans are its rules, never a second linter's plugins.
 >
-> Rejected: Biome, oxlint, and `tsc` side by side, which overlap; TypeScript as a library inside the server, which answers a repeated write about 100 ms sooner but needs a build of TypeScript in every release and gigabytes of memory; and Bun's saved results, which load the whole project and were slower.
+> The checker's version comes with rulebook. A project's own version would need its own program beside ours. The changelog names each new version.
+>
+> Rejected: Biome, oxlint, and `tsc` side by side, which overlap; TypeScript kept loaded, which holds gigabytes; and a type check of only the file and its imports, which showed errors the project does not have in 9 of 889 files.
 
 Decision 0009 loses `(not built)`, and gains that a newer server replaces an older one.
 
@@ -136,11 +144,13 @@ Decision 0009 loses `(not built)`, and gains that a newer server replaces an old
  - An agent can have its write or commit refused when the rule file it holds has a syntax error.
  - A developer can have a commit refused for an error the commit adds.
  - A developer can check a whole project, or only the files they name.
- - A developer can run a project's own linters through the same check as its rules.
+- - A developer can run a project's own linters through the same check as its rules.
++ - A developer can have JavaScript and TypeScript checked for types, mistakes, and format, with no other checker to install.
++ - A developer can run a project's own linter for CSS, PHP, Python, Lua, and shell through the same check as its rules.
  - A developer can fail a pull request that weakens a rule without a reason.
  - A developer can let one refused call through once.
  - A developer can see how often each rule fired.
- - A developer can see how long each check takes. (not built)
+ - A developer can see how long each check takes.
  - A developer can keep a slow rule out of an agent's writes.
  - A developer can set how long a check may take.
  - A developer can ban comments that switch a rule off.
@@ -161,13 +171,17 @@ Decision 0009 loses `(not built)`, and gains that a newer server replaces an old
 
 ### Precedent
 
-ESLint, with the deviations its Precedent.md lists.
+ESLint, with the deviations its Precedent.md lists, and one more:
+
+```diff
++- Deviation: the checker of JavaScript and TypeScript comes with rulebook, where ESLint loads the parser a project installed <- A developer can have JavaScript and TypeScript checked for types, mistakes, and format, with no other checker to install.
+```
 
 ### API
 
 ```diff
  - `@cmodjs/rulebook`: `defineConfig`, `defineRule`, `recommended`, and the types a config or a rule is written with.
- - `rulebook check`: the findings of files, a commit, or text on stdin, as text or JSON.
+ - `rulebook check`: the findings of files, a commit, or text on stdin, and the time each rule, linter, and step took, as text or JSON.
  - `rulebook inspect rules`: the rules on in each folder, with the files they cover, as JSON.
  - `rulebook init`: a project's config, each harness's hooks, and optionally the git pre-commit hook and a GitHub workflow.
  - `rulebook/Rules`: the rules a mod turns on for its sessions, through cmod.
@@ -187,7 +201,7 @@ cmod, as today. rulebook is built with Bun 1.5.
 
 ## Overlaps
 
-none left between checkers of one language.
+none left between checkers of one language. Dent and constructor are the only projects known to run these checkers through rulebook.
 
 ## Plan
 
@@ -202,16 +216,16 @@ none left between checkers of one language.
 - Two versions of the program each ask, and only the newer server is left.
 - A write with one planted mistake of each row above gets each back once.
 - Every TypeScript file of Dent, unchanged, gets no type error.
+- A file changes on disk, and the next write of a file that uses it is right, 30 times.
+- A commit that breaks another file's types is refused.
 
 ## Done when
 
 - With three projects open and a TypeScript file written in each, one rulebook process is left: the first check above.
-- In a paired run in Dent, the median of every kind of write without an error is under 350 ms.
+- In a paired run in Dent and constructor, the median of every kind of write is under 350 ms, a refused one included.
 
 ## Revisions
 
-7. Bun is the one checker of JavaScript and TypeScript, Biome's part included. Refused in 6: three checkers with no clear owner, and TypeScript carried by rulebook.
-6. The Proposal's words.
-5. TypeScript stays loaded in the server, and Bun takes oxlint's rules.
-4. Bun's checker and linter start for each write, beside Biome.
-1 to 3. TypeScript inside one server.
+8. Bun saves the results of its type check, so it checks the whole project within the limit. Refused in 7: a second check of 1 s to confirm an error, no word on commits, on the lost choice of checker, or on CSS.
+7. Bun is the one checker. Refused in 6: three checkers with no clear owner.
+1 to 6. TypeScript inside one server, or Bun beside Biome.
