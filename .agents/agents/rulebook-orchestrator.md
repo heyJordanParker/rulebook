@@ -4,6 +4,7 @@ description: |
   releases, hands each thread to a builder, and judges what returns.
 roles: [orchestrator, architect]
 color: green
+icon: shield
 model: opus
 effort: medium
 recall: project
