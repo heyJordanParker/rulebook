@@ -37,6 +37,8 @@ type Linter = {
 }
 
 const MAGO_REPORT = ['--reporting-format', 'json']
+// `sharp build` prints one indented report for its type check, then one for its lint once no type error is left, with nothing between them.
+const BETWEEN_REPORTS = /(?<=^\})\s*(?=\{)/m
 const UNUSED_IN_SHARP: ReadonlySet<string> = new Set(['sharp/too-wide-member', 'sharp/unused-class'])
 const MAGO_LEVELS = ['note', 'help', 'warning', 'error']
 const SHELLCHECK_REPORT = ['--format', 'json1']
@@ -415,7 +417,7 @@ function magoFindings(name: 'mago' | 'sharp', folder: string, command: 'lint' | 
   const settings = existsSync(config) ? magoConfig(readFileSync(config, 'utf8')) : undefined
   const level = settings?.[command === 'lint' ? 'linter' : 'analyzer']?.['minimum-fail-level']
   const failing = MAGO_LEVELS.indexOf(typeof level === 'string' ? level.toLowerCase() : 'error')
-  const { issues } = JSON.parse(stdout) as { issues: readonly { level: string; code: string; message: string; annotations: readonly { kind: string; message?: string; span: { file_id: { name: string }; start: { line: number } } }[] }[] }
+  const issues = stdout.trim().split(BETWEEN_REPORTS).flatMap((report) => (JSON.parse(report) as { issues: readonly { level: string; code: string; message: string; annotations: readonly { kind: string; message?: string; span: { file_id: { name: string }; start: { line: number } } }[] }[] }).issues)
   return issues.flatMap(({ level, code, message, annotations }) => {
     const primary = annotations.find(({ kind }) => kind === 'Primary') ?? annotations[0]
     return primary === undefined ? [] : [{ file: resolve(folder, primary.span.file_id.name), line: primary.span.start.line + 1, level: MAGO_LEVELS.indexOf(level.toLowerCase()) >= failing ? 'error' : 'warning', rule: `${name}/${code}`, message: oneLine(primary.message === undefined ? message : `${message} ${primary.message}`) }]
