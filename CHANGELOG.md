@@ -5,7 +5,12 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 ## [Unreleased]
 
 ### Fixed
-- A tool call waits less on rulebook. Before each call, reply, and Board post a rule covers, rulebook asks the other mods which rules to turn off, and when no mod listens it now goes on at once.
+- A rule on shell commands reads the right folder after `cd` to a variable the same line sets, such as `T=/tmp/copy; cd $T/app; bin/deploy`. Before, it judged the session's own project, so a rule could refuse correct work there, or let a command through that it refuses in `app`.
+- rulebook no longer sends the other mods a request before each check when none of them listens.
+
+## [0.19.6]
+
+### Fixed
 - A rule reads the home folder of the session that asks, also through `homedir()` and in each program it starts with `Bun.spawn` or `Bun.spawnSync`. Before, it read the home folder of the program that started the rulebook server, so after a test with its own `HOME` started it, a rule could refuse correct work in every session.
 
 ## [0.19.5]
