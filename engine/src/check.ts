@@ -95,6 +95,10 @@ export function isCovered(settings: Settings, rules: readonly LoadedRule[], file
   return rules.some((rule) => covers(rule, path, false))
 }
 
+export function hasFinishRule(rules: readonly LoadedRule[]): boolean {
+  return rules.some((rule) => covers(rule, FINISH, false, rule.roles))
+}
+
 function isRuleTest(settings: Settings, file: string): boolean {
   return settings.configs.some((config) => isInside(config.dir, file) && matches(config.tests, relative(config.dir, file)))
 }

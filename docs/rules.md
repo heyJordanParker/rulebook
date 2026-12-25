@@ -50,7 +50,7 @@ invalid: ['git stash', 'sudo git stash pop']
 
 `regex` flags each line its regular expression matches. A rule with no check refuses every agent write to the files its `files` cover, such as `files: ['generated/**']`, and a full run leaves those files alone.
 
-`finish` refuses the end of an agent's turn when its last edit to a file `after` covers came after the last passing run of a `run` command. rulebook records each edit and each shell command the session runs, and checks the record as `@finish` when the turn ends, after the reply. A command that failed never counts, and neither does a piped command whose output reports a failed test:
+`finish` refuses the end of an agent's turn when its last edit to a file `after` covers came after the last passing run of a `run` command. Where such a rule is on, rulebook records each edit and each shell command the session runs, and checks the record as `@finish` when the turn ends, after the reply. A rule turned on in the middle of a session knows only the steps from then on. A command that failed never counts, and neither does a piped command whose output reports a failed test:
 
 ```yaml
 description: Run the tests after the last edit.

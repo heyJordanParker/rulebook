@@ -4,6 +4,12 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+### Fixed
+- An agent no longer waits longer at the end of its turn, or at a refusal, because its session is long. rulebook read the record of everything the session did each time. Now it reads that record only where a `finish` rule is on.
+
+### Changed
+- rulebook records a session's edits and commands only where a `finish` rule is on, and keeps its refusals in a `refusals` folder. The `sessions` folder in `~/.local/state/rulebook` can hold hundreds of megabytes from earlier versions. Delete it once no session runs an earlier version, unless a project of yours turns a `finish` rule on.
+
 ## [0.19.1]
 
 ### Fixed
