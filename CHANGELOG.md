@@ -4,6 +4,8 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+## [0.19.3]
+
 ### Fixed
 - `rulebook check --profile-rules` gives each rule only its own time. Before, the first check of a fresh start could count a slow rule's time for the fast rules beside it too. The time to load ast-grep now counts under `rulebook: loading rules`.
 - A reopened Claude Code session takes its first message sooner, because rulebook no longer makes it draw the whole conversation again while it starts.
