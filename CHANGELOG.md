@@ -4,6 +4,11 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+## [0.19.5]
+
+### Fixed
+- A rule that starts another program keeps working after an agent deletes the folder the rulebook server started in. Before, such a program could fail in every session until another server took over, so a rule could refuse correct work.
+
 ## [0.19.4]
 
 ### Changed
