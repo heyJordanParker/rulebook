@@ -41,12 +41,12 @@ The table is right once a server has loaded ast-grep, and wrong by chance in a f
 
 ## Solution
 
-rulebook will load ast-grep before the first rule of a file starts, and give that load its own row.
+rulebook will load ast-grep before the first rule of a file starts, and count that load under the row `rulebook: loading rules`, which already holds it for pattern rules.
 
 ## User's perspective
 
 - Each rule's row shows only its own time.
-- A new row, `rulebook: loading ast-grep`, shows the load in the check that does it. Before, the first rule carried that time.
+- The row `rulebook: loading rules` holds the load in the check that does it. Before, the first script rule carried that time. No row is added.
 
 ## UX
 
@@ -58,7 +58,7 @@ rulebook has no UX.md, and no screen changes.
 
 ```diff
  checkFile
-+  each script rule loads the file's parser      <- "rulebook: loading ast-grep", once per process
++  each script rule loads the file's parser      <- "rulebook: loading rules", once per process
    each rule runs in its own turn                <- one row a rule
 ```
 
@@ -153,4 +153,5 @@ none
 
 ## Revisions
 
-1. The first design.
+1. The load counts under a row the table has. Revision 1 gave it a new row, which nobody asked for.
+2. The first design.
