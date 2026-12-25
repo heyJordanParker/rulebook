@@ -4,6 +4,11 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+## [0.19.6]
+
+### Fixed
+- A rule reads the home folder of the session that asks, also through `homedir()` and in each program it starts with `Bun.spawn` or `Bun.spawnSync`. Before, it read the home folder of the program that started the rulebook server, so after a test with its own `HOME` started it, a rule could refuse correct work in every session.
+
 ## [0.19.5]
 
 ### Fixed
