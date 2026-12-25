@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import type { Reported } from './check.ts'
-import { homeFolder } from './config.ts'
+import { homedir } from 'node:os'
 import type { EditAnswer } from './report.ts'
 
 export type EventKind = 'refused' | 'asked' | 'warned' | 'shadow' | 'approved'
@@ -11,7 +11,7 @@ export type Checked = { readonly session: string | undefined; readonly subject: 
 const SESSION_ID = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/
 
 export function stateFolder(): string {
-  return process.env.RULEBOOK_STATE_DIR || join(process.env.XDG_STATE_HOME || join(homeFolder(), '.local', 'state'), 'rulebook')
+  return process.env.RULEBOOK_STATE_DIR || join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'rulebook')
 }
 
 export function savedTypes(folder: string): string {

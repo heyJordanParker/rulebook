@@ -1,10 +1,10 @@
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import packageJson from '../package.json' with { type: 'json' }
 import type { LinterName } from './api.ts'
 import type { Level } from './rules.ts'
-import { existingFolder, homeFolder, isStrings } from './config.ts'
+import { existingFolder, isStrings } from './config.ts'
 import { bunFolder, bunProgram, bunText, isBunConfig } from './bun.ts'
 import { DATA, filesReached, SCRIPTS } from './imports.ts'
 import { checkedDocument, type Diagnostic } from './lsp.ts'
@@ -301,7 +301,7 @@ function copyAbove(linter: Linter, folder: string): string | undefined {
 }
 
 export function cacheFolder(): string {
-  return join(process.env.XDG_CACHE_HOME || join(homeFolder(), '.cache'), 'rulebook', packageJson.version)
+  return join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'rulebook', packageJson.version)
 }
 
 let builtIn: Promise<string> | undefined

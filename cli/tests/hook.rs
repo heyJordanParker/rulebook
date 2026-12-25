@@ -115,6 +115,18 @@ fn a_program_a_rule_runs_still_starts_after_the_folder_the_server_started_in_is_
 }
 
 #[test]
+fn a_rule_reads_the_home_folder_of_the_session_that_asks_whichever_home_started_the_server() {
+    let home = Home::new();
+    home.write("config/rulebook/rules/require-own-home.ts", "import { homedir } from 'node:os'\nconst HOME = homedir()\nexport default { description: 'Read the home folder of the session that asks.', files: ['@command'], create: (context) => { const read = [HOME, Bun.spawnSync(['/usr/bin/printenv', 'HOME']).stdout.toString().trim(), Bun.spawnSync({ cmd: ['/usr/bin/printenv', 'HOME'] }).stdout.toString().trim()]; if (read.some((folder) => folder !== process.env.HOME)) context.report({ node: context.sourceCode.ast }); return {} } }\n");
+    let other = home.path().join("other");
+    fs::create_dir(&other).unwrap();
+    for asking in [other.as_path(), home.path()] {
+        let checked = home.rulebook_in(&["check", "--command", "ls"], "", &[("HOME", asking.to_str().unwrap())]);
+        assert_eq!((checked.status.code(), String::from_utf8(checked.stdout).unwrap()), (Some(0), String::new()), "{}", asking.display());
+    }
+}
+
+#[test]
 fn a_newer_build_ends_the_running_server_and_an_older_one_asks_the_newer() {
     let home = Home::new();
     let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine");

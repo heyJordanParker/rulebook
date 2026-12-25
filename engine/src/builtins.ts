@@ -1,10 +1,11 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { parseShell } from '@cmodjs/core/shell.js'
 import type { LinterName } from './api.ts'
 import { displayPath } from './check.ts'
 import { importedFile } from './claude-md.ts'
-import { COMMAND, homeFolder, type Settings } from './config.ts'
+import { COMMAND, type Settings } from './config.ts'
 import { LINTERS } from './linters.ts'
 import type { CheckedFile, Finding, StaticRule } from './rules.ts'
 
@@ -81,7 +82,7 @@ export const brokenLinksRule: StaticRule = {
     [...text.matchAll(/\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)].flatMap((match) => {
       const target = linkTarget(match[1] ?? '')
       if (target === undefined) return []
-      const found = target.startsWith('~/') ? join(homeFolder(), target.slice(2)) : resolve(folderOf(file), target)
+      const found = target.startsWith('~/') ? join(homedir(), target.slice(2)) : resolve(folderOf(file), target)
       return existsSync(found) ? [] : [{ line, message: `The link names ${target}, which does not exist. Fix the path or remove the link.` }]
     }),
   ),

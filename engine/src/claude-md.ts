@@ -1,7 +1,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { Lexer } from 'marked'
-import { homeFolder } from './config.ts'
 
 export type Import = { readonly path: string; readonly line: number }
 
@@ -49,11 +49,11 @@ export function isRulesFolder(folder: string): boolean {
 }
 
 export function claudeConfigFolder(): string {
-  return process.env.CLAUDE_CONFIG_DIR ?? join(homeFolder(), '.claude')
+  return process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')
 }
 
 export function claudeJsonFile(): string {
-  const file = join(process.env.CLAUDE_CONFIG_DIR || homeFolder(), '.claude.json')
+  const file = join(process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')
   const legacy = join(claudeConfigFolder(), '.config.json')
   const stats = statSync(legacy, { throwIfNoEntry: false })
   const isLegacy = stats?.isFile() === true && (stats.size > 0 || ((stats.mode & 0o222) !== 0 && !existsSync(file)))
@@ -78,7 +78,7 @@ export function isMarkdown(path: string): boolean {
 export function importedFile(doc: string, path: string): string | undefined {
   const extension = extname(path).toLowerCase()
   if (extension !== '' && !TEXT_EXTENSIONS.has(extension)) return undefined
-  if (path.startsWith('~/')) return join(homeFolder(), path.slice(2))
+  if (path.startsWith('~/')) return join(homedir(), path.slice(2))
   return resolve(dirname(existsSync(doc) ? realpathSync(doc) : doc), path)
 }
 
