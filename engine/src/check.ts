@@ -155,6 +155,7 @@ export async function checkFile(settings: Settings, rules: readonly LoadedRule[]
       return { rule, failure: error instanceof Error ? error.message : String(error) }
     }
   }))
+  await Promise.allSettled(chosen.map((rule) => (rule.kind === 'static' ? rule.load?.(prompt) : undefined)))
   const runs = await (options.scope === 'edit' && longest > 0 ? within(longest, runChosen) : runChosen())
 
   const lints = await linting

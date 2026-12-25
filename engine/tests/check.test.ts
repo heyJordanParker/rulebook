@@ -65,6 +65,9 @@ test('rulebook check --profile-rules adds the time of each rule, linter, and ste
   expect(slow).toMatchObject({ count: 1 })
   expect(slow.total).toBeGreaterThanOrEqual(120)
   expect(profile.total).toBeGreaterThanOrEqual(profile.rows[0].total)
+
+  const fresh = JSON.parse(rulebook(['check', '--skip=agentic', '--profile-rules', '--reporter=json', 'a.sh']).stdout).profile
+  expect(fresh.rows.find((row: { rule: string }) => row.rule === 'app/fast').total).toBeLessThan(120)
 })
 
 test('rulebook check --profile-rules times one write', () => {
