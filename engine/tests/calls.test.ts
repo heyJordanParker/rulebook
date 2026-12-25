@@ -185,3 +185,21 @@ test('a finish rule refuses the end of a turn whose last edit came after the las
   expect((await finish()).refuse).toBeUndefined()
   expect((await check(['--skip=agentic', join(project, 'rules', 'require-tests.yml')])).code).toBe(0)
 })
+
+test("rulebook keeps a session's steps only where a finish rule is on, for any role, and counts its refusals in a file of their own", async () => {
+  const session = { session_id: 's2' }
+  const kept = (folder: string) => join(home, 'state', folder, 's2.jsonl')
+  const record = () => answered('record', { tool_name: 'Bash', tool_input: { command: 'bun test' }, success: true, output: '', ...session })
+  write(join(project, 'rulebook.config.ts'), "export default { plugins: { app: './rules' } }\n")
+  write(join(project, 'rules', 'block-npx.ts'), "export default { description: 'Run the project scripts, never npx.', files: ['@command'], create: (context) => ({ Command: (command) => { if (command.program === 'npx') context.report({ node: command }) } }) }\n")
+  const refused = () => toolCall({ tool_name: 'Bash', tool_input: { command: 'npx tsc' }, ...session })
+  await record()
+  expect(existsSync(kept('sessions'))).toBe(false)
+  expect((await refused())?.refuse).toStartWith('Command refused.')
+  expect((await refused())?.refuse).toStartWith('Refused again (attempt 2)')
+  expect(existsSync(kept('sessions'))).toBe(false)
+  expect(readFileSync(kept('refusals'), 'utf8').trimEnd().split('\n')).toHaveLength(2)
+  patternProject('require-tests', "description: Run the tests after the last edit.\nroles: ['engineer']\nfinish: { run: 'bun test', after: ['src/**'] }\nvalid: ['edit src/a.ts -> run bun test']\ninvalid: ['run bun test -> edit src/a.ts']\n")
+  await record()
+  expect(readFileSync(kept('sessions'), 'utf8')).toContain('run bun test')
+})

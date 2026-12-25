@@ -1,9 +1,9 @@
 import { closeSync, existsSync, openSync, readSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Call, Severity } from './api.ts'
-import { checkFile, displayPath, exampleReports, globRegExp, isCovered, isPrompt, isSkipped, lintProject } from './check.ts'
+import { checkFile, displayPath, exampleReports, globRegExp, hasFinishRule, isCovered, isPrompt, isSkipped, lintProject } from './check.ts'
 import { weakenings } from './commit.ts'
-import { COMMAND, CONFIG_FILE, FINISH, globalConfigFile, isRecord, isSeverity, isStrings, loadSettings, projectRoot, REPLY, type Settings } from './config.ts'
+import { COMMAND, CONFIG_FILE, FINISH, globalConfigFile, isInside, isRecord, isSeverity, isStrings, loadSettings, projectRoot, REPLY, type Settings } from './config.ts'
 import { checkEdit, EDIT_TOOLS, editedFile, editRoot, fileRoot, realFile } from './edit.ts'
 import { filesBySettings, importedFiles, listedFiles, loadImportedFiles, projectFiles, ruleTestFiles } from './files.ts'
 import { profiled, timed } from './profile.ts'
@@ -53,6 +53,7 @@ const QUESTIONS: Readonly<Record<Question, Answerer>> = {
     root: (input) => callRoot(callOf(input)),
     answer: async (input, root) => {
       const call = callOf(input)
+      if (!(await keepsSteps(call.cwd, root))) return {}
       const step = await stepOf(call, root, isRecord(input) && input.success === true, isRecord(input) && typeof input.output === 'string' ? input.output : '')
       if (step !== undefined) recordStep(call.session, root, step)
       return {}
@@ -136,9 +137,14 @@ async function checkStop({ call, reply }: Stop, root: string, severities: Severi
   const checked = async (name: string, text: string) => recorded(await checkText({ name, text, cwd, call }, root, severities, roles), { session, subject: name, root })
   const replied = reply === undefined ? undefined : await checked(REPLY, reply)
   if (replied?.refuse !== undefined) return replied
-  const steps = finishText(session, root)
+  const steps = (await keepsSteps(cwd, root)) ? finishText(session, root) : ''
   const finished = steps === '' ? { failures: [], findings: [] } : await checked(FINISH, steps)
   return replied === undefined ? finished : { ...finished, failures: [...replied.failures, ...finished.failures], findings: [...replied.findings, ...finished.findings] }
+}
+
+async function keepsSteps(cwd: string, root: string): Promise<boolean> {
+  const { rules } = await loadRules(await loadSettings(isInside(root, cwd) ? cwd : root, root))
+  return hasFinishRule(rules)
 }
 
 async function checkProject({ cwd, skip, isJson, files, base }: Checked, root: string): Promise<CheckOutput> {

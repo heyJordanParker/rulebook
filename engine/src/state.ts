@@ -58,13 +58,13 @@ export function events(root: string | undefined): readonly Readonly<Record<strin
 }
 
 export function recordStep(session: string | undefined, root: string, step: string): void {
-  const file = sessionFile(session)
+  const file = sessionFile('sessions', session)
   if (file === undefined) return
   append(file, { root, step })
 }
 
 export function finishText(session: string | undefined, root: string): string {
-  const file = sessionFile(session)
+  const file = sessionFile('sessions', session)
   if (file === undefined) return ''
   return linesOf(file)
     .flatMap((entry) => (entry.root === root && typeof entry.step === 'string' ? [entry.step] : []))
@@ -77,13 +77,13 @@ export function editStep(root: string, file: string): string {
 }
 
 function refusals(session: string | undefined, refusal: string): number {
-  const file = sessionFile(session)
+  const file = sessionFile('refusals', session)
   const key = digest(refusal)
   return file === undefined ? 0 : linesOf(file).filter((entry) => entry.refused === key).length
 }
 
 function noteRefusal(session: string | undefined, refusal: string): void {
-  const file = sessionFile(session)
+  const file = sessionFile('refusals', session)
   if (file !== undefined) append(file, { refused: digest(refusal) })
 }
 
@@ -121,8 +121,8 @@ function ruleIds(findings: readonly Reported[]): readonly string[] {
   return [...new Set(findings.map(({ rule }) => rule))]
 }
 
-function sessionFile(session: string | undefined): string | undefined {
-  return session !== undefined && SESSION_ID.test(session) ? join(stateFolder(), 'sessions', `${session}.jsonl`) : undefined
+function sessionFile(folder: 'sessions' | 'refusals', session: string | undefined): string | undefined {
+  return session !== undefined && SESSION_ID.test(session) ? join(stateFolder(), folder, `${session}.jsonl`) : undefined
 }
 
 function append(file: string, entry: Readonly<Record<string, unknown>>): void {

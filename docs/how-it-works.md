@@ -33,7 +33,8 @@ The engine alone reads and writes rulebook's state, in `$RULEBOOK_STATE_DIR`, or
 | Path | What it holds |
 | --- | --- |
 | `events.jsonl` | Each refusal, ask, warning, shadow finding, and approval, which `rulebook log` and `rulebook status` read. |
-| `sessions/<id>.jsonl` | Each session's edits and commands, which a `finish` rule checks as `@finish`, and the refusals that count each retry. |
+| `sessions/<id>.jsonl` | A session's edits and commands, which a `finish` rule checks as `@finish`. rulebook writes it only where such a rule is on. |
+| `refusals/<id>.jsonl` | A session's refusals, which count each retry. |
 | `types/<folder>/tsconfig.bun-check.tsbuildinfo` | What Bun's last type check of each project folder found, about 2 MB for a large project, so the next check looks only at what changed. It goes once the folder is gone. |
 | `slots/*.sqlite` | One empty file for each Claude Code session `rulebook check` may run at once on the computer. A check locks one while its session runs, and the operating system frees it if the check dies. |
 | `approvals/*.json` | Each approval `rulebook approve` wrote, until a call uses it or its minutes run out. |
