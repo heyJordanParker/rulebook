@@ -26,6 +26,7 @@ It turns on these built-in rules:
 | `rulebook/toolchain-contradictions` | warn | A command in backticks that runs a package manager the project's one lockfile contradicts, such as `npm install` beside a `bun.lock`. |
 | `rulebook/duplicate-instructions` | warn | A paragraph of 10 words or more that the same Prompt or a CLAUDE.md, AGENTS.md, or GEMINI.md in a folder above already holds. |
 | `rulebook/no-self-approval` | error | A shell command of an agent that runs `rulebook approve`. |
+| `rulebook/define-before-use` | error | Nothing itself. Where `bun` or `tsc` is a linter, it tells an agent to add an import, a declaration, an export, or a new file before the edit that uses it, because the type check refuses an edit that uses what is not there yet. |
 
 Two more built-in rules stay off until a config sets their severity. `rulebook/no-suppressions` flags a comment that suppresses a linter's rule. `rulebook/unchecked-claims` flags each line of prose that says never, always, must, do not, or required, the instructions only the agent reading them enforces, so each one becomes a rule. rulebook always registers the `@reply`, `@command`, and `@finish` messages, and flags a `rulebook-expect` comment outside a rule test as `rulebook/expect-comments`.
 

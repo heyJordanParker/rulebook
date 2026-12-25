@@ -4,7 +4,7 @@ import type { NapiConfig, SgNode } from '@ast-grep/napi'
 import { parseShell, type ParsedShell } from '@cmodjs/core/shell.js'
 import picomatch from 'picomatch/posix'
 import type { Call, Command, Context, FailurePolicy, MatchCondition, Node, Rule, RuleSettings, Runs, Severity, Shell, SourceCode, Visitors } from './api.ts'
-import { brokenLinksRule, duplicateInstructionsRule, importsRule, noSelfApprovalRule, noSuppressionsRule, staleReferencesRule, toolchainContradictionsRule, uncheckedClaimsRule } from './builtins.ts'
+import { brokenLinksRule, defineBeforeUseRule, duplicateInstructionsRule, importsRule, noSelfApprovalRule, noSuppressionsRule, staleReferencesRule, toolchainContradictionsRule, uncheckedClaimsRule } from './builtins.ts'
 import type { Import } from './claude-md.ts'
 import { COMMAND, FINISH, isFailurePolicy, isRecord, isRuns, isSeverity, isStrings, isThreshold, isTimeout, rootRelative, type Settings } from './config.ts'
 import { isJev } from './jev.ts'
@@ -121,7 +121,7 @@ export function loadRules(settings: Settings): Promise<Rules> {
 }
 
 async function rulesOf(settings: Settings): Promise<Rules> {
-  const rules: LoadedRule[] = [importsRule(settings), noSuppressionsRule, noSelfApprovalRule, brokenLinksRule, staleReferencesRule, toolchainContradictionsRule, duplicateInstructionsRule, uncheckedClaimsRule]
+  const rules: LoadedRule[] = [importsRule(settings), noSuppressionsRule, defineBeforeUseRule(settings), noSelfApprovalRule, brokenLinksRule, staleReferencesRule, toolchainContradictionsRule, duplicateInstructionsRule, uncheckedClaimsRule]
   const failures: string[] = []
   const ids = new Set(rules.map(({ id }) => id))
   for (const config of settings.configs) {

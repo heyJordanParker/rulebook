@@ -131,5 +131,5 @@ export const recommended = defineConfig({
     '.github/instructions/**/*.instructions.md',
     '{.cursorrules,.windsurfrules,.clinerules}',
   ],
-  rules: { 'rulebook/imports': 'error', 'rulebook/broken-links': 'warn', 'rulebook/stale-references': 'warn', 'rulebook/toolchain-contradictions': 'warn', 'rulebook/duplicate-instructions': 'warn', 'rulebook/no-self-approval': 'error' },
+  rules: { 'rulebook/imports': 'error', 'rulebook/broken-links': 'warn', 'rulebook/stale-references': 'warn', 'rulebook/toolchain-contradictions': 'warn', 'rulebook/duplicate-instructions': 'warn', 'rulebook/no-self-approval': 'error', 'rulebook/define-before-use': 'error' },
 })

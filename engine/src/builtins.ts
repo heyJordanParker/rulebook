@@ -51,6 +51,18 @@ export const noSuppressionsRule: StaticRule = {
   }),
 }
 
+const TYPE_CHECKERS: readonly LinterName[] = ['bun', 'tsc']
+
+export function defineBeforeUseRule(settings: Settings): StaticRule {
+  return {
+    ...BUILT_IN,
+    id: 'rulebook/define-before-use',
+    description: 'Write what code uses before the code that uses it: first the import, the declaration, the export, or the new file, then the edit that uses it.',
+    files: settings.linters.some((linter) => TYPE_CHECKERS.includes(linter)) ? [`**/*.{${LINTERS.tsc.extensions.map((extension) => extension.slice(1)).join(',')}}`] : [],
+    check: () => [],
+  }
+}
+
 export const noSelfApprovalRule: StaticRule = {
   ...BUILT_IN,
   id: 'rulebook/no-self-approval',
