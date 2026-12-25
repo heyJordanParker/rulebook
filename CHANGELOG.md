@@ -8,6 +8,7 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 - A script rule can read what a text draws on the cmod Board: `references` from `@cmodjs/rulebook` gives each thread, person, agent, channel, project, and time with its place, as cmod reads it.
 
 ### Changed
+- With `sharp` in `linters`, an agent hears which other file its write breaks, as a warning that names the file and its line. Before, those errors were dropped.
 - `rulebook doctor` gives the work the processor did for the engine's answer, such as `the engine answered with 12 ms of work`. Before, it gave the time on the clock, which was mostly how busy the computer was.
 
 ### Fixed
