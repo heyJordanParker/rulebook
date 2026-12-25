@@ -1,15 +1,15 @@
-# The end of a long session's turn is as fast as a new session's
+# The end of a long session's turn is as fast for rulebook's server as a new session's
 
 ## Request
 
-Jordan posted no request for this. It comes from the review of what slows rulebook down, which found the record this design deletes.
+Jordan posted no request for this. It comes from the review of what slows rulebook down, which found the record this design stops.
 
 ## Related requests
 
 > I'm thinking we definitely need a cli app in rust like tracer, all the "this feels like complete software" details, and all the  checking capabilities of ratchet
 > <cite>Jordan, 2026-11-29</cite>
 
-`finish` is one of ratchet's checks, and rulebook got it with this order. So it goes only with his yes. ratchet's other checks stay.
+`finish` is one of ratchet's checks, so it stays. It works as today for a project that turns such a rule on.
 
 > can they be near instant WITHOUT staying runnning?
 > <cite>Jordan, 2026-11-03</cite>
@@ -18,13 +18,15 @@ This makes one answer of the running server near instant again.
 
 ## Problem
 
-An agent ends its turn and waits for rulebook to check its reply. The wait grows with every command the agent ran before. On 2026-12-25 the server took 1.1 to 2.2 seconds for Dent's longest session, 0.8 to 1.4 for PHP#'s, and 0.7 to 1.1 for cmod's. A new session in the same folders mostly waited under 0.1.
+An agent ends its turn and waits for rulebook to check its reply. One part of that wait grows with every command the agent ran before. On 2026-12-25 the server took 1.1 to 2.2 seconds for Dent's longest session, 0.8 to 1.4 for PHP#'s, and 0.7 to 1.1 for cmod's, when it was asked with no reply. A new session in the same folders mostly waited under 0.1.
 
 Every other agent in that project waits too, because they share one worker, and it answers nothing while it reads. A refused call waits the same way. In the day before, 993 of 1,845 refusals went to the 23 sessions with the largest records.
 
+This is the smaller part of the wait at a turn's end, and the only part that grows. Every session waits about 4 seconds there, whatever its length, and most of that is one rule of dotfiles. The table under Architecture has both.
+
 ### Cause
 
-rulebook writes each edit and each shell command of a session into one file, and reads the whole file at each turn's end and at each refusal. Dent's longest session has 40 MB. Only a `finish` rule needs the record, and no project has one.
+rulebook writes each edit and each shell command of a session into one file, and reads the whole file at each turn's end and at each refusal. Dent's longest session has 40 MB. Only a `finish` rule needs the steps, and none is on in rulebook, Dent, cmod, constructor, PHP#, or oneclaude.
 
 The end of a turn was asked of the running server ten times each, in turn, for that session in Dent's folder:
 
@@ -33,7 +35,7 @@ The end of a turn was asked of the running server ten times each, in turn, for t
 
 ## Why
 
-The agents that work longest wait most, and they hold up every other agent of their project.
+The agents that work longest wait for a record nobody reads, and they hold up every other agent of their project meanwhile.
 
 ## Goal
 
@@ -42,29 +44,26 @@ none
 ## Current state
 
 - Each agent's edits and commands are written to disk as typed, also what stands in a command by mistake, such as a key. 3,385 files hold 395 MB, and nothing deletes them.
-- A rule author can write a `finish` rule. No project of ours has one, and the log of refusals holds none by such a rule since 2026-11-29.
+- The count of a session's refusals sits in the same file, among the steps.
 
 ## Solution
 
-The `finish` check goes, and the record of steps with it. rulebook keeps only what each session was refused.
+rulebook writes a session's steps down only where a `finish` rule is on. A session's refusals get a file of their own.
 
 ## User's perspective
 
-- An agent's turn ends as fast after a day of work as after one command.
-- What an agent types is no longer kept on disk by rulebook.
-- In a harness hooked by `rulebook init`, rulebook no longer starts after each tool call. It starts before the call, and at the turn's end.
+- An agent no longer waits longer at a turn's end because its session is long.
+- What an agent types is no longer kept on disk, except in a project that turns a `finish` rule on.
+- A rule author still writes `finish` rules, and they refuse as today.
 - "Refused again (attempt 2)" stays.
-- A rule author gives up `finish`: a rule that refuses a turn's end when no test ran after the last edit. No rule kind replaces it. Whether anyone outside our projects uses it is unknown.
+- The other part of the wait stays until dotfiles' rule is faster.
+- They give up one thing: a `finish` rule turned on in the middle of a session knows only the steps from then on.
 
 ## UX
 
-**The end of a long day.** Dent's agent answers for the hundredth time. Its reply is checked in milliseconds, and refused when it breaks a rule, as today.
+**The end of a long day.** Dent's agent answers for the hundredth time. The server reads its few refusals, not its 40 MB of steps, and its reply is refused when it breaks a rule, as today.
 
-**A project with a `finish` rule.** The rule fails to load, and every other rule keeps checking:
-
-```text
-rules/require-tests.yml: rulebook does not read the key "finish".
-```
+**A project with a `finish` rule.** The agent edits `src/a.ts`, runs no test, and ends its turn. It is refused as today.
 
 rulebook has no UX.md.
 
@@ -72,37 +71,44 @@ rulebook has no UX.md.
 
 ```text
 an agent's session
-  each edit and command -> the record of steps      <- deleted
+  each edit and command -> is a finish rule on here?   <- added
+                             yes -> sessions/<id>.jsonl, the steps
+                             no  -> nothing is written
   the end of a turn     -> the reply's rules
-                        -> the finish rules, over the whole record   <- deleted
-  a refusal             -> the session's refusals, a small file
+                        -> the finish rules, over the steps, only where one is on
+  a refusal             -> refusals/<id>.jsonl, a small file   <- moved out of the steps
 ```
 
-1. ESLint has no rule about the order of an author's commands, so a part that was ours alone goes.
-2. ESLint's Precedent holds, with one deviation less in what it covers.
-3. The work needs one fact: which refusals a session already got. It is stored once, in `refusals/<session>.jsonl`.
-4. Today's file mixes that fact with the steps. The new file holds only the fact.
-5. Each question to the server keeps one action. `record` goes.
+1. ESLint loads what a rule asks for only when that rule is on. This does the same. No second system joins.
+2. ESLint's Precedent holds for the whole system.
+3. The work needs two facts: which refusals a session already got, and the steps a `finish` rule reads. Each is stored once, in its own file.
+4. Today's file mixes both, so the refusals cannot be read alone. The new files hold one fact each.
+5. Each question to the server keeps one action. `record` decides inside whether a step is kept, so no caller has to know.
 
-**The wait.** The end of a turn takes the server 1 to 3 ms for the longest session, by the run above. The rest of an agent's wait there is the way from its session to the server, which this does not change.
+**The whole wait at a turn's end.** The server was asked four times in turn for each row, in rulebook's folder, with a reply and the session's real record, at a load of 87:
 
-**What else was weighed.** Writing the record only where a `finish` rule is on ends the wait as well, and keeps the check. It also keeps four parts for a rule nobody wrote: the question, the record, the parser of test output, and a hook after each tool in every harness.
+| Rules that checked the reply | The server's answer |
+| --- | --- |
+| all | 2.1 to 5.6 seconds, and once 30.6 |
+| all but `require-stopped-programs-at-turn-end` | 0.13 to 0.24 seconds |
 
-**Files.** The new program neither reads nor deletes the old `sessions` folder. The build deletes it on Jordan's computers, and the changelog names it for everyone else. A running session's count of attempts starts at one again.
+That rule asks `ps` for 36 to 43 programs by their numbers, and `ps` took 1.6 to 2.8 seconds for it. It lives in dotfiles, so dotfiles fixes it in a task of its own. The remaining wait is the way between a session and the server, which cmod is measuring.
 
-**Decision added:** `0030-rulebook-keeps-no-record-of-an-agents-steps.md`
+**Files.** `sessions/<id>.jsonl` keeps its name and holds steps only. `refusals/<id>.jsonl` is new. The new program does not read refusals out of an old file, so a running session's count of attempts starts at one again. The build deletes the old `sessions` folder on Jordan's computers, and the changelog names it for everyone else.
 
-> # rulebook keeps no record of what an agent did
+**Decision added:** `0030-rulebook-records-steps-only-for-a-rule-that-reads-them.md`
+
+> # rulebook records an agent's steps only for a rule that reads them
 >
-> A rule checks what an agent is about to write, run, or say. rulebook keeps only the refusals, because a record of every step grew with each session, and every check that read it got slower.
+> A `finish` rule reads what an agent did, so rulebook writes the steps down only where one is on. A record of every session's steps grew without end, and every turn's end and refusal that read it got slower.
 >
-> Rejected: a rule over the order of an agent's steps, such as tests after the last edit, because no project ever wrote one.
+> Rejected: no record and no `finish` rule, because Jordan ordered every check ratchet has.
 
 ## rulebook, `.`
 
 ### Capabilities
 
-No line changes, because no line named the `finish` check.
+No line changes, and no User loses one.
 
 ```text
 - An agent can read every rule that covers a file before it writes that file.
@@ -152,15 +158,7 @@ ESLint, with the deviations its Precedent.md lists. None changes.
 - `/rulebook:write-rule`: the steps an agent follows to write a rule.
 ```
 
-No entry changes. Inside a `.yml` rule the key `finish` goes, and so does the message `@finish`:
-
-```diff
- - `rule`
- - `command`
- - `regex`
-- - `finish`
- - no check: refuses every agent write to its files
-```
+No entry changes, and no key of a rule does.
 
 ### Depends on
 
@@ -168,8 +166,8 @@ cmod, as today.
 
 ## Related work
 
-- [One server answers every check](../../architecture/decisions/0001-hooks-ask-a-resident-server.md): it is what reads the record today.
-- [Only the main agent's final reply is checked](../../architecture/decisions/0024-only-the-main-agents-final-reply-is-checked.md): it stays, and becomes all that a turn's end checks.
+- [One server answers every check](../../architecture/decisions/0001-hooks-ask-a-resident-server.md): it is what reads the record.
+- [Only the main agent's final reply is checked](../../architecture/decisions/0024-only-the-main-agents-final-reply-is-checked.md): it stays.
 
 ## Overlaps
 
@@ -177,22 +175,22 @@ none
 
 ## Plan
 
-1. The engine drops the check, the question, and the record, and keeps refusals in their own file. The mod stops sending each tool result.
-2. `rulebook init` writes no hook that runs after a tool. An older hook still gets an empty answer until `init` runs again.
-3. The documentation, the write-rule Skill, the Decision, and the changelog follow.
-4. Once every session runs the new version, the old folder is deleted on Jordan's computers.
+1. The engine keeps refusals in their own file, and writes a step only where a rule that covers `@finish` is on. A long session's turn ends without reading its steps.
+2. The documentation, the Decision, and the changelog follow.
+3. Once every session runs the new version, the old folder is deleted on Jordan's computers.
 
 ## Verification
 
-- An engine test refuses the same call twice in one session, and the second answer says attempt 2. A tool result leaves no file.
-- A mod test ends a turn and sends no tool result to the server.
-- A program test runs `rulebook init` for each harness, and finds no hook after a tool.
+- An engine test sends a tool result in a project with no `finish` rule, and finds no file of steps. It goes red today.
+- The engine test of the `finish` rule stays as it is, and passes.
+- An engine test refuses the same call twice in one session, and the second answer says attempt 2.
 
 ## Done when
 
-- The `stop` question for a session that made 100,000 calls takes no longer than for a new one, asked in turn in one folder.
+- The `stop` question for the longest session takes no longer than for a new one, asked in turn in one folder with the same reply.
 - `bun run test` passes.
 
 ## Revisions
 
+2. `finish` stays, because Jordan ordered every check of ratchet, and the wait ends without its removal. The design now says which part of the wait it ends, and names what causes the rest. Refused in revision 1: it removed an ordered check, and it promised a fast turn's end from the server's part alone.
 1. The first design.
