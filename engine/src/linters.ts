@@ -123,7 +123,7 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
     configs: ['composer.json'],
     copies: ['vendor/bin/sharp'],
     program: 'sharp',
-    lintText: async (program, folder, file, text, timeout) => magoFindings('sharp', folder, 'analyze', await run(program, ['build', '--stdin-input', relative(folder, file), ...MAGO_REPORT], folder, text, timeout, [0, 1])).filter((finding) => finding.file === file),
+    lintText: sharpText,
     lintFolder: async (program, folder, _files, timeout) => magoFindings('sharp', folder, 'analyze', await run(program, ['build', ...MAGO_REPORT], folder, undefined, timeout, [0, 1])),
   },
 }
@@ -286,6 +286,11 @@ function magoFindings(name: 'mago' | 'sharp', folder: string, command: 'lint' | 
     const primary = annotations.find(({ kind }) => kind === 'Primary') ?? annotations[0]
     return primary === undefined ? [] : [{ file: resolve(folder, primary.span.file_id.name), line: primary.span.start.line + 1, level: MAGO_LEVELS.indexOf(level.toLowerCase()) >= failing ? 'error' : 'warning', rule: `${name}/${code}`, message: oneLine(primary.message === undefined ? message : `${message} ${primary.message}`) }]
   })
+}
+
+async function sharpText(program: Program, folder: string, file: string, text: string, timeout: number): Promise<readonly LinterFinding[]> {
+  const found = magoFindings('sharp', folder, 'analyze', await run(program, ['build', '--stdin-input', relative(folder, file), ...MAGO_REPORT], folder, text, timeout, [0, 1]))
+  return found.filter((finding) => finding.file === file || finding.level === 'error').map((finding): LinterFinding => (finding.file === file ? finding : { ...finding, level: 'warning' }))
 }
 
 function stylelintFindings({ stdout, stderr }: { readonly stdout: string; readonly stderr: string }): readonly LinterFinding[] {

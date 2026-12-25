@@ -9,7 +9,7 @@ Sees: under the agent's call, `Command refused. Fix every error, then send it ag
 Goes to: stays
 
 ## Watch an agent get a warning
-Sees: under the call, `Command allowed with warnings:` and the findings. The call has run.
+Sees: under the call, `Command allowed with warnings:` and the findings. The call has run. A PHP# write also shows each error it causes in another file, as `This write breaks <file>, line <line>:` and the error.
 Goes to: stays
 
 ## Watch an agent edit a file with old mistakes
