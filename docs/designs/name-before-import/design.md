@@ -20,7 +20,7 @@ Jordan wrote nothing about missing names or imports.
 
 An agent changes a file in small edits. It writes the code that uses a name first, and the import or the declaration next. rulebook refuses the first edit, lets the second through, and the agent sends the first again.
 
-On Jordan's Mac, 325 edits were refused with a missing name between 2026-12-19 and 2026-12-25, of 476 refused with any type error. 297 were in Dent and 28 in constructor. In the four sessions with the most of them, 176 edits were refused for only a missing name, and the agents sent 137 of those again word for word. All 176 were edits of a part of a file, and none wrote a whole file.
+On Jordan's Mac, 325 edits were refused with a missing name between 2026-12-19 and 2026-12-25, of 476 refused with any type error. 297 were in Dent and 28 in constructor. In the last 12,000 messages of four such sessions, 181 edits were refused for only a missing name, and the agents sent 139 of those again word for word within their next six edits of the file.
 
 One case: Dent's agent used `schemaLoaded` in `EditorProvider.tsx`, was refused, added its import, and sent the same edit again.
 
@@ -53,7 +53,7 @@ A missing name warns on an edit and refuses the commit. Every other type error s
 
 - An agent writes its edits in either order, each once.
 - It still reads the missing name at once, as a warning with its line.
-- A wrong name, such as one with a typing mistake, now reaches the file with that warning, and the commit refuses it. In the four sessions, 39 of the 176 edits came back changed, or not at all. They would have been fixed one edit later.
+- A wrong name, such as one with a typing mistake, now reaches the file with that warning, and the commit refuses it. In the four sessions, 42 of the 181 edits did not come back word for word. The agent edited the same file again after each of them.
 
 ## UX
 
@@ -82,6 +82,8 @@ A missing name is TypeScript's `TS2304`, `TS2552`, which is the same error with 
 4. Today's Architecture supports it. The edit check alone knows that its text is one step of a change, so the edit check lowers the level, and the linters report the same finding everywhere.
 5. No call changes.
 
+**The other type errors stay refusals.** In the same sessions, 52 of 101 edits refused for another type error were sent again unchanged too, such as one that uses an export its module does not have yet. No agent reported those, and the same errors also catch wrong types, so this design leaves them alone.
+
 It adds no time to a check, because it reads the findings that are there already.
 
 **Decision added:** `0031-a-missing-name-refuses-the-commit-not-the-edit.md`
@@ -90,7 +92,7 @@ It adds no time to a check, because it reads the findings that are there already
 >
 > An agent changes a file in several edits, so a name may stand in the file one edit before its import. rulebook warns of the name on the edit and refuses it at the commit, where the change is whole.
 >
-> Rejected: refusing the edit, because agents sent 137 of 176 such edits again unchanged; every type error as a warning, because most others are mistakes the next edit builds on; and a check of each edited file at the end of the turn, because the commit already refuses the same error.
+> Rejected: refusing the edit, because agents sent 139 of 181 such edits again unchanged; every type error as a warning, because the others catch wrong types before more code builds on them; and a check of each edited file at the end of the turn, because the commit already refuses the same error.
 
 ## rulebook, `.`
 
@@ -176,4 +178,5 @@ none
 
 ## Revisions
 
+2. The counts come from a second, exact run, and the design names what the other type errors do.
 1. The first design.
