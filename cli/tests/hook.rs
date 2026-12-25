@@ -40,10 +40,14 @@ impl Home {
     }
 
     fn rulebook_in(&self, args: &[&str], stdin: &str, environment: &[(&str, &str)]) -> Output {
+        self.rulebook_from(&self.project(), args, stdin, environment)
+    }
+
+    fn rulebook_from(&self, folder: &Path, args: &[&str], stdin: &str, environment: &[(&str, &str)]) -> Output {
         let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/src/main.ts");
         let mut child = Command::new(env!("CARGO_BIN_EXE_rulebook"))
             .args(args)
-            .current_dir(self.project())
+            .current_dir(folder)
             .env("HOME", self.path())
             .env("XDG_CONFIG_HOME", self.path().join("config"))
             .env("TMPDIR", self.path())
@@ -96,6 +100,18 @@ fn a_check_never_sees_the_session_that_started_the_server() {
     home.write("config/rulebook/rules/block-inherited-sessions.ts", "export default { description: 'Read the session from the call.', files: ['@command'], create: (context) => { if (process.env.CLAUDE_CODE_SESSION_ID !== undefined) context.report({ node: context.sourceCode.ast }); return {} } }\n");
     let first = home.rulebook_in(&["hook", "PreToolUse", "--harness", "claude"], &home.bash("ls").to_string(), &[("CLAUDE_CODE_SESSION_ID", "first")]);
     assert_eq!((first.status.code(), String::from_utf8(first.stdout).unwrap()), (Some(0), String::new()));
+}
+
+#[test]
+fn a_program_a_rule_runs_still_starts_after_the_folder_the_server_started_in_is_deleted() {
+    let home = Home::new();
+    home.write("config/rulebook/rules/require-a-folder.ts", "export default { description: 'Run programs in a folder that exists.', files: ['@command'], create: (context) => { if (Bun.spawnSync(['/bin/pwd', '-P']).exitCode !== 0) context.report({ node: context.sourceCode.ast }); return {} } }\n");
+    let started = home.path().join("started");
+    fs::create_dir(&started).unwrap();
+    assert_eq!(home.rulebook_from(&started, &["check", "--command", "ls"], "", &[]).status.code(), Some(0));
+    fs::remove_dir(&started).unwrap();
+    let checked = home.rulebook(&["check", "--command", "ls"], "");
+    assert_eq!((checked.status.code(), String::from_utf8(checked.stdout).unwrap()), (Some(0), String::new()));
 }
 
 #[test]
