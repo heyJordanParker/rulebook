@@ -215,7 +215,7 @@ test('the rules load again at the next check after a rulebook config or rule fil
 })
 
 function boardMessage(id: string, channel: string): BoardMessage {
-  return { id, channel, text: 'An item.', re: null, replyTo: null, thread: id, labels: {}, reactions: {}, by: { actor: 'test-session', principal: 'test-session', profile: null }, noSync: false, createdAt: '2026-12-11T00:00:00.000Z', editedAt: null, deleted: false, attachments: [], links: [], version: 1, revision: 1, author: { kind: 'session', handle: 'test-session', name: 'test-session', avatar: null }, references: [] }
+  return { id, channel, text: 'An item.', title: 'An item.', re: null, replyTo: null, thread: id, labels: {}, reactions: {}, by: { actor: 'test-session', principal: 'test-session', profile: null }, noSync: false, createdAt: '2026-12-11T00:00:00.000Z', editedAt: null, deleted: false, attachments: [], links: [], version: 1, revision: 1, author: { kind: 'session', handle: 'test-session', name: 'test-session', avatar: null }, references: [] }
 }
 
 async function boarded(answers: Answers, channels: Readonly<Record<string, string>>, mod = rulebook) {
