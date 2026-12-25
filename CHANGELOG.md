@@ -31,6 +31,9 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 ### Changed
 - An agent's turn ends sooner. rulebook asks cmod for the session's last two messages to find the reply it checks, and reads the whole turn only when neither is a reply.
 
+### Fixed
+- With `sharp` in `linters`, a write or a project with no PHP# type error is checked by PHP#'s lint too. Before, rulebook failed to read PHP#'s second report, so it reported that `sharp` did not run.
+
 ## [0.19.7]
 
 ### Fixed
