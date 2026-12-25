@@ -8895,7 +8895,7 @@ function oneLine(error) {
 // node_modules/@cmodjs/core/path.js
 import { basename as basename6, dirname as dirname3, extname, isAbsolute, join, normalize, relative, resolve as resolve7 } from "./cmod-vendor.js";
 
-// ../../../../../tmp/cmod-publish-rulebook-PrLSjH/release/src/views/results.tsx
+// ../../../../../tmp/cmod-publish-rulebook-CdsQvx/release/src/views/results.tsx
 var resultsView = {
   id: "results",
   title: "rulebook",
@@ -8944,10 +8944,10 @@ function Results({ reports, failures }) {
   }, `  ${failure.rule} did not run: ${failure.reason}`)))));
 }
 
-// ../../../../../tmp/cmod-publish-rulebook-PrLSjH/release/src/state.ts
+// ../../../../../tmp/cmod-publish-rulebook-CdsQvx/release/src/state.ts
 var initialState = { memory: { run: { status: "idle" }, shown: {}, refusedTurn: undefined } };
 
-// ../../../../../tmp/cmod-publish-rulebook-PrLSjH/release/src/mod.tsx
+// ../../../../../tmp/cmod-publish-rulebook-CdsQvx/release/src/mod.tsx
 var rulebook = defineMod({
   name: "rulebook",
   state: initialState,
@@ -9229,7 +9229,7 @@ function isInside(folder, path) {
   return !below.startsWith("..") && !isAbsolute(below);
 }
 
-// ../../../../../tmp/cmod-publish-rulebook-PrLSjH/release/hooks/register.ts
+// ../../../../../tmp/cmod-publish-rulebook-CdsQvx/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, rulebook, options);
   registerPermissionCheck(addHook);
