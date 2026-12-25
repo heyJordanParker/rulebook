@@ -4,6 +4,8 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+## [0.19.2]
+
 ### Fixed
 - An agent no longer waits longer at the end of its turn, or at a refusal, because its session is long. rulebook read the record of everything the session did each time. Now it reads that record only where a `finish` rule is on.
 
