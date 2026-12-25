@@ -115,6 +115,20 @@ test("a .sharp write that breaks another file lands with a warning that names th
   expect(checked.stdout).toContain('3  error  sharp/non-existent-method')
 })
 
+test('a .sharp write PHP# finds no type error in, and a full check, hold what its lint reports after the first report', () => {
+  withLinters('sharp')
+  write(join(project, 'composer.json'), '{ "require": { "heyjordanparker/php-sharp-composer": "0.24.191" } }\n')
+  const lint = { issues: [{ level: 'Error', code: 'no-eval', message: 'Unsafe use of `eval`.', annotations: [{ kind: 'Primary', span: { file_id: { name: 'app/Total.sharp' }, start: { line: 1 } } }] }] }
+  const reports = write(join(home, 'sharp-reports'), `${JSON.stringify({ issues: [] }, null, 2)}${JSON.stringify(lint, null, 2)}`)
+  const sharp = write(join(project, 'vendor', 'bin', 'sharp'), `#!/bin/sh\ncat ${reports}\nexit 1\n`)
+  Bun.spawnSync(['chmod', '+x', sharp])
+  const file = join(project, 'app', 'Total.sharp')
+  const content = 'class Total {\n  public int total() => eval("1");\n}\n'
+  expect(edit('Write', { file_path: file, content }).refuse).toBe('Edit to app/Total.sharp refused. Fix every error, then edit again.\n\n  2  error  sharp/no-eval  Unsafe use of `eval`.\n     > public int total() => eval("1");')
+  write(file, content)
+  expect(rulebook(['check']).stdout).toContain('2  error  sharp/no-eval')
+})
+
 test('a sharp that refuses to run, such as one older than the project pins, lands the write with its refusal as a failure', () => {
   withLinters('sharp')
   write(join(project, 'composer.json'), '{ "require": { "heyjordanparker/php-sharp-composer": "0.24.26" } }\n')
