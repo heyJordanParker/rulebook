@@ -1,23 +1,23 @@
 class Rulebook < Formula
   desc "Checks every file, agent reply, shell command, and tool call against your rules"
   homepage "https://github.com/heyJordanParker/rulebook"
-  version "0.19.1"
+  version "0.19.2"
   license "MIT"
 
   on_macos do
     depends_on arch: :arm64
-    url "https://github.com/heyJordanParker/rulebook/releases/download/v0.19.1/rulebook-darwin-arm64"
-    sha256 "b13f8957b9df66de2cc3fe9560ac3646e4f74916fbd81e88c1436d1cca5edca4"
+    url "https://github.com/heyJordanParker/rulebook/releases/download/v0.19.2/rulebook-darwin-arm64"
+    sha256 "1a3672c23089a9e4aaa5186b80c03ea5db5e7f821eba48034817ea2de0a7629b"
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/heyJordanParker/rulebook/releases/download/v0.19.1/rulebook-linux-arm64"
-      sha256 "c720f949868abc5e36b21774d1d61429c89736e4daa5c9348c0de47ec7b1aa93"
+      url "https://github.com/heyJordanParker/rulebook/releases/download/v0.19.2/rulebook-linux-arm64"
+      sha256 "3e1eb16976e24784373f585b346f54027f20937156bff051f22f56f19a881500"
     end
     on_intel do
-      url "https://github.com/heyJordanParker/rulebook/releases/download/v0.19.1/rulebook-linux-x64"
-      sha256 "ad1466abb79e66e1c683a4b749fa523ec2e17b62829fc16d39726f5e4592c9e1"
+      url "https://github.com/heyJordanParker/rulebook/releases/download/v0.19.2/rulebook-linux-x64"
+      sha256 "ce031950ccd9bb25610709b1399d7041fa342633a386244b6238515095135400"
     end
   end
 
