@@ -10,7 +10,7 @@ import { COMMAND, FINISH, isFailurePolicy, isRecord, isRuns, isSeverity, isStrin
 import { isJev } from './jev.ts'
 import { cacheFolder } from './linters.ts'
 import { importDefault } from './modules.ts'
-import { timedParsing } from './profile.ts'
+import { timed, timedParsing } from './profile.ts'
 
 export type Level = 'error' | 'warning' | 'ask' | 'shadow'
 
@@ -46,6 +46,7 @@ export type Examples = { readonly valid: readonly string[]; readonly invalid: re
 export type StaticRule = Common & {
   readonly kind: 'static'
   readonly examples?: Examples
+  load?(file: CheckedFile): Promise<unknown>
   check(file: CheckedFile, doc: Doc | undefined): readonly Finding[] | Promise<readonly Finding[]>
 }
 
@@ -159,7 +160,7 @@ async function scriptRule(id: string, source: string): Promise<StaticRule> {
   for (const key of Object.keys(rule)) if (!SCRIPT_KEYS.has(key)) throw new Error(`${source}: rulebook does not read the key "${key}". It reads ${[...SCRIPT_KEYS].join(', ')}.`)
   const create = rule.create as Rule['create']
   const conditions = matchConditionsOf(source, rule.matchConditions)
-  return { ...commonOf(id, source, rule), kind: 'static', check: (file) => visited(source, conditions, create, file) }
+  return { ...commonOf(id, source, rule), kind: 'static', load: (file) => sourceCodeOf(file, languageOf(file.path, file.text)), check: (file) => visited(source, conditions, create, file) }
 }
 
 function matchConditionsOf(source: string, conditions: unknown): readonly MatchCondition[] {
@@ -237,7 +238,7 @@ function sourceCodeOf(file: Text, language: string | undefined): Promise<SourceC
 async function parsed({ text, lines, shell }: Text, language: string | undefined): Promise<SourceCode> {
   if (shell !== undefined) return { text, lines, ast: { commands: commandsOf(shell, lines), reads: shell.reads, writes: shell.writes, fetches: shell.fetches, isFullyParsed: shell.isFullyParsed } }
   if (language === undefined) return { text, lines, ast: { text } }
-  const { parse } = await (astGrep ??= loadAstGrep())
+  const { parse } = await (astGrep ??= Promise.resolve(timed('rulebook: loading rules', loadAstGrep)))
   let root: SgNode | undefined
   return {
     text,

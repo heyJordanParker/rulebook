@@ -4,6 +4,9 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+### Fixed
+- `rulebook check --profile-rules` gives each rule only its own time. Before, the first check of a fresh start could count a slow rule's time for the fast rules beside it too. The time to load ast-grep now counts under `rulebook: loading rules`.
+
 ## [0.19.2]
 
 ### Fixed
