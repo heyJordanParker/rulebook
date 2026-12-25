@@ -191,7 +191,7 @@ pub fn serve(detached: bool) -> Result<ExitCode> {
         keep_across_exec(engine_lock)?;
     }
     let mut command = command()?;
-    command.arg("__run_server").arg("--socket").arg(&socket);
+    command.arg("__run_server").arg("--socket").arg(&socket).current_dir("/");
     for (name, _) in env::vars_os().filter(|(name, _)| !is_server_environment(name)) {
         command.env_remove(name);
     }
