@@ -4,6 +4,9 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+### Changed
+- `recommended` tells an agent to add an import, a declaration, an export, or a new file before the edit that uses it, in each project that type checks its edits. Agents wrote the use first, had the edit refused, and sent it again.
+
 ## [0.19.3]
 
 ### Fixed

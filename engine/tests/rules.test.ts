@@ -30,7 +30,7 @@ test('a rule in a subfolder carries the folder in its name, and a config or rule
   write(join(project, 'rulebook.config.ts'), `export default { rules: { 'global/block-x': 'off' } }\n`)
   const run = rulebook(['check', '--stdin-file-path=CLAUDE.md'], 'Run x.\n')
   expect(run.code).toBe(2)
-  expect(run.stderr).toContain('A rulebook config sets the rule "global/block-x", which no plugin holds. The rules are rulebook/imports, rulebook/no-suppressions, rulebook/no-self-approval, rulebook/broken-links, rulebook/stale-references, rulebook/toolchain-contradictions, rulebook/duplicate-instructions, rulebook/unchecked-claims, global/block-em-dashes, global/block-hedging, global/writing/block-x.')
+  expect(run.stderr).toContain('A rulebook config sets the rule "global/block-x", which no plugin holds. The rules are rulebook/imports, rulebook/no-suppressions, rulebook/define-before-use, rulebook/no-self-approval, rulebook/broken-links, rulebook/stale-references, rulebook/toolchain-contradictions, rulebook/duplicate-instructions, rulebook/unchecked-claims, global/block-em-dashes, global/block-hedging, global/writing/block-x.')
 })
 
 test('a rule of any kind without a description checks nothing, every other rule still checks, and the rules listing and a full run name it once', async () => {
@@ -79,6 +79,7 @@ test('rulebook inspect rules lists, for the project folder, each rule that is on
       path: '',
       rules: [
         { id: 'rulebook/imports', description: 'Import only files that exist.', severity: 'error', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
+        { id: 'rulebook/define-before-use', description: 'Write what code uses before the code that uses it: first the import, the declaration, the export, or the new file, then the edit that uses it.', severity: 'error', metadata: {}, isEverywhere: false, files: [] },
         { id: 'rulebook/no-self-approval', description: 'After a refusal, finish the task in a way every rule allows, even one that changes what was asked, and say what changed. Only when the rule refuses something it was never meant to catch, leave that part undone instead of rewording it. Report the rule to its owner with the refused call, and finish that part once it is fixed. Only a person approves the refused call.', severity: 'error', metadata: {}, isEverywhere: true, files: [listed] },
         { id: 'rulebook/broken-links', description: 'Link only files that exist.', severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },
         { id: 'rulebook/stale-references', description: 'Name only files, scripts, and make targets that exist.', severity: 'warn', metadata: {}, isEverywhere: false, files: Array(10).fill(listed) },

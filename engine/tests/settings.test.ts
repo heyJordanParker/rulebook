@@ -90,6 +90,18 @@ test('with no config no rule is on and an agent may run rulebook approve, and on
   expect((await toolCall(approve))?.refuse).toContain('Only a person runs rulebook approve.')
 })
 
+test('an agent reads that a name comes before its use only for the files a type checker checks', async () => {
+  const told = () => (JSON.parse(rulebook(['inspect', 'rules']).stdout) as { folders: { rules: { id: string; files: { source: string; flags: string }[] }[] }[] }).folders.flatMap(({ rules }) => rules).find(({ id }) => id === 'rulebook/define-before-use')?.files.map(({ source, flags }) => new RegExp(source, flags)) ?? []
+  const covers = (path: string) => told().some((file) => file.test(path))
+  write(join(home, 'config', 'rulebook', 'rulebook.config.ts'), `import { defineConfig, recommended } from '@cmodjs/rulebook'\nexport default defineConfig({ extends: [recommended] })\n`)
+  write(join(project, 'rulebook.config.ts'), `export default { linters: ['biome'] }\n`)
+  expect(covers('src/app.ts')).toBe(false)
+  write(join(project, 'rulebook.config.ts'), `export default { linters: ['bun'] }\n`)
+  expect(covers('src/app.ts')).toBe(true)
+  expect(covers('src/view.tsx')).toBe(true)
+  expect(covers('CLAUDE.md')).toBe(false)
+})
+
 test('a config that names a rule no plugin holds fails loudly', async () => {
   write(join(project, 'rulebook.config.ts'), `export default { rules: { 'global/no-such-rule': 'off' } }\n`)
   const run = rulebook(['check', '--stdin-file-path=CLAUDE.md'], 'x\n')
