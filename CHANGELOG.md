@@ -4,13 +4,18 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+### Fixed
+- A rule reads the home folder of the session that asks, also through `homedir()` and in each program it starts with `Bun.spawn` or `Bun.spawnSync`. Before, it read the home folder of the program that started the rulebook server, so after a test with its own `HOME` started it, a rule could refuse correct work in every session.
+
+## [0.19.5]
+
+### Fixed
+- A rule that starts another program keeps working after an agent deletes the folder the rulebook server started in. Before, such a program could fail in every session until another server took over, so a rule could refuse correct work.
+
 ## [0.19.4]
 
 ### Changed
 - `recommended` tells an agent to add an import, a declaration, an export, or a new file before the edit that uses it, in each project that type checks its edits. Agents wrote the use first, had the edit refused, and sent it again.
-
-### Fixed
-- A rule that starts another program keeps working after an agent deletes the folder the rulebook server started in. Before, such a program could fail in every session until another server took over, so a rule could refuse correct work.
 
 ## [0.19.3]
 

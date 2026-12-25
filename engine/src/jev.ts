@@ -1,6 +1,7 @@
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { CheckedFile, Finding } from './rules.ts'
-import { homeFolder, isRecord } from './config.ts'
+import { isRecord } from './config.ts'
 import type { AgenticRule } from './rules.ts'
 
 const API = 'https://api.typesafe.ai'
@@ -45,9 +46,9 @@ async function jevKey(): Promise<string> {
 }
 
 async function readKey(): Promise<string> {
-  const cmod = join(process.env.XDG_DATA_HOME || join(homeFolder(), '.local', 'share'), 'cmod', 'programs', 'cmod')
+  const cmod = join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'cmod', 'programs', 'cmod')
   if (!(await Bun.file(cmod).exists())) return ''
-  const read = Bun.spawn([cmod, 'secret', 'get', 'rulebook', 'jev'], { env: process.env, stdout: 'pipe', stderr: 'pipe' })
+  const read = Bun.spawn([cmod, 'secret', 'get', 'rulebook', 'jev'], { stdout: 'pipe', stderr: 'pipe' })
   const [key, error, code] = await Promise.all([new Response(read.stdout).text(), new Response(read.stderr).text(), read.exited])
   if (code !== 0) throw new Error(`cmod secret get rulebook jev failed: ${error.trim()}`)
   return key

@@ -106,8 +106,8 @@ async function lintTree(root: string, tree: string, copy: string, linters: Reado
 
 async function extractTree(root: string, tree: string, copy: string): Promise<void> {
   mkdirSync(copy)
-  const archive = Bun.spawn(['git', 'archive', tree], { cwd: root, env: process.env, stdout: 'pipe', stderr: 'pipe' })
-  const extract = Bun.spawn(['tar', '-x', '-C', copy], { env: process.env, stdin: archive.stdout, stdout: 'ignore', stderr: 'pipe' })
+  const archive = Bun.spawn(['git', 'archive', tree], { cwd: root, stdout: 'pipe', stderr: 'pipe' })
+  const extract = Bun.spawn(['tar', '-x', '-C', copy], { stdin: archive.stdout, stdout: 'ignore', stderr: 'pipe' })
   const [archived, extracted, archiveError, extractError] = await Promise.all([archive.exited, extract.exited, new Response(archive.stderr).text(), new Response(extract.stderr).text()])
   if (archived !== 0 || extracted !== 0) throw new Error(`git archive ${tree} | tar -x failed: ${`${archiveError}${extractError}`.trim()}`)
 }
@@ -167,13 +167,13 @@ function withAddedErrors(reports: readonly FileReport[], added: readonly FileRep
 }
 
 async function committed(root: string, path: string): Promise<string | undefined> {
-  const show = Bun.spawn(['git', 'show', `HEAD:${path}`], { cwd: root, env: process.env, stdout: 'pipe', stderr: 'ignore' })
+  const show = Bun.spawn(['git', 'show', `HEAD:${path}`], { cwd: root, stdout: 'pipe', stderr: 'ignore' })
   const [text, code] = await Promise.all([new Response(show.stdout).text(), show.exited])
   return code === 0 ? text : undefined
 }
 
 async function hasHead(root: string): Promise<boolean> {
-  const head = Bun.spawn(['git', 'rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: root, env: process.env, stdout: 'ignore', stderr: 'ignore' })
+  const head = Bun.spawn(['git', 'rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: root, stdout: 'ignore', stderr: 'ignore' })
   return (await head.exited) === 0
 }
 
@@ -182,7 +182,7 @@ async function gitPaths(root: string, args: readonly string[]): Promise<readonly
 }
 
 async function git(root: string, args: readonly string[]): Promise<string> {
-  const run = Bun.spawn(['git', ...args], { cwd: root, env: process.env, stdout: 'pipe', stderr: 'pipe' })
+  const run = Bun.spawn(['git', ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe' })
   const [text, error, code] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited])
   if (code !== 0) throw new Error(`git ${args.join(' ')} failed: ${error.trim()}`)
   return text

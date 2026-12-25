@@ -1,3 +1,4 @@
+import './environment.ts'
 import { statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { claudeConfigFolder, userMemoryPaths } from './claude-md.ts'
