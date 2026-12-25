@@ -4,6 +4,12 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+## [0.19.7]
+
+### Fixed
+- A rule on shell commands reads the right folder after `cd` to a variable the same line sets, such as `T=/tmp/copy; cd $T/app; bin/deploy`. Before, it judged the session's own project, so a rule could refuse correct work there, or let a command through that it refuses in `app`.
+- rulebook no longer sends the other mods a request before each check when none of them listens.
+
 ## [0.19.6]
 
 ### Fixed

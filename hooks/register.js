@@ -403,7 +403,7 @@ function readAgentSettings(declared) {
   }
   return { agentSettings: declared };
 }
-var coreVersion = "35.3.1";
+var coreVersion = "35.5.0";
 var oldestCmodVersion = "20.13.0";
 function hotkeyCommand(mod, hotkey) {
   return `${mod}--${hotkey}`;
@@ -1179,6 +1179,29 @@ var inlineCodeFlags = new Map([
   ["lua", ["-e"]],
   ["osascript", ["-e"]]
 ]);
+var variables = new WeakMap;
+var variablePattern = /\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g;
+function fillVariables(result, text) {
+  const known = variables.get(result);
+  return known === undefined ? text : text.replace(variablePattern, (name, braced, plain) => known.get(braced ?? plain ?? "") ?? name);
+}
+function setVariable(result, assignment) {
+  const known = variables.get(result);
+  const at = assignment.indexOf("=");
+  if (known === undefined || at < 1)
+    return;
+  const name = assignment.slice(0, at);
+  const value = fillVariables(result, assignment.slice(at + 1));
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !/[$`\u0001~*?[]/.test(value))
+    known.set(name, value);
+  else
+    known.delete(name.replace(/[+[].*$/, ""));
+}
+function forgetVariables(result, names) {
+  for (const { text } of names)
+    if (!text.startsWith("-"))
+      variables.get(result)?.delete(text);
+}
 function parseShell(line) {
   const result = { commands: [], writes: [], reads: [], fetches: [], isFullyParsed: true };
   parseLine(line, "", result);
@@ -1473,6 +1496,18 @@ function readHeredocBodies(source, from, heredocs) {
   return index;
 }
 function walk(tokens, markers, start, result) {
+  const outer = variables.get(result);
+  variables.set(result, new Map(outer));
+  try {
+    walkTokens(tokens, markers, start, result);
+  } finally {
+    if (outer === undefined)
+      variables.delete(result);
+    else
+      variables.set(result, outer);
+  }
+}
+function walkTokens(tokens, markers, start, result) {
   let folder = start;
   const subshells = [];
   let command = newCommand(undefined);
@@ -1520,12 +1555,13 @@ function walk(tokens, markers, start, result) {
     const writer = result.commands.length > before ? result.commands.length - 1 : undefined;
     command = newCommand(operator === "|" || operator === "|&" ? { writer } : undefined);
     if (operator === "(")
-      subshells.push(folder);
+      subshells.push({ folder, variables: new Map(variables.get(result)) });
     else if (operator === ")") {
       const outer = subshells.pop();
       if (outer === undefined)
         throw new SyntaxError("The line closes a subshell it never opened.");
-      folder = outer;
+      folder = outer.folder;
+      variables.set(result, outer.variables);
     } else if (casePatternStarts.has(operator))
       caseState = "pattern";
     else if (!sequenceOperators.has(operator))
@@ -1556,8 +1592,23 @@ function finish(command, operator, folder, result) {
     addRedirect(redirect, folder, result);
   const words = withoutPrefixes(command.words);
   const [first, ...args] = words;
+  const isPiped = command.pipe !== undefined || operator === "|" || operator === "|&" || operator === "&";
+  if (first === undefined && !isPiped) {
+    for (const { text } of command.words)
+      if (assignmentPattern.test(text))
+        setVariable(result, text);
+  }
+  if (first?.text === "for")
+    forgetVariables(result, args.slice(0, 1));
   if (first === undefined || first.text === "for" || first.text === "select")
     return folder;
+  if (!isPiped && first.text === "export") {
+    for (const { text } of args)
+      if (assignmentPattern.test(text))
+        setVariable(result, text);
+  }
+  if (first.text === "unset" || first.text === "read")
+    forgetVariables(result, args);
   const here = command.redirects.findLast((redirect) => redirect.operator === "<<<");
   const stdin = here !== undefined ? { type: "text", text: here.target.text } : command.pipe !== undefined ? { type: "pipe" } : undefined;
   const reader = result.commands.length;
@@ -1566,7 +1617,6 @@ function finish(command, operator, folder, result) {
   const writer = command.pipe?.writer;
   if (read !== undefined && writer !== undefined && here === undefined)
     result.commands[reader] = { ...read, input: writer };
-  const isPiped = command.pipe !== undefined || operator === "|" || operator === "|&" || operator === "&";
   return changed === undefined || isPiped ? folder : changed;
 }
 function withoutPrefixes(words) {
@@ -1606,7 +1656,7 @@ function addCommand(first, args, folder, stdin, result) {
     addEffects(program, args, flags, folder, stdin, result);
     runBy(runner, result);
     if (program === "cd")
-      return changedFolder(args, folder);
+      return changedFolder(args, folder, result);
   }
   return;
 }
@@ -1617,7 +1667,7 @@ function addGit(first, args, folder, result) {
   for (let text = args[0]?.text;text?.startsWith("-") === true; text = args[index]?.text) {
     const value = args[index + 1]?.text ?? "";
     if (text === "-C")
-      gitFolder = joinFolder(gitFolder, value);
+      gitFolder = joinFolder(gitFolder, fillVariables(result, value));
     if (text === "-c" && /^alias\.[^=]*=\s*!/i.test(value))
       result.isFullyParsed = false;
     if (text === "-c" || text === "--config-env")
@@ -1696,7 +1746,7 @@ function addWrapper(first, program, args, folder, stdin, result) {
   const hasTrailingCode = wrapper.codeOptions?.includes(args[start]?.text ?? "") === true;
   const runner = result.commands.push({ argv: [first.text, ...expandFlags(program, args.slice(0, start))], folder }) - 1;
   const innerFolder = options.findLast((option) => wrapper.folderOptions?.includes(option.name) === true)?.value;
-  const wrappedFolder = innerFolder === undefined ? folder : joinFolder(folder, innerFolder.text);
+  const wrappedFolder = innerFolder === undefined ? folder : joinFolder(folder, fillVariables(result, innerFolder.text));
   const code = hasTrailingCode ? args[start + 1] : options.findLast((option) => wrapper.codeOptions?.includes(option.name) === true)?.value;
   const rest = args.slice(hasTrailingCode ? start + 2 : start);
   const isShell = wrapper.shellUnless !== undefined && !options.some((option) => wrapper.shellUnless?.includes(option.name) === true);
@@ -1890,11 +1940,11 @@ function expandCluster(cluster, takesValue) {
   }
   return flags;
 }
-function changedFolder(args, folder) {
+function changedFolder(args, folder, result) {
   const target = args.find((word) => !word.text.startsWith("-") || word.text === "-");
   if (target === undefined)
     return "~";
-  return joinFolder(folder, target.text === "-" ? "$OLDPWD" : target.text);
+  return joinFolder(folder, target.text === "-" ? "$OLDPWD" : fillVariables(result, target.text));
 }
 function addPath(result, access, word, folder) {
   if (word !== undefined && !word.isGlob)
@@ -4095,7 +4145,7 @@ var agentsInterface = "cmod/Agents";
 var programsInterface = "cmod/Programs";
 var filesInterface = "cmod/Files";
 var boardInterface = "cmod/Board";
-var interfaceMethods = { providers: "cmod:providers", provider: "cmod:provider", provided: "cmod:provided", listen: "cmod:listenProvided", started: "cmod:startedProvided", unlisten: "cmod:unlistenProvided", tell: "cmod:tellProvided", ask: "cmod:askProvided", heard: "cmod:heard" };
+var interfaceMethods = { providers: "cmod:providers", provider: "cmod:provider", provided: "cmod:provided", listen: "cmod:listenProvided", started: "cmod:startedProvided", unlisten: "cmod:unlistenProvided", tell: "cmod:tellProvided", ask: "cmod:askProvided", listened: "cmod:listenedProvided", heard: "cmod:heard" };
 var providerHoldMs = hookMs / 4;
 function checkInterfaceName(name) {
   if (!interfaceName.test(name))
@@ -4171,6 +4221,8 @@ function createProviders({ name, call, changed, after, report, held, sessionOf }
     const given = await revived(args, sessionOf);
     return passable(`${named}.${method}`, marshalled(await held(`its ${named} provider's ${method}`, () => runs(...given)) ?? null), "");
   };
+  const unheard = new Set;
+  const listenedSince = new Map;
   const replyingTo = new Map;
   const replying = async (replyTo, run) => {
     const cancel = new AbortController;
@@ -4188,6 +4240,14 @@ function createProviders({ name, call, changed, after, report, held, sessionOf }
       replying(asked.replyTo, run);
       return Promise.resolve({ isReplying: true });
     };
+    if (method === interfaceMethods.listened && caller === cmodPluginName) {
+      const { interface: named, event } = asked;
+      const key = `${named}
+${event}`;
+      listenedSince.set(key, (listenedSince.get(key) ?? 0) + 1);
+      unheard.delete(key);
+      return Promise.resolve(null);
+    }
     if (method === interfaceMethods.heard && caller === cmodPluginName)
       return answering(async (within) => await held(`a listener of ${asked.id.split("#")[0] ?? ""}`, () => heard.get(asked.id)?.(asked.payload, within)) ?? null);
     return method === interfaceMethods.provided && asked.program === undefined ? answering(() => run(asked)) : undefined;
@@ -4234,14 +4294,26 @@ function createProviders({ name, call, changed, after, report, held, sessionOf }
       checkInterfaceName(named);
       provided.set(named, methods);
       const ready = Promise.resolve(changed());
-      const send = (method, event, payload, options) => toCmod(method, { interface: named, event, payload, ...options?.first === true ? { first: true } : {} });
+      const send = (method, event, payload, options) => toCmod(method, { interface: named, event, payload, ...options?.first === true ? { first: true } : {}, ...options?.takesUnheard === true ? { takesUnheard: true } : {} });
       return {
         remove() {
           if (provided.get(named) === methods && provided.delete(named))
             changed();
         },
         tell: (event, payload) => void send(interfaceMethods.tell, event, payload).catch(report),
-        ask: (event, payload, options) => send(interfaceMethods.ask, event, payload, options),
+        async ask(event, payload, options) {
+          const key = `${named}
+${event}`;
+          if (unheard.has(key))
+            return [];
+          const since = listenedSince.get(key);
+          const answered = await send(interfaceMethods.ask, event, payload, { ...options, takesUnheard: true });
+          if (!isObject(answered) || answered["isUnheard"] !== true)
+            return answered;
+          if (listenedSince.get(key) === since)
+            unheard.add(key);
+          return [];
+        },
         ready
       };
     },
@@ -6817,6 +6889,7 @@ function createLifecycle(definition, permissionRoutes = () => {
   let plugin;
   let activation;
   let mod;
+  let providing;
   const openSettings = async () => {
     await claude().cmod.call({ to: cmodPluginName, method: partMethods.changed, input: { requests: [{ settings: true }], isAsked: true } });
   };
@@ -7014,7 +7087,7 @@ function createLifecycle(definition, permissionRoutes = () => {
       return;
     const activeRouter = createRouter();
     startingRouter = activeRouter;
-    const active = await createMod(definition, { ...runtime, router: activeRouter, dataFolder: dataFolder(plugin.store, plugin.name), store: plugin.store, permissionRoutes, options: pluginOptions, nextDraw, installer, serveCmodPlugin, isInstalledCopy }).catch(async (error) => {
+    const active = await createMod(definition, { ...runtime, providing: (made) => providing = made, router: activeRouter, dataFolder: dataFolder(plugin.store, plugin.name), store: plugin.store, permissionRoutes, options: pluginOptions, nextDraw, installer, serveCmodPlugin, isInstalledCopy }).catch(async (error) => {
       if (error instanceof MissingOptions && await askOptions(error))
         return;
       await installer.close();
@@ -7300,6 +7373,8 @@ function createLifecycle(definition, permissionRoutes = () => {
         installer.hear(asked.input);
         runtime?.redraw.tell(paceOf(asked.input));
       }
+      if (asked.method === interfaceMethods.listened)
+        return { value: await providing?.answer(asked.method, asked.input, cmodPluginName, unaborted) ?? null };
       const answered = installer.answer(asked.method, asked.input);
       if (answered !== undefined)
         return await answered.catch((error) => ({ deny: `${definition.name}: ${messageOf(error)}` }));
@@ -7495,6 +7570,7 @@ async function createMod(definition, runtime) {
     held: (label, run) => heldFor(claude.ui, definition.name, label, run),
     sessionOf: (id) => client.sessions.get(id)
   });
+  runtime.providing(provided);
   const area = createUi({ name: definition.name, claude, router, report, announce, mod: () => mod, borrowed, nextDraw: runtime.nextDraw, provided: () => provided.provided(), drawnIn: runtime.drawnIn, rest: runtime.redraw });
   leavePress = area.leavePress;
   const files = createModFiles({ name: definition.name, served: () => provided.serveProvider(filesInterface), places, report });
@@ -9159,7 +9235,7 @@ function oneLine(error) {
 // node_modules/@cmodjs/core/path.js
 import { basename as basename6, dirname as dirname3, extname, isAbsolute, join, normalize, relative, resolve as resolve7 } from "./cmod-vendor.js";
 
-// ../../../../../tmp/cmod-publish-rulebook-ypIfvE/release/src/views/results.tsx
+// ../../../../../tmp/cmod-publish-rulebook-CujhnB/release/src/views/results.tsx
 var resultsView = {
   id: "results",
   title: "rulebook",
@@ -9208,10 +9284,10 @@ function Results({ reports, failures }) {
   }, `  ${failure.rule} did not run: ${failure.reason}`)))));
 }
 
-// ../../../../../tmp/cmod-publish-rulebook-ypIfvE/release/src/state.ts
+// ../../../../../tmp/cmod-publish-rulebook-CujhnB/release/src/state.ts
 var initialState = { memory: { run: { status: "idle" }, shown: {}, refusedTurn: undefined } };
 
-// ../../../../../tmp/cmod-publish-rulebook-ypIfvE/release/src/mod.tsx
+// ../../../../../tmp/cmod-publish-rulebook-CujhnB/release/src/mod.tsx
 var rulebook = defineMod({
   name: "rulebook",
   state: initialState,
@@ -9493,7 +9569,7 @@ function isInside(folder, path) {
   return !below.startsWith("..") && !isAbsolute(below);
 }
 
-// ../../../../../tmp/cmod-publish-rulebook-ypIfvE/release/hooks/register.ts
+// ../../../../../tmp/cmod-publish-rulebook-CujhnB/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, rulebook, options);
   registerPermissionCheck(addHook);
