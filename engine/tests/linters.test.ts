@@ -162,13 +162,31 @@ test("sharp checks a .sharp write's pending text as PHP#'s stdin build, and refu
   write(join(project, 'composer.json'), '{ "require": { "heyjordanparker/php-sharp-composer": "0.24.26" } }\n')
   const asked = join(home, 'sharp-args')
   const issue = { level: 'Error', code: 'invalid-return-statement', message: 'Invalid return statement.', annotations: [{ kind: 'Primary', span: { file_id: { name: 'app/Total.sharp' }, start: { line: 1 } } }] }
-  const elsewhere = { level: 'Error', code: 'law-unproven', message: 'The law is not proven.', annotations: [{ kind: 'Primary', span: { file_id: { name: 'app/Module.sharp' }, start: { line: 0 } } }] }
-  const sharp = write(join(project, 'vendor', 'bin', 'sharp'), `#!/bin/sh\necho "$@" > ${asked}\nif grep -q '"one"'; then echo '${JSON.stringify({ issues: [issue, elsewhere] })}'; exit 1; fi\necho '${JSON.stringify({ issues: [elsewhere] })}'\n`)
+  const sharp = write(join(project, 'vendor', 'bin', 'sharp'), `#!/bin/sh\necho "$@" > ${asked}\nif grep -q '"one"'; then echo '${JSON.stringify({ issues: [issue] })}'; exit 1; fi\necho '${JSON.stringify({ issues: [] })}'\n`)
   Bun.spawnSync(['chmod', '+x', sharp])
   const file = join(project, 'app', 'Total.sharp')
   expect(edit('Write', { file_path: file, content: 'class Total {\n  public int total() => 1;\n}\n' })).toEqual({ failures: [], findings: [] })
   expect(readFileSync(asked, 'utf8')).toBe('build --stdin-input app/Total.sharp --reporting-format json\n')
   expect(edit('Write', { file_path: file, content: 'class Total {\n  public int total() => "one";\n}\n' }).refuse).toBe('Edit to app/Total.sharp refused. Fix every error, then edit again.\n\n  2  error  sharp/invalid-return-statement  Invalid return statement.\n     > public int total() => "one";')
+})
+
+test("a .sharp write that adds a name nothing uses yet, or breaks another file, lands with warnings, and the commit refuses both", () => {
+  withLinters('sharp')
+  write(join(project, 'composer.json'), '{ "require": { "heyjordanparker/php-sharp-composer": "0.24.79" } }\n')
+  const issue = (file: string, line: number, code: string, message: string) => ({ level: 'Error', code, message, annotations: [{ kind: 'Primary', span: { file_id: { name: file }, start: { line: line - 1 } } }] })
+  const old = issue('app/Old.sharp', 2, 'invalid-return-statement', 'Invalid return type.')
+  const broken = [issue('app/Cart.sharp', 3, 'non-existent-method', 'Method `Price.total` does not exist.'), issue('app/Price.sharp', 2, 'too-wide-member', '`Price.sum` is public, and nothing outside `Price` uses it.')]
+  const sharp = write(join(project, 'vendor', 'bin', 'sharp'), `#!/bin/sh\ncase "$*" in *--stdin-input*) echo '${JSON.stringify({ issues: broken })}';; *) echo '${JSON.stringify({ issues: [old, ...broken] })}';; esac\nexit 1\n`)
+  Bun.spawnSync(['chmod', '+x', sharp])
+  const file = write(join(project, 'app', 'Price.sharp'), 'public class Price {\n  public int total() => 1;\n}\n')
+  const content = 'public class Price {\n  public int sum() => 1;\n}\n'
+  expect(edit('Write', { file_path: file, content }).note).toBe('Edit to app/Price.sharp allowed with warnings:\n\n  1  warning  sharp/non-existent-method  This write breaks app/Cart.sharp, line 3: Method `Price.total` does not exist.\n  2  warning  sharp/too-wide-member      `Price.sum` is public, and nothing outside `Price` uses it.\n     > public int sum() => 1;')
+  write(file, content)
+  for (const name of ['Cart', 'Old']) write(join(project, 'app', `${name}.sharp`), `class ${name} {}\n`)
+  const checked = rulebook(['check'])
+  expect(checked.code).toBe(1)
+  expect(checked.stdout).toContain('2  error  sharp/too-wide-member')
+  expect(checked.stdout).toContain('3  error  sharp/non-existent-method')
 })
 
 test('a sharp that refuses to run, such as one older than the project pins, lands the write with its refusal as a failure', () => {

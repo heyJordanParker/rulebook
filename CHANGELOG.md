@@ -4,6 +4,10 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+### Changed
+- With `sharp` in `linters`, an agent can rename a PHP# method across files. PHP#'s errors about code nothing uses yet, `unused-class` and `too-wide-member`, warn on a write, and a full check and a commit still refuse them.
+- With `sharp` in `linters`, an agent hears which other file its write breaks, as a warning that names the file and its line. Before, those errors were dropped.
+
 ## [0.19.7]
 
 ### Fixed
