@@ -20,7 +20,7 @@ Goes to: stays
 Sees: the reply, the refusal under it, and the agent's whole reply written again. It is refused once a turn, so the second reply ends the turn.
 Goes to: stays
 
-## Answer for a call a rule asks about
+## Answer for a call a rule asks about (to remove)
 Sees: Claude Code's own permission question for that call, with `Command needs your approval:` and the finding as its reason.
 Goes to: stays
 
