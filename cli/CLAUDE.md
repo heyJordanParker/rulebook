@@ -1,6 +1,6 @@
 # rulebook program
 
-The `rulebook` program is how every harness, git hook, CI run, and the Claude Code mod reach the engine, so it works with no harness and no cmod.
+The `rulebook` program is how every harness, git hook, and the Claude Code mod reach the engine, so it works with no harness and no cmod.
 
 # Facts
 
@@ -13,12 +13,12 @@ The `rulebook` program is how every harness, git hook, CI run, and the Claude Co
 - `ask` sends the program's whole environment with each question, and the server keeps only its `ENVIRONMENT` names.
 - `serve` starts the engine with only `SERVER_ENVIRONMENT` and the `RULEBOOK_` and `XDG_` names, as sudo's `env_reset` does, because each worker inherits the server's environment and the first caller's `CLAUDE_CODE_SESSION_ID` reached every session's checks.
 - `serve` starts the engine in `/`, as `daemon(3)` does, because the first caller's folder can be deleted while the server runs, and then every program a rule starts fails.
-- `src/hook/` answers one harness event. `events.rs` turns each harness's payload into a Claude Code tool call or a stop, `harness.rs` turns each answer into that harness's output, and `mod.rs` asks the engine between them.
-- A hook's input may carry `rules`, rule severities that the mod sends from `rulebook/Rules`.
-- A hook fails open, because a broken setup must never block an Agent. Claude Code gets exit 1 with the reason on stderr, which it shows as a hook error, and every other harness a message in its own form.
-- Claude Code gets JSON on exit 0, as tracer prints it: `permissionDecision` `deny` or `ask`, `additionalContext`, a `systemMessage` for each rule that did not run, and `decision: block` at a stop.
+- `src/hook/` answers one harness event. `events.rs` turns each harness's payload into a Claude Code tool call, the record of a finished call, or a stop, and leaves every other event unanswered, `harness.rs` turns each answer into that harness's output, and `mod.rs` asks the engine between them.
+- A hook's input may carry `rules`, the rule severities a caller turns on for that one check. The mod sends its own to the server directly.
+- A hook fails open, because a broken setup must never block an Agent. Claude Code gets exit 1 with the reason on stderr, which it shows as a hook error. Codex, Copilot, Gemini, and Amp get a message in their own form, Cursor and OpenCode only before a tool call, and Windsurf and Antigravity get nothing.
+- Claude Code gets JSON on exit 0, as tracer prints it: `permissionDecision` `deny` or `ask`, `additionalContext`, a `systemMessage` for each rule that did not run before a tool call, and `decision: block` at a stop.
 - A stop with `stop_hook_active` still checks the reply and the finish, and a refusal then reaches the person as a `systemMessage`, never a block.
-- `src/commands/` holds one file per command, `init.rs` with `uninstall`. `approve`, `log`, `status`, `inspect rules`, and `doctor` ask the server, so the engine alone reads the state and the rules.
+- `src/commands/` holds `approve`, `doctor`, `init` with `uninstall`, `log`, and `status`. `src/main.rs` handles `check`, `inspect rules`, and `completions`. `approve`, `log`, `status`, `inspect rules`, and `doctor` ask the server, so the engine alone reads the state and the rules.
 - `init` writes a file only when its text changes, so running it again changes nothing. It names each hooks file it creates in `.git/info/exclude` between `# >>> rulebook >>>` markers, because a trailing comment breaks a gitignore pattern.
-- `init --ci` runs `bunx @cmodjs/rulebook@<version>`, so CI needs no install step.
+- `init --ci` runs the npm package through `bunx`, at the program's own version, so CI needs no install step.
 - `tests/hook.rs` runs the built program on the checkout's engine in a home under `/tmp`, because a Unix socket's path must stay under 104 bytes.
