@@ -173,7 +173,7 @@ export async function checkFile(settings: Settings, rules: readonly LoadedRule[]
     failures,
     findings: flagged
       .map(({ isWhole, ...finding }) => {
-        const quote = quoted(written[finding.line - 1])
+        const quote = finding.quote ?? quoted(written[finding.line - 1])
         const isExisting = wrote !== undefined && isWhole !== true && !wrote.has(finding.line)
         return { ...finding, quote, isExisting, level: isExisting && finding.level !== 'warning' && finding.level !== 'shadow' ? levelOf(settings.existingErrors) : finding.level }
       })
@@ -223,7 +223,7 @@ export async function lintProject(groups: ReadonlyMap<Settings, readonly string[
 async function linterFlags(linter: Covering, file: string, text: string, timeout: number): Promise<{ readonly flags: readonly Flag[]; readonly failures: readonly Failure[] }> {
   try {
     const found = await lintText(linter, file, text, timeout)
-    return { flags: found.map(({ line, level, rule, message }) => ({ line, rule, message, level })), failures: [] }
+    return { flags: found.map(({ file: flagged, line, level, rule, message }) => (flagged === file ? { line, rule, message, level } : { line: 1, rule, level, message: `This write breaks ${relative(linter.root, flagged)}, line ${line}: ${message}`, isWhole: true as const, quote: '' })), failures: [] }
   } catch (error) {
     return { flags: [], failures: [{ rule: linter.name, reason: error instanceof Error ? error.message : String(error) }] }
   }
@@ -352,7 +352,7 @@ function shellOf(text: string, cwd: string): ParsedShell {
   return { ...shell, commands: shell.commands.map((command) => ({ ...command, folder: resolve(cwd, command.folder.replace(/^(~|\$HOME)(?=\/|$)/, homedir())) })) }
 }
 
-type Flag = Omit<Reported, 'isExisting' | 'quote'> & { readonly isWhole?: true }
+type Flag = Omit<Reported, 'isExisting' | 'quote'> & { readonly isWhole?: true; readonly quote?: string }
 
 function ruleTestFindings(found: readonly Flag[], expectations: readonly Expectation[], lastLine: number): readonly Flag[] {
   const open = [...expectations]

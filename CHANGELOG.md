@@ -6,6 +6,7 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ### Changed
 - `biome`, `oxlint`, and `tsc` are no longer linters rulebook runs. A config that lists one fails and names `bun`, which checks types, mistakes, and format in their place and comes with rulebook. rulebook now leaves one process of its own running, however many projects are open.
+- With `sharp` in `linters`, an agent hears which other file its write breaks, as a warning that names the file and its line. Before, those errors were dropped.
 
 ## [0.19.7]
 
