@@ -1,9 +1,8 @@
-import { expect, setDefaultTimeout, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { agenticRule, calls, check, edit, git, home, lineRule, NOTHING, patternProject, project, rulebook, server, toolCall, useProject, write } from './project.ts'
 
-setDefaultTimeout(60_000)
 useProject()
 
 test('an error refuses the edit and names the rule and the line', async () => {

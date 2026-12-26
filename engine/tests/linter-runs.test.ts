@@ -1,9 +1,8 @@
-import { expect, setDefaultTimeout, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import { mkdirSync, readdirSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { edit, project, rulebook, useLinterProject, withLinters, write } from './linter-project.ts'
 
-setDefaultTimeout(120_000)
 useLinterProject()
 
 test("pint flags a write's pending text with each fixer it would apply, at the first line it would change, writes nothing into the project folder, and leaves a file its exclude leaves out", () => {

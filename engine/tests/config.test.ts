@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { projectRoot } from '../src/config.ts'
+import { limitTests } from './limit.ts'
 
-setDefaultTimeout(60_000)
+limitTests()
 
 let home: string
 let repo: string

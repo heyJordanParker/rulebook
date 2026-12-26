@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+import { limitTests } from './limit.ts'
 import { BUN } from './project.ts'
 
 export const MAIN = join(import.meta.dir, '..', 'src', 'main.ts')
@@ -41,6 +42,8 @@ export let environment: Record<string, string>
 export let server: { readonly pid: number; readonly socket: string; stop(): Promise<void> }
 
 export function useServer(): void {
+  limitTests()
+
   beforeEach(async () => {
     home = realpathSync(mkdtempSync('/tmp/rulebook-serve-'))
     project = join(home, 'project')

@@ -1,9 +1,8 @@
-import { expect, setDefaultTimeout, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { check, edit, git, home, lineRule, NOTHING, patternProject, project, rulebook, useProject, write } from './project.ts'
 
-setDefaultTimeout(60_000)
 useProject()
 
 test('rulebook check --staged checks each staged file of any kind as the commit records it, and refuses an error only on a line the commit wrote', async () => {
