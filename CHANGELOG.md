@@ -4,6 +4,11 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+### Fixed
+- A changed rule no longer slows the next write down in a project with many files. rulebook lists the project's rules and checks the write without looking for its untracked files again. In a project of 62,000 files that took 0.6 seconds for the rules, and 0.9 to 1.4 more for a Markdown file. Each now takes about 0.1.
+- A commit check works for less, and stays fast as a commit grows. rulebook reads all of a commit's files with one git program, where it started two for each file. A commit of ten files works for about 0.3 seconds where it took 0.5, and one of 65 files for 0.5 where it took 1.8.
+- A commit that adds or moves a submodule is checked. Before, the check failed with `git show` and `bad object`, so the commit hook refused the commit.
+
 ## [0.21.0]
 
 ### Added
@@ -15,7 +20,6 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 ### Fixed
 - A busy computer no longer stops a linter that works normally. A linter uses up its `timeout` with its own work, never with the time it waits for a processor. Before, a write could land with none of the linter's findings and the note `it ran past 30 s`. A linter that hangs is still stopped, about a second past its `timeout`.
 - An agent goes on at once after a tool call, also when a rule has just changed. Before, the first finished call after the change waited until rulebook had listed the project's rules again, for seconds in a project with many files. A changed rule is shown to the agent at a later call, and it refuses a write from the moment it changed.
-- A changed rule no longer slows the next write down in a project with many files. rulebook lists the project's rules and checks the write without looking for its untracked files again. In a project of 62,000 files that took 0.6 seconds for the rules, and 0.9 to 1.4 more for a Markdown file. Each now takes about 0.1.
 
 ## [0.20.0]
 
