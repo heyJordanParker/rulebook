@@ -180,6 +180,27 @@ test('a script rule reads the project root, so it can read any project file', as
   expect(await edit('Write', { file_path: join(project, 'src', 'app.ts'), content: 'export const a = 1\n' })).toEqual(NOTHING)
 })
 
+test('a rule finds each thread, person, and time a text draws on the Board, as cmod reads it', async () => {
+  write(join(home, 'config', 'rulebook', 'rules', 'find-references.ts'), `import { defineRule, references } from '@cmodjs/rulebook'
+
+export default defineRule({
+  description: 'Name each reference.',
+  message: '{{found}}',
+  create(context) {
+    context.sourceCode.lines.forEach((line, index) => {
+      const found = references(line).map(({ kind, id, start, end }) => kind + ' ' + id + ' at ' + line.slice(start, end)).join(', ')
+      if (found !== '') context.report({ loc: { start: { line: index + 1, column: 0 } }, data: { found } })
+    })
+    return {}
+  },
+})
+`)
+  const { refuse } = await edit('Write', { file_path: join(project, 'CLAUDE.md'), content: '**due at @time:2026-12-25T13:34Z.**\nPart of @th_u433li6gtpsc.\nA bare th_u433li6gtpsc is text.\n' })
+  expect(refuse).toContain('1  error  global/find-references  time 2026-12-25T13:34Z at @time:2026-12-25T13:34Z')
+  expect(refuse).toContain('2  error  global/find-references  thread th_u433li6gtpsc at @th_u433li6gtpsc')
+  expect(refuse).not.toContain('3  error')
+})
+
 test('a script rule with a key rulebook does not read fails to load and names the key', async () => {
   const rule = write(join(home, 'config', 'rulebook', 'rules', 'block-x.ts'), `export default { description: "Don't write x.", severty: 'warn', create: () => ({}) }\n`)
   expect(await check(['--skip=agentic'])).toEqual({ code: 1, stdout: `${rule}: rulebook does not read the key "severty". It reads description, message, fix, files, roles, severity, runs, failurePolicy, metadata, matchConditions, create. The rule global/block-x checks nothing until it loads.\n\n0 errors, 0 warnings in 0 files\n`, stderr: '' })

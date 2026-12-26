@@ -4,6 +4,9 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+### Added
+- A script rule can read what a text draws on the cmod Board: `references` from `@cmodjs/rulebook` gives each thread, person, agent, channel, project, and time with its place, as cmod reads it.
+
 ### Fixed
 - A busy computer no longer stops a linter that works normally. A linter uses up its `timeout` with its own work, never with the time it waits for a processor. Before, a write could land with none of the linter's findings and the note `it ran past 30 s`. A linter that hangs is still stopped, about a second past its `timeout`.
 - An agent goes on at once after a tool call, also when a rule has just changed. Before, the first finished call after the change waited until rulebook had listed the project's rules again, for seconds in a project with many files. A changed rule is shown to the agent at a later call, and it refuses a write from the moment it changed.
