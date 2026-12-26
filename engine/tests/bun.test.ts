@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { ask, descendants, home, project, server, useServer, write, written } from './served-project.ts'
 import { edit, project as linted, rulebook, useLinterProject, write as writeLinted } from './linter-project.ts'
+import { git } from './project.ts'
 
 useServer()
 useLinterProject()
@@ -203,3 +204,31 @@ function setUpLinted(): void {
   writeLinted(join(linted, 'bunfig.toml'), BUNFIG)
   writeLinted(join(linted, 'tsconfig.json'), TSCONFIG)
 }
+
+test('an edit that adds a name before the code that uses it lands with a warning, and an edit that uses a missing name is refused', async () => {
+  setUp(project)
+  write(join(project, 'src/price.ts'), 'export const price = 2\nexport const tax = 1\nexport type Money = number\n')
+  const total = '\nexport const total = 3\n'
+  for (const unusedRule of ['off', 'warn']) {
+    write(join(project, 'bunfig.toml'), `${BUNFIG}"no-unused-vars" = "${unusedRule}"\n"@typescript-eslint/no-unused-vars" = "${unusedRule}"\n`)
+    for (const added of ["import { price } from './price'\n", "import {\n  price,\n  tax,\n} from './price'\n", "import type { Money } from './price'\n", 'const helper = 3\n']) {
+      const answer = await answerTo(project, 'src/app.ts', added + total)
+      expect(answer.refuse).toBeUndefined()
+      expect(answer.findings.length).toBeGreaterThan(0)
+    }
+  }
+  expect(await rulesOf(project, 'src/app.ts', "import { price } from './price'\n\nexport const total: number = price\n")).toEqual([])
+  expect((await answerTo(project, 'src/app.ts', '\nexport const total: number = price\n')).refuse).toContain('bun/TS2304')
+})
+
+test('a commit is refused for each name it leaves unused, also where a lint rule only warns of that name', () => {
+  for (const [name, content] of [['tsconfig.json', TSCONFIG], ['bunfig.toml', BUNFIG], ['rulebook.config.ts', CONFIG], ['src/price.ts', 'export const price = 2\n'], ['src/app.ts', 'export const total = 3\n']] as const) writeLinted(join(linted, name), content)
+  git('add', '-A')
+  git('commit', '-q', '-m', 'first')
+  writeLinted(join(linted, 'src/app.ts'), "import { price } from './price'\n\nexport const total = 3\n")
+  git('add', '-A')
+  const run = rulebook(['check', '--staged'])
+  expect(run.code).toBe(1)
+  expect(run.stdout).toContain('1  error  bun/TS6133')
+  expect(run.stdout).not.toContain('no-unused-vars')
+})
