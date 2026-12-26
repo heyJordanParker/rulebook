@@ -1,9 +1,8 @@
-import { expect, setDefaultTimeout, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { agenticRule, check, edit, home, lineRule, NOTHING, patternProject, project, rulebook, toolCall, useProject, write } from './project.ts'
 
-setDefaultTimeout(60_000)
 useProject()
 
 test('a pattern rule flags each match of its ast-grep rule at its first line, and never a comment or a string', async () => {

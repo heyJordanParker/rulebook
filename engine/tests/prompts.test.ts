@@ -1,9 +1,8 @@
-import { expect, setDefaultTimeout, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import { mkdirSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { check, edit, home, NOTHING, project, useProject, write } from './project.ts'
 
-setDefaultTimeout(60_000)
 useProject()
 
 function linkedRule(): { dotfiles: string; rule: string } {

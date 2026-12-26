@@ -3,6 +3,7 @@ import { chmodSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeF
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { limitTests } from './limit.ts'
 
 export const MAIN = join(import.meta.dir, '..', 'src', 'main.ts')
 
@@ -46,6 +47,8 @@ export default defineRule({
 `
 
 export function useProject(): void {
+  limitTests()
+
   beforeAll(async () => {
     repository = mkdtempSync(join(tmpdir(), 'rulebook-repository-'))
     Bun.spawnSync(['git', 'init', '-q'], { cwd: repository })

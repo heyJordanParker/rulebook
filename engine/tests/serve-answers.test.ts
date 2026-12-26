@@ -1,9 +1,8 @@
-import { expect, setDefaultTimeout, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { ask, ASK, EM_DASH, environment, MAIN, project, rulebook, useServer, write, written } from './served-project.ts'
 import { BUN } from './project.ts'
 
-setDefaultTimeout(120_000)
 useServer()
 
 test("the rulebook server answers call, stop, and rules with the same JSON a fresh process answers, and rules as rulebook inspect rules prints it", async () => {

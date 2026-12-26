@@ -20,11 +20,10 @@ Run every check before you open a pull request:
 
 ```sh
 bun install && bun install --cwd engine
-bun run --cwd engine check
-bun test
-(cd cli && cargo clippy --all-targets -- -D warnings)
-(cd cli && cargo test)
+bun run test
 ```
+
+`bun run test` type-checks the engine, and tests and lints everything. `bun run test engine/tests/rules.test.ts` runs only the files you name.
 
 `cmod link` builds the program for this machine and loads the checkout in every Claude Code session. `RULEBOOK_ENGINE=$PWD/engine/src/main.ts cli/.target/debug/rulebook check` runs a debug program on the checkout's engine. [Releasing](docs/releasing.md) publishes a version.
 

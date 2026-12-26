@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+import { limitTests } from './limit.ts'
 import { BUN } from './project.ts'
 
 const MAIN = join(import.meta.dir, '..', 'src', 'main.ts')
@@ -12,6 +13,8 @@ export let home: string
 export let project: string
 
 export function useLinterProject(): void {
+  limitTests()
+
   beforeEach(() => {
     home = realpathSync(mkdtempSync('/tmp/rulebook-home-'))
     project = join(home, 'project')

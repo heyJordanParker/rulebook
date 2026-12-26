@@ -1,9 +1,8 @@
-import { expect, setDefaultTimeout, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { edit, existingLineLands, home, NO_LINTERS_PATH, project, rulebook, useLinterProject, withLinters, write } from './linter-project.ts'
 
-setDefaultTimeout(120_000)
 useLinterProject()
 
 test('the pending text is linted, not the file on disk', () => {

@@ -1,10 +1,9 @@
-import { expect, setDefaultTimeout, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { ask, descendants, home, project, server, useServer, write, written } from './served-project.ts'
 import { edit, project as linted, rulebook, useLinterProject, write as writeLinted } from './linter-project.ts'
 
-setDefaultTimeout(120_000)
 useServer()
 useLinterProject()
 

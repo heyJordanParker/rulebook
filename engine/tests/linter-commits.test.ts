@@ -1,9 +1,8 @@
-import { expect, setDefaultTimeout, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { edit, git, home, NOTHING, project, rulebook, useProject, write } from './project.ts'
 
-setDefaultTimeout(60_000)
 useProject()
 
 function magoProject(): string {

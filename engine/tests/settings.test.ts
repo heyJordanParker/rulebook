@@ -1,9 +1,8 @@
-import { expect, setDefaultTimeout, test } from 'bun:test'
+import { expect, test } from 'bun:test'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { answered, ask, check, edit, home, lineRule, NOTHING, project, rulebook, toolCall, useProject, write } from './project.ts'
 
-setDefaultTimeout(60_000)
 useProject()
 
 test("a project config turns a global rule off or changes its level, and adds the project's own rules", async () => {
