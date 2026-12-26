@@ -34,3 +34,25 @@ jobs:
 
       - name: Type-check, lint, and test the engine, the mod, and the rulebook program
         run: bun run test
+
+  mod:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - uses: ./.github/actions/linters
+
+      - uses: ./.github/actions/cmod
+
+      - name: Check the mod against Claude Code's types, and load it
+        run: |
+          bun install --frozen-lockfile
+          bun install --cwd engine --frozen-lockfile
+          cmod check .

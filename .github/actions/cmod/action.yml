@@ -1,0 +1,16 @@
+name: Install cmod
+description: Claude Code, cmod, and the Claude Code adapter that cmod asks to check and publish the mod.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        curl -fsSL https://claude.ai/install.sh | bash -s latest
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        npm install -g @cmodjs/cli
+    - shell: bash
+      run: |
+        claude plugin marketplace add heyJordanParker/cmod-claude-code
+        claude plugin install cmod-claude-code@cmod-claude-code
+        cmod setup "$(claude plugin list --json | jq -r '.[] | select(.id == "cmod-claude-code@cmod-claude-code") | .installPath')"
