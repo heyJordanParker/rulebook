@@ -5,7 +5,7 @@ import { checkFile, displayPath, exampleReports, globRegExp, hasFinishRule, isCo
 import { weakenings } from './commit.ts'
 import { COMMAND, CONFIG_FILE, FINISH, globalConfigFile, isInside, isRecord, isSeverity, isStrings, loadSettings, projectRoot, REPLY, type Settings } from './config.ts'
 import { checkEdit, EDIT_TOOLS, editedFile, editRoot, fileRoot, realFile } from './edit.ts'
-import { filesBySettings, importedFiles, listedFiles, loadImportedFiles, projectFiles, ruleTestFiles } from './files.ts'
+import { configFolders, filesBySettings, importedFiles, listedFiles, loadImportedFiles, projectFiles, ruleTestFiles } from './files.ts'
 import { profiled, timed, worked } from './profile.ts'
 import { checkOutput, type CheckOutput, editAnswer, type EditAnswer } from './report.ts'
 import { collectTrees, type LoadedRule, loadRules, severityOf, withSeverities } from './rules.ts'
@@ -286,8 +286,7 @@ function rolesOf(input: unknown): readonly string[] {
 async function listRules(cwd: string, root: string): Promise<Readonly<Record<string, unknown>>> {
   const settings = await loadSettings(cwd, root)
   await loadRules(await loadSettings(root, root))
-  const configured = ((await listedFiles(root)) ?? []).filter((path) => basename(path) === CONFIG_FILE && path !== CONFIG_FILE).map(dirname)
-  const folders = await Promise.all(['', ...configured].map(async (path) => {
+  const folders = await Promise.all(['', ...(await configFolders(root))].map(async (path) => {
     const own = await loadSettings(join(root, path), root)
     return { path, settings: own, ...(await loadRules(own)) }
   }))
