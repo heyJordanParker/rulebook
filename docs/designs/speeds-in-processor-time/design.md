@@ -32,7 +32,7 @@ An agent changes rulebook and wants to know whether it got slower. It reads that
 
 **Also causes:** nothing else. The other clock times in rulebook each had their own cause, and are fixed.
 
-**Proof:** `--profile-rules` leaves out the time a check queues for a processor. Four rounds of the same checks, at loads of 59 to 76, each had their medians under the new limits. In seven projects the median of 15 checks was 0.56 to 1.64 ms.
+**Proof:** `--profile-rules` leaves out the time a check queues for a processor. Four rounds of the same checks, at loads of 59 to 76, each had their medians under the new limits. Two rounds of 100 hooks took 1.6 and 3.1 seconds on the clock, and 0.68 and 0.66 of the processor. In seven projects the median of 15 checks was 0.56 to 1.64 ms.
 
 **Decided by:** rulebook's orchestrator
 
@@ -53,36 +53,35 @@ none
 
 ## Solution
 
-- `docs/how-it-works.md` states two limits of work and what the first check of a project adds, with the command that measures them. The column of the fresh process goes, because nobody can choose that way.
-- `CONTRIBUTING.md` states the same limit, and names the command.
-- `rulebook doctor` says that the engine answers, and gives no time.
+- `docs/how-it-works.md` states three limits of work, for the engine and for the `rulebook hook` program, and what the first check of a project adds. Beside them stand the two commands that measure them, and what the limits leave out: the rows of linters and models. The column of the fresh process goes, because nobody can choose that way.
+- `CONTRIBUTING.md` states the same limits, and links the commands.
+- `rulebook doctor` gives the work the processor did for the engine's answer, in place of the time on the clock.
 
 A limit stands in place of a median, because work this small changes by half from one round to the next, also on the same computer. The median of a new file's check was 0.17 to 0.53 ms in four rounds. A limit of 2 ms holds in each.
 
-**Refused:** `rulebook doctor` with the work of its question in place of the clock time. Doctor finds what is wrong with a setup, and no number of milliseconds is wrong there, so nobody could act on it.
-
 ## User's perspective
 
-- A developer who measures a check gets a number they can hold against the documents.
-- A developer who runs `rulebook doctor` still sees whether the engine answers.
+- A developer who measures a check or a hook gets a number they can hold against the documents, and knows which rows to leave out.
+- A developer who runs `rulebook doctor` still sees that the engine answers, and a number that a busy computer no longer raises.
 
 ## UX
 
 ```diff
  ✓ rulebook 0.20.0 at /Users/you/.local/bin/rulebook
 -✓ the engine answered in 12 ms
-+✓ the engine answers
++✓ the engine answered with 12 ms of work
  ✓ 44 rules are on in this project
 ```
 
 In `docs/how-it-works.md`:
 
-| Check | Work of the processor |
+| What works | Work of the processor |
 | --- | --- |
-| A file, a reply, or a command | under 2 ms |
-| A CLAUDE.md | under 5 ms |
+| The engine, for a file, a reply, or a command | under 2 ms |
+| The engine, for a CLAUDE.md | under 5 ms |
+| The `rulebook hook` program, which a harness starts for each call. The Claude Code mod asks the engine without it | under 10 ms |
 
-Under the table stands what the first check of a project takes on top, because it loads the rules and looks through the files: under 300 ms in most projects, and 2.5 seconds in one with 62,000 files.
+Under the table stand the commands. `--profile-rules` measures the engine, and a hundred hooks in one `time` measure the program. Then comes what the first check of a project takes on top: under 300 ms in most projects, and 2.5 seconds in one with 62,000 files.
 
 `UX.md` says doctor shows a line per part with a check mark or a cross, and names no time, so no section changes.
 
@@ -93,7 +92,10 @@ Under the table stands what the first check of a project takes on top, because i
 -├── starts a clock
  └── asks the engine for the rules
 -    └── prints how long the answer took
-+    └── prints that it answers
++    └── prints the work the answer holds
+ engine/src/questions.ts
+ └── the `rules` question
++    └── with `profile-rules`, adds `work`, counted by the profiler that `check` uses
 ```
 
 **The fault in today's Architecture:** a number in a document has nothing that checks it, so it is wrong as soon as the code or the computer changes.
@@ -102,13 +104,13 @@ Under the table stands what the first check of a project takes on top, because i
 
 1. One Precedent, ESLint. Its `--stats` counts the time of a rule, and its documents state no speed.
 2. Yes, with no new deviation.
-3. It needs nothing new, because `--profile-rules` exists.
-4. Yes. One command gives every number.
+3. It needs the work of one more question, which the profiler already counts.
+4. Yes. The profiler counts the engine, and the shell counts a program.
 5. Yes. Nothing has to be set.
 
 **No check is added.**
 
-**The time a check takes:** nothing is added.
+**The time a check takes:** nothing is added. Only `rulebook doctor` asks for the work.
 
 **Decisions:** none.
 
@@ -207,7 +209,8 @@ none
 
 ## Verification
 
-- `rulebook doctor` prints that the engine answers, and no time.
+- `rulebook doctor` prints the work the engine's answer took, above zero.
+- 100 hooks work for less than 10 ms each, in several rounds.
 - 61 checks of a new file, a CLAUDE.md, a reply, and an existing file each have a median under their limit, in several rounds at different loads.
 
 ## Done when
@@ -219,3 +222,4 @@ none
 ## Revisions
 
 1. The first design.
+2. The hook's own program has a limit and a command, the page says that a linter's row is not in the limits, and doctor keeps its number, as work of the processor.
