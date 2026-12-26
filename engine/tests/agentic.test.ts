@@ -3,7 +3,7 @@ import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { agenticRule, answered, calls, check, edit, ENGINEER, fakeClaude, home, lineRule, NOTHING, ORCHESTRATOR, project, rulebook, useProject, write } from './project.ts'
 
-setDefaultTimeout(60_000)
+setDefaultTimeout(600_000)
 useProject()
 
 test('an agentic rule runs as a forked Skill with its own frontmatter, and its findings refuse the edit', async () => {

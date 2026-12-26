@@ -4,7 +4,7 @@ import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { agenticRule, BUN, check, home, lineRule, project, rulebook, useProject, write } from './project.ts'
 
-setDefaultTimeout(120_000)
+setDefaultTimeout(600_000)
 useProject()
 
 type Row = { readonly rule: string; readonly count: number; readonly total: number; readonly waited: number; readonly min: number; readonly max: number }

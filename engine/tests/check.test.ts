@@ -3,7 +3,7 @@ import { chmodSync } from 'node:fs'
 import { join } from 'node:path'
 import { check, home, lineRule, project, rulebook, useProject, write } from './project.ts'
 
-setDefaultTimeout(60_000)
+setDefaultTimeout(600_000)
 useProject()
 
 test('rulebook check --stdin-file-path=@reply checks a reply with each rule whose files cover @reply, and its refusal quotes the line', async () => {

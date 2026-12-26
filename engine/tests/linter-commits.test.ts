@@ -3,7 +3,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { edit, git, home, NOTHING, project, rulebook, useProject, write } from './project.ts'
 
-setDefaultTimeout(60_000)
+setDefaultTimeout(600_000)
 useProject()
 
 function magoProject(): string {

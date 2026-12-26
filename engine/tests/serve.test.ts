@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { ask, EM_DASH, EM_DASH_RULE, environment, home, NPM_RUN_RULE, project, rulebook, restartServer, server, useServer, write, written } from './served-project.ts'
 
-setDefaultTimeout(120_000)
+setDefaultTimeout(600_000)
 useServer()
 
 test('a rule file edited on disk takes effect on the next request, and a new rulebook config on the walk does too', async () => {

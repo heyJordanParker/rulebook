@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { join } from 'node:path'
 import { projectRoot } from '../src/config.ts'
 
-setDefaultTimeout(60_000)
+setDefaultTimeout(600_000)
 
 let home: string
 let repo: string

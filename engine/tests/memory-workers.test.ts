@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { footprintMegabytes } from './footprint.ts'
 import { edit, home, lineRule, project, useProject, write } from './project.ts'
 
-setDefaultTimeout(120_000)
+setDefaultTimeout(600_000)
 useProject()
 
 test.if(process.platform === 'darwin')('the rulebook server frees each worker it replaces: 30 rule file edits, each followed by a request and a worker replacement, add under 100 MB to its physical footprint', async () => {

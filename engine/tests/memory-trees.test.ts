@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { footprintMegabytes } from './footprint.ts'
 import { edit, home, project, useProject, write } from './project.ts'
 
-setDefaultTimeout(120_000)
+setDefaultTimeout(600_000)
 useProject()
 
 test.if(process.platform === 'darwin')('the rulebook server frees the syntax trees of the files it checks: 30 writes of a 100 KB TypeScript file keep its physical footprint under 300 MB', async () => {

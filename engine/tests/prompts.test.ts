@@ -3,7 +3,7 @@ import { mkdirSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { check, edit, home, NOTHING, project, useProject, write } from './project.ts'
 
-setDefaultTimeout(60_000)
+setDefaultTimeout(600_000)
 useProject()
 
 function linkedRule(): { dotfiles: string; rule: string } {

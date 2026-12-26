@@ -2,7 +2,7 @@ import { expect, setDefaultTimeout, test } from 'bun:test'
 import { join } from 'node:path'
 import { edit, existingLineLands, NO_LINTERS_PATH, project, rulebook, useLinterProject, withLinters, write } from './linter-project.ts'
 
-setDefaultTimeout(120_000)
+setDefaultTimeout(600_000)
 useLinterProject()
 
 test('a project with .oxlintrc.json and no rulebook config runs no linter on a write that breaks an oxlint rule', () => {

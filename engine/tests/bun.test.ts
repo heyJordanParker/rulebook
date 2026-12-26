@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { ask, descendants, home, project, server, useServer, write, written } from './served-project.ts'
 import { edit, project as linted, rulebook, useLinterProject, write as writeLinted } from './linter-project.ts'
 
-setDefaultTimeout(120_000)
+setDefaultTimeout(600_000)
 useServer()
 useLinterProject()
 

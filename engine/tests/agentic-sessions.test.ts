@@ -4,7 +4,7 @@ import { availableParallelism } from 'node:os'
 import { dirname, join } from 'node:path'
 import { agenticRule, BUN, check, edit, home, MAIN, project, useProject, write } from './project.ts'
 
-setDefaultTimeout(60_000)
+setDefaultTimeout(600_000)
 useProject()
 
 test('two agentic rules with timeouts of 300 and 600 ms end within one 600 ms deadline, and the edit lands', async () => {

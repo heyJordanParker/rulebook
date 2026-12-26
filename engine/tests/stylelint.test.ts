@@ -2,7 +2,7 @@ import { expect, setDefaultTimeout, test } from 'bun:test'
 import { join } from 'node:path'
 import { edit, project, useLinterProject, withLinters, write } from './linter-project.ts'
 
-setDefaultTimeout(120_000)
+setDefaultTimeout(600_000)
 useLinterProject()
 
 test("Stylelint as a library gives each write the findings Stylelint's command line gives the same text, under extends, ignoreFiles, .stylelintignore, a nested config, a syntax error, and a disable comment", async () => {

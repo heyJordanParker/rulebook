@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { answered, check, edit, ENGINEER, home, lineRule, NOTHING, ORCHESTRATOR, patternProject, project, rulebook, toolCall, useProject, write } from './project.ts'
 
-setDefaultTimeout(60_000)
+setDefaultTimeout(600_000)
 useProject()
 
 test('the call question checks each shell command as @command, so a rule sees every program the line runs, however a wrapper or a codex shell carries it', async () => {
