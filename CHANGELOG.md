@@ -4,6 +4,8 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+## [0.21.0]
+
 ### Added
 - A script rule can read what a text draws on the cmod Board: `references` from `@cmodjs/rulebook` gives each thread, person, agent, channel, project, and time with its place, as cmod reads it.
 
