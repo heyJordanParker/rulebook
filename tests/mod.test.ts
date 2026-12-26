@@ -371,6 +371,21 @@ test('a reply that breaks a rule is refused once with the refusal, and the turn 
   expect(tested.shown.toasts.filter(({ type }) => type === 'warning')).toEqual([])
 })
 
+test('a reply that tool calls follow is still the one checked, and a turn with no reply sends none from the turn before', async () => {
+  const tested = serving({ rules: LISTING, stop: refusing }, { projectRoot: '/work' })
+  await tested.add({ type: Prompt, text: 'Ship it' })
+  await tested.add({ type: Reply, text: `Shipped ${EM_DASH} it works.` })
+  for (const callId of ['c1', 'c2']) {
+    await tested.add({ type: ToolCall, name: 'Bash', input: { command: 'bun test' }, callId })
+    await tested.add({ type: ToolResult, callId, output: '1 pass' })
+  }
+  expect(await tested.raise.beforeTurnEnd()).toEqual({ refuse: REFUSAL(`Shipped ${EM_DASH} it works.`) })
+  await tested.endTurn()
+  await tested.add({ type: Prompt, text: 'Ship the next one' })
+  expect(await tested.raise.beforeTurnEnd()).toBeUndefined()
+  expect(asked(tested, 'stop').at(-1)?.input).not.toHaveProperty('reply')
+})
+
 test('a rewrite that still breaks a rule ends the turn with its refusal in the Log and no toast, and the next turn can be refused again', async () => {
   const tested = serving({ rules: LISTING, stop: refusing })
   await tested.add({ type: Prompt, text: 'Ship it' })
