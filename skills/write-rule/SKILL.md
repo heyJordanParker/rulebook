@@ -87,8 +87,9 @@ export default defineRule({
 ```
 
 - `context.sourceCode` holds `text`, `lines`, and `ast`, the root ast-grep `SgNode`. Every `@` message but `@command` parses as Markdown.
-- A visitor named for a node kind runs on each node of that kind, never in a language that lacks it: a call is `call_expression` in TypeScript and Rust, `call` in Python, and `function_call_expression` in PHP. A name that is no node kind stops the rule.
+- A visitor named for a node kind runs on each node of that kind, never in a language that lacks it: a call is `call_expression` in TypeScript and Rust, `call` in Python, and `function_call_expression` in PHP.
 - `context` also holds `root`, `filename`, `previous`, and `call`: `tool`, `input`, `cwd`, `session`, `agentType`, `agentId`, and `transcriptPath`.
+- `references(text)` from `@cmodjs/rulebook` finds each thread, person, or time tag, also in code.
 
 IF the rule checks shell commands:
 ### Cover `@command` and visit `Command`

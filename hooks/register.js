@@ -9235,7 +9235,7 @@ function oneLine(error) {
 // node_modules/@cmodjs/core/path.js
 import { basename as basename6, dirname as dirname3, extname, isAbsolute, join, normalize, relative, resolve as resolve7 } from "./cmod-vendor.js";
 
-// ../../../../../tmp/cmod-publish-rulebook-h1xHIr/release/src/views/results.tsx
+// ../../../../../tmp/cmod-publish-rulebook-bxFtXe/release/src/views/results.tsx
 var resultsView = {
   id: "results",
   title: "rulebook",
@@ -9284,10 +9284,10 @@ function Results({ reports, failures }) {
   }, `  ${failure.rule} did not run: ${failure.reason}`)))));
 }
 
-// ../../../../../tmp/cmod-publish-rulebook-h1xHIr/release/src/state.ts
+// ../../../../../tmp/cmod-publish-rulebook-bxFtXe/release/src/state.ts
 var initialState = { memory: { run: { status: "idle" }, shown: {}, refusedTurn: undefined } };
 
-// ../../../../../tmp/cmod-publish-rulebook-h1xHIr/release/src/mod.tsx
+// ../../../../../tmp/cmod-publish-rulebook-bxFtXe/release/src/mod.tsx
 var rulebook = defineMod({
   name: "rulebook",
   state: initialState,
@@ -9325,6 +9325,7 @@ var rulebook = defineMod({
     const isOff = async () => (await environmentNow()).RULEBOOK === "0";
     let folder;
     let listing;
+    let loaded;
     let sources = [];
     let watching;
     const watch = () => {
@@ -9344,10 +9345,11 @@ var rulebook = defineMod({
       folder = from;
       const loading = asked("rules", { cwd: from }).then(listedOf);
       listing = loading;
-      loading.then((loaded) => {
-        sources = loaded.sources;
-        if (loaded.failures.length > 0)
-          mod.log(loaded.failures.join(`
+      loading.then((answer) => {
+        loaded = { from, listed: answer };
+        sources = answer.sources;
+        if (answer.failures.length > 0)
+          mod.log(answer.failures.join(`
 `), { level: "warning" });
       }, () => {
         if (listing === loading)
@@ -9355,10 +9357,21 @@ var rulebook = defineMod({
       }).then(watch);
       return loading;
     };
-    const listed = async (cwd = sessions.current.cwd) => {
+    const listedFolder = async (cwd = sessions.current.cwd) => {
       const { project } = sessions.current;
-      const from = isInside(project, cwd) || await fs.exists(project) ? project : cwd;
-      return listing !== undefined && folder === from ? listing : load(from);
+      return isInside(project, cwd) || await fs.exists(project) ? project : cwd;
+    };
+    const latest = (from) => listing !== undefined && folder === from ? listing : load(from);
+    const listed = async (cwd) => latest(await listedFolder(cwd));
+    const listedSoFar = async (cwd) => {
+      const from = await listedFolder(cwd);
+      const loading = latest(from);
+      if (loaded?.from !== from)
+        return loading;
+      loading.catch(() => {
+        return;
+      });
+      return loaded.listed;
     };
     const rulesIn = async (path, cwd) => {
       const { root, folders } = await listed(cwd);
@@ -9373,7 +9386,7 @@ var rulebook = defineMod({
       return Object.assign({}, ...answers.flatMap((answer) => isRecord(answer) && isRecord(answer.rules) ? [answer.rules] : []));
     };
     const show = async (agent, files, isNewContext, cwd) => {
-      const { root, folders } = await listed(cwd);
+      const { root, folders } = await (isNewContext ? listed(cwd) : listedSoFar(cwd));
       const shown = new Set(isNewContext ? [] : mod.state.memory.shown[agent]);
       const told = (path, covers) => {
         const unshown = rulesOf(folders, path).filter((rule) => !shown.has(rule.id) && covers(rule));
@@ -9573,7 +9586,7 @@ function isInside(folder, path) {
   return !below.startsWith("..") && !isAbsolute(below);
 }
 
-// ../../../../../tmp/cmod-publish-rulebook-h1xHIr/release/hooks/register.ts
+// ../../../../../tmp/cmod-publish-rulebook-bxFtXe/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, rulebook, options);
   registerPermissionCheck(addHook);
