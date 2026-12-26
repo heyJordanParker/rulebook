@@ -74,6 +74,12 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           npm install -g @cmodjs/cli
 
+      - name: Install the Claude Code adapter, which cmod asks to check and publish the mod
+        run: |
+          claude plugin marketplace add heyJordanParker/cmod-claude-code
+          claude plugin install cmod-claude-code@cmod-claude-code
+          cmod setup "$(claude plugin list --json | jq -r '.[] | select(.id == "cmod-claude-code@cmod-claude-code") | .installPath')"
+
       - uses: ./.github/actions/linters
 
       - name: Check the mod and test rulebook
