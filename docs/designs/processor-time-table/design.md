@@ -1,11 +1,11 @@
-# A slow check shows as slow only when it works
+# A slow check shows its work and its waits, and never the busy computer
 
 ## Request
 
 > I want to time everything in processor seconds, not clock seconds. In all proejcts.
 > <cite>Jordan, 2026-12-26</cite>
 
-"Everything" holds the table of `rulebook check --profile-rules`. Every time in it will be processor time, and no clock time stays beside it.
+"Everything" holds the table of `rulebook check --profile-rules`. Every time in it will be the check's work in processor time, plus the time it waited for something other than a processor. That is how every project counts a second now. The time a check stood in the queue for a processor goes.
 
 ## Related requests
 
@@ -45,26 +45,44 @@ The table shows clock time. Rules take turns on one thread, but a rule that wait
 
 ## Solution
 
-Each row will show the processor time of the rule's own thread, plus that of each program the rule started. While the table is on, static rules and linters run one after the other, so no row holds another's work.
+Each time in the table will be the work of a check plus its waits:
+
+- **Work** is the processor time of the rule's own thread and of each program it started.
+- **A wait** is time in which neither runs nor stands ready to run, such as while a model answers.
+
+A new column, `waited`, says how much of the total was waits. Static rules and linters will run one after the other while the table is on, so no row holds another's work.
 
 ## User's perspective
 
 - A rule that works for 100 milliseconds shows about 100, at any load.
-- A linter shows the work of its own program.
-- A rule that asks Claude shows the work of the `claude` program on this computer. The wait for the answer is not in it. A rule that asks Jev shows almost nothing.
+- A linter shows the work and the waits of its own program.
+- A rule that asks Claude or Jev shows how long the model took to answer, and `waited` holds almost all of it. It stands near the top, as today.
+- A rule that stands high with nothing under `waited` is slow by its own work. One with a high `waited` is slow by what it waits for.
 - A check with the table on can take longer to finish, because its rules and linters no longer run beside each other. A check without it runs as before.
-- The columns, their order, and the JSON fields keep their names.
+- The columns and JSON fields of today keep their names and their order.
 
 ## UX
+
+A developer finds a check slow and runs `rulebook check --profile-rules`:
+
+```text
+Rule time (4210ms in all, 3305ms of it waits)
+  total    avg    min     max  waited  count  rule
+ 3350ms  837ms  610ms  1240ms  3300ms      4  names-are-clear
+  620ms  620ms  620ms   620ms     5ms      1  bun
+  240ms   20ms    9ms    41ms     0ms     12  no-dead-links
+```
+
+The first rule waits for its model, so a faster model helps it. `bun` works, so less work helps it. No row says anything about the computer. The numbers are an example.
 
 ```diff title="UX.md"
  ## Find a slow check
 -Sees: with `--profile-rules`, a table under the findings, the slowest first, with the total, average, shortest, and longest time and the count of each rule, linter, and step.
-+Sees: with `--profile-rules`, a table under the findings, the one that works longest first, with the total, average, shortest, and longest processor time and the count of each rule, linter, and step.
++Sees: with `--profile-rules`, a table under the findings, the slowest first, with the total, average, shortest, and longest time, how much of the total it waited, and the count of each rule, linter, and step. A time is processor time plus waits, and never holds the queue for a processor.
  Goes to: stays
 ```
 
-The table's first line will read `Rule processor time (<total> in all)`, in place of `Rule execution time (<total> in all)`.
+Jordan ordered the unit. He asked for no `waited` column. Without it a developer can't tell a rule to make faster from a model that answers slowly. Jarvis reviews this project's timing fixes at Jordan's order.
 
 ## Architecture
 
@@ -73,19 +91,42 @@ The table's first line will read `Rule processor time (<total> in all)`, in plac
  └── the profile, one row for each rule, linter, and step
 -    ├── reads the clock before and after each
 -    └── a rule that waits passes its turn on
-+    ├── reads the thread's processor time before and after each, `process.threadCpuUsage()`
-+    ├── adds the processor time of each program it started with `Bun.spawn` or `Bun.spawnSync`, `resourceUsage()`
++    ├── work: the thread's `process.threadCpuUsage()` before and after each,
++    │   plus `resourceUsage()` of each program it started with `Bun.spawn` or `Bun.spawnSync`
++    ├── waits: one `ps` after another lists the state of every program, while a row is open
++    │   └── time between two looks counts when the row's thread did no work in it,
++    │       and none of its programs, or their children, is running or ready to run
 +    ├── takes away the time of a step inside it, which has its own row
 +    └── static rules and linters each finish before the next starts
 ```
 
-1. ESLint's table is the Precedent, with its columns and its order. One difference is new: ESLint reads the clock.
-2. Bun 1.5 gives both readings, in the main thread and in the server's workers.
-3. The row `rulebook: everything else` holds the rest of the check's own processor time, so the rows add up to the total.
-4. A rule that asks a model keeps running beside the others, because a check with ten of them would take ten waits. Its row counts only the program it starts.
-5. A program that a rule starts another way, such as with `Bun.$`, is in no row, because Bun gives no reading for it.
+**The fault in today's Architecture:** the profile reads the clock, which holds work, waits, and the queue in one number.
 
-**The time a check takes:** a check without the table changes nothing. A check with the table waits for its rules and linters one by one.
+1. `ps` gives the state `R` to a program that runs and to one that queues for a processor, on macOS and on Linux. So a look with no `R` is a wait at any load.
+2. The first line's total is the sum of the rows. `rulebook: everything else` holds the rest of the check's own processor time.
+3. A rule that asks a model keeps running beside the others, because a check with ten of them would take ten waits. Their waits can overlap, so the sum can be longer than the run.
+4. A program that a rule starts another way, such as with `Bun.$`, is in no work, because Bun gives no reading for it.
+5. A wait shorter than the time between two looks shows as none. A look took 160 to 250 milliseconds at a load of 330.
+
+**What was run:** three programs at once, twice, on a Mac at a load of 270 to 330:
+
+- One only waited for its input, for 64.8 and 49.0 seconds. It showed 64.3 and 48.8 of waits.
+- One only worked. It took 64.1 and 48.8 seconds on the clock for 2.4 of processor time, and showed 0 of waits.
+- A shell whose child only worked showed 0 of waits as well.
+
+**The five questions**
+
+1. One Precedent, ESLint, with its table. The unit is Jordan's.
+2. Yes, with the deviation below.
+3. It needs the work and the waits of each row, both read while it runs, and nothing stored.
+4. Yes. Every row already opens and closes in one place, the profile.
+5. Yes. The one call stays `rulebook check --profile-rules`.
+
+**No check is added:** nothing refuses an agent anything.
+
+**The time a check takes:** a check without the table changes nothing, and starts no `ps`. A check with the table waits for its rules and linters one by one, and each look costs 44 milliseconds of processor time, in no row.
+
+**Decisions:** none. The shared Decision that work is timed in processor seconds plus waits is dotfiles'.
 
 ## rulebook, `engine/src`
 
@@ -155,7 +196,7 @@ No line changes. The one it delivers is "A developer can see how long each check
 ESLint. Its Precedent.md gains one line:
 
 ```diff
-+- Deviation: the table of slow rules shows processor time <- A developer can see how long each check takes.
++- Deviation: the table of slow rules shows processor time and waits, where ESLint reads the clock <- A developer can see how long each check takes.
 ```
 
 ### API
@@ -170,7 +211,7 @@ ESLint. Its Precedent.md gains one line:
  - `/rulebook:write-rule`: the steps an agent follows to write a rule.
 ```
 
-No call changes. `rulebook check --profile-rules --reporter=json` keeps its fields, and each holds processor milliseconds.
+No call changes. `rulebook check --profile-rules --reporter=json` keeps its fields, now in milliseconds of work plus waits. The profile and each of its rows gain `waited`, in milliseconds.
 
 ### Depends on
 
@@ -178,6 +219,8 @@ cmod, as today, and Bun 1.5, which rulebook carries.
 
 ## Related work
 
+- Decisions: [0009](../../architecture/decisions/0009-rulebook-runs-one-process.md) stays. The looks run only while the table is on.
+- Other projects: dotfiles gives every project the one way to count a second, work plus waits. This design follows it.
 - Designs: [Check times](../check-times/design.md) keeps no history of these times, and this one keeps none either.
 - A Proposal for one list of slow rules across every run holds this same change to the table. Whichever is built first, the other finds it done.
 
@@ -187,7 +230,9 @@ none
 
 ## Verification
 
-- A rule that works for 100 milliseconds and then waits 300 for a program that sleeps shows 100 to 200, and today over 400.
+- A rule that works for 100 milliseconds shows 100 to 200 and no wait, while other programs keep every processor busy. Today it shows over 400.
+- A rule whose program waits for an input the test holds back shows that wait under `waited`, within one look.
+- A rule that asks Jev, from a test server that answers late, stands above a rule that only works for less time.
 - A linter program that works for 200 milliseconds shows at least that, and a rule beside it does not.
 - The rows add up to the total, in a fresh run and through the server.
 
@@ -198,4 +243,5 @@ none
 
 ## Revisions
 
+2. Waits count, in the total and in a column of their own. Revision 1 showed work only, so a rule that waits for a model fell to the bottom of the table, and the Capability was lost for it.
 1. The first design.
