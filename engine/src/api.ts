@@ -1,5 +1,7 @@
 import type { SgNode } from '@ast-grep/napi'
 
+export { references, type FoundReference, type ReferenceKind } from '@cmodjs/core/mod.js'
+
 export type Severity = 'error' | 'warn' | 'ask' | 'shadow'
 
 export type Runs = 'always' | 'manual'
