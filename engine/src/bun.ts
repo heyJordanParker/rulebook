@@ -51,13 +51,14 @@ export async function bunFolder(program: Program, folder: string, root: string, 
   return [...linted, ...withoutKnownUnused(checked.flat().filter(({ file }) => !unparsed.has(file)), linted), ...formatted]
 }
 
+// loopFindings alone looks for loops, because Bun follows every import of a text on stdin and then misses the loop that text closes.
 async function lintOfText(program: Program, folder: string, root: string, file: string, text: string, timeout: number): Promise<readonly LinterFinding[]> {
   if (isIgnored(file, root, 'lint')) return []
   const [{ stdout }, loops] = await Promise.all([
-    run(program, ['lint', '--no-script', '--no-type-aware', '--no-warn-ignored', '--stdin', `--stdin-filename=${file}`, '--format', 'json'], folder, text, timeout, [0, 1]),
+    run(program, ['lint', '--no-script', '--no-type-aware', '--no-warn-ignored', '--rule', 'import/no-cycle: off', '--stdin', `--stdin-filename=${file}`, '--format', 'json'], folder, text, timeout, [0, 1]),
     loopFindings(program, folder, root, file, text, timeout),
   ])
-  return [...lintFindings(folder, root, stdout).filter(({ rule }) => !isLoop(rule)), ...loops].map((finding) => ({ ...finding, file }))
+  return [...lintFindings(folder, root, stdout), ...loops].map((finding) => ({ ...finding, file }))
 }
 
 async function loopFindings(program: Program, folder: string, root: string, file: string, text: string, timeout: number): Promise<readonly LinterFinding[]> {

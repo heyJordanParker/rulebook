@@ -87,6 +87,13 @@ test('a write that closes an import loop is refused, and one that loops only thr
   expect(await rulesOf(project, 'src/customer.ts', "import type { order } from './order'\n\nexport const customer = (made: typeof order): unknown => made\n")).toEqual([])
 })
 
+test('a comment that allows an import loop is not reported as unused', async () => {
+  setUp(project)
+  write(join(project, 'bunfig.toml'), '[lint]\nreportUnusedDisableDirectives = "error"\n\n[lint.rules]\n"import/no-cycle" = "error"\n')
+  write(join(project, 'src/order.ts'), "import { customer } from './customer'\n\nexport const order = () => customer\n")
+  expect(await rulesOf(project, 'src/customer.ts', "// eslint-disable-next-line import/no-cycle\nimport { order } from './order'\n\nexport const customer = (): unknown => order\n")).toEqual([])
+})
+
 test('an unformatted write gets one finding that names what to change, and CSS and JSON are checked when bunfig.toml has a [fmt] section', async () => {
   setUp(project)
   const { findings } = await answerTo(project, 'src/app.ts', 'export const a = 1;\nexport const b = 2;\n')

@@ -7,6 +7,10 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 ### Changed
 - `biome`, `oxlint`, and `tsc` are no longer linters rulebook runs. A config that lists one fails and names `bun`, which checks types, mistakes, and format in their place and comes with rulebook. rulebook now leaves one process of its own running, however many projects are open.
 - An agent's turn ends sooner. rulebook asks cmod for the session's last two messages to find the reply it checks, and reads the whole turn only when neither is a reply.
+- A write in a project whose `bunfig.toml` turns on `import/no-cycle` takes less processor time, because rulebook looks for an import loop once in place of twice.
+
+### Fixed
+- A comment that allows an import loop, such as `// eslint-disable-next-line import/no-cycle`, no longer gets the write refused as an unused comment.
 
 ## [0.19.7]
 
