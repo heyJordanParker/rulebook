@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { listPrograms, readPrograms, threadTime } from './program.ts'
 import type { CheckOutput } from './report.ts'
 
 type Row = { readonly rule: string; readonly count: number; readonly total: number; readonly waited: number; readonly min: number; readonly max: number }
@@ -146,12 +147,10 @@ class Profiler {
 
   async #look(): Promise<void> {
     while ([...this.#open].some((span) => span.isWatched)) {
-      const program = this.#uncounted(() => startProgram(['ps', '-A', '-o', 'pid=,ppid=,state='], { stdout: 'pipe', stderr: 'pipe' }))
-      const [listed, error, code] = await Promise.all([new Response(program.stdout).text(), new Response(program.stderr).text(), program.exited])
-      if (code !== 0) throw new Error(`--profile-rules reads what a check waits for from ps, and ps exited ${code}: ${error.trim()}`)
+      const listed = await this.#uncounted(listPrograms)
       await new Promise((resolve) => setImmediate(resolve))
       this.#uncounted(() => {
-        const isBusy = busyPrograms(listed)
+        const { isBusy } = readPrograms(listed)
         for (const span of this.#open) span.look(isBusy)
       })
       await Bun.sleep(LOOK_EVERY_MS)
@@ -236,27 +235,6 @@ export async function profiled(isJson: boolean, check: () => Promise<CheckOutput
   const { output, exitCode } = await profiler.run(check)
   const profile = await profiler.profile()
   return { output: isJson ? JSON.stringify({ ...JSON.parse(output), profile }) : [...(output === '' ? [] : [output]), table(profile)].join('\n\n'), exitCode }
-}
-
-function threadTime(): number {
-  const { user, system } = process.threadCpuUsage()
-  return (user + system) / 1000
-}
-
-// ps gives the state R to a program that runs and to one that queues for a processor.
-function busyPrograms(listed: string): (pid: number) => boolean {
-  const states = new Map<number, string>()
-  const children = new Map<number, number[]>()
-  for (const line of listed.split('\n')) {
-    const [pid = '', parent = '', state] = line.trim().split(/\s+/)
-    if (state === undefined) continue
-    states.set(Number(pid), state)
-    const siblings = children.get(Number(parent))
-    if (siblings === undefined) children.set(Number(parent), [Number(pid)])
-    else siblings.push(Number(pid))
-  }
-  const isBusy = (pid: number): boolean => states.get(pid)?.startsWith('R') !== false || (children.get(pid) ?? []).some(isBusy)
-  return isBusy
 }
 
 function sum(times: readonly number[]): number {

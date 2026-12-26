@@ -7,7 +7,7 @@ import type { Level } from './rules.ts'
 import { existingFolder, isStrings } from './config.ts'
 import { bunFolder, bunProgram, bunText, isBunConfig } from './bun.ts'
 import { DATA, SCRIPTS } from './imports.ts'
-import { oneLine, run, within, type Program } from './program.ts'
+import { oneLine, run, runHere, type Program } from './program.ts'
 import { timed } from './profile.ts'
 
 export type LinterFinding = { readonly file: string; readonly line: number; readonly level: Level; readonly rule: string; readonly message: string }
@@ -80,7 +80,7 @@ export const LINTERS: Readonly<Record<LinterName, Linter>> = {
     program: 'stylelint',
     lintText: async (program, folder, file, text, timeout) => {
       const { default: stylelint } = (await import(Bun.resolveSync('stylelint', dirname(program.path)))) as typeof import('stylelint')
-      return stylelintWarnings((await within(stylelint.lint({ code: text, codeFilename: file, cwd: folder }), timeout)).results)
+      return stylelintWarnings((await runHere(() => stylelint.lint({ code: text, codeFilename: file, cwd: folder }), timeout)).results)
     },
     lintFolder: async (program, folder, _files, timeout) => stylelintFindings(await run(program, ['**/*.css', '--formatter', 'json', '--allow-empty-input'], folder, undefined, timeout, [0, 2])),
   },
