@@ -68,17 +68,7 @@ jobs:
           echo "ZIG_LOCAL_CACHE_DIR=$RUNNER_TEMP/zig-cache" >> "$GITHUB_ENV"
           cargo install --locked cargo-zigbuild
 
-      - name: Install Claude Code and cmod, which check and publish the mod
-        run: |
-          curl -fsSL https://claude.ai/install.sh | bash -s latest
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          npm install -g @cmodjs/cli
-
-      - name: Install the Claude Code adapter, which cmod asks to check and publish the mod
-        run: |
-          claude plugin marketplace add heyJordanParker/cmod-claude-code
-          claude plugin install cmod-claude-code@cmod-claude-code
-          cmod setup "$(claude plugin list --json | jq -r '.[] | select(.id == "cmod-claude-code@cmod-claude-code") | .installPath')"
+      - uses: ./.github/actions/cmod
 
       - uses: ./.github/actions/linters
 
