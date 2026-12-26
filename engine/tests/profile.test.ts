@@ -63,9 +63,9 @@ function heldBack(rules: readonly string[]): string {
   for (const name of rules) workingRule(name, 200, `appendFileSync(${JSON.stringify(ended)}, 'ended\\n')`)
   program('ps', `if [ "$(wc -l < '${ended}')" -ge ${rules.length} ]; then
   echo look >> '${looks}'
-  if [ "$(wc -l < '${looks}')" -eq 4 ]; then (echo go > '${held}') > /dev/null 2>&1 & fi
 fi
-exec /bin/ps "$@"`)
+/bin/ps "$@"
+if [ "$(wc -l < '${looks}')" -eq 4 ]; then echo go > '${held}'; fi`)
   return held
 }
 
