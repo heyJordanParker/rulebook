@@ -4,6 +4,8 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+## [0.21.1]
+
 ### Fixed
 - An agent can add an import, a constant, or a function in one edit and use it in the next. Before, a `tsconfig.json` with `noUnusedLocals` refused the first edit with `bun/TS6133`, and the other order was refused for the missing name. A missing name is still refused.
 - A commit that leaves a name unused is refused wherever `tsconfig.json` forbids it. Before, it passed when a lint rule only warned of the same name.
