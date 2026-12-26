@@ -118,6 +118,7 @@ test('rulebook check --profile-rules times one write', () => {
 test('a rule that works for 100 ms shows 100 ms and no wait while other programs keep every processor busy', async () => {
   config(['app/slow'])
   workingRule('slow', 100)
+  await profileOf()
   const others = Array.from({ length: availableParallelism() * 2 }, () => Bun.spawn(['/bin/sh', '-c', 'while :; do :; done']))
   try {
     const { total, waited } = rowOf(await profileOf(), 'app/slow')

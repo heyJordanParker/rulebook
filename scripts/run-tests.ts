@@ -1,7 +1,6 @@
 // Runs the tests of the files it is given, or of every file, with one short limit for each test.
 // A test the limit stopped runs once more with a longer one, because a busy computer also stops a correct test.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 export type Limits = { first: number; second: number }
@@ -26,11 +25,12 @@ function readReport(xml: string): Test[] {
 }
 
 async function run(folder: string, limit: number, args: string[]): Promise<Run> {
-  const home = mkdtempSync(join(tmpdir(), 'run-tests-'))
+  // Bun lists every folder above a file it loads, and agents leave 200,000 entries in a Mac's own temporary folder.
+  const home = mkdtempSync('/tmp/run-tests-')
   const report = join(home, 'report.xml')
   try {
     const command = [process.execPath, 'test', '--parallel', `--timeout=${limit * 1000}`, '--reporter=junit', `--reporter-outfile=${report}`, ...args]
-    const exit = await Bun.spawn(command, { cwd: folder, env: { ...process.env, TEST_LIMIT_SECONDS: String(limit) }, stdio: ['ignore', 'inherit', 'inherit'] }).exited
+    const exit = await Bun.spawn(command, { cwd: folder, env: { ...process.env, TMPDIR: home, TEST_LIMIT_SECONDS: String(limit) }, stdio: ['ignore', 'inherit', 'inherit'] }).exited
     return { passed: exit === 0, tests: readReport(readFileSync(report, 'utf8')) }
   } finally {
     rmSync(home, { recursive: true, force: true })
