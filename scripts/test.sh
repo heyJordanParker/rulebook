@@ -5,6 +5,13 @@
 cd "$(dirname "$0")/.." || exit 1
 
 suite() {
+  # A new worktree starts from the root checkout's build, because building every crate again works for 42 processor seconds.
+  local built
+  built="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/cli/.target/debug"
+  if [ ! -d cli/.target/debug ] && [ -d "$built" ]; then
+    mkdir -p cli/.target && cp -cR "$built" cli/.target/debug
+  fi
+
   bun run --cwd engine check &
   local types=$!
   (cd cli && cargo clippy --quiet --locked --all-targets -- -D warnings && cargo test --quiet --locked) &
