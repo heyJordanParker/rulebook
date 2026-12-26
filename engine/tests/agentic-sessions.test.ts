@@ -1,8 +1,7 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
 import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { watch } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { agenticRule, BUN, check, edit, home, MAIN, project, useProject, write } from './project.ts'
 
 setDefaultTimeout(60_000)
@@ -73,9 +72,8 @@ test('two projects checked at once run no more agentic sessions together than ha
 test('a check killed while its sessions run frees their slots, and another check still answers for every file', async () => {
   agenticRule('require-true-facts', 'runs: manual')
   const { claude, log } = loggingClaude(0.4)
-  const changes = watch(home)
   const killed = startCheck(agenticProject('one'), claude)
-  for await (const { filename } of changes) if (filename === basename(log)) break
+  await Bun.spawn(['/bin/sh', '-c', `until [ -s '${log}' ]; do sleep 0.1; done`]).exited
   const other = startCheck(agenticProject('two'), claude)
   killed.kill('SIGKILL')
   expect(await new Response(other.stdout).text()).toEndWith(`${SLOTS} errors, 0 warnings in ${SLOTS} files\n`)
