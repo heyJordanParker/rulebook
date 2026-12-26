@@ -5,6 +5,8 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 ## [Unreleased]
 
 ### Fixed
+- An agent can add an import, a constant, or a function in one edit and use it in the next. Before, a `tsconfig.json` with `noUnusedLocals` refused the first edit with `bun/TS6133`, and the other order was refused for the missing name. A missing name is still refused.
+- A commit that leaves a name unused is refused wherever `tsconfig.json` forbids it. Before, it passed when a lint rule only warned of the same name.
 - A changed rule no longer slows the next write down in a project with many files. rulebook lists the project's rules and checks the write without looking for its untracked files again. In a project of 62,000 files that took 0.6 seconds for the rules, and 0.9 to 1.4 more for a Markdown file. Each now takes about 0.1.
 - A commit check works for less, and stays fast as a commit grows. rulebook reads all of a commit's files with one git program, where it started two for each file. A commit of ten files works for about 0.3 seconds where it took 0.5, and one of 65 files for 0.5 where it took 1.8.
 - A commit that adds or moves a submodule is checked. Before, the check failed with `git show` and `bad object`, so the commit hook refused the commit.
