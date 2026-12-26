@@ -33,7 +33,7 @@ export async function bunText(program: Program, folder: string, root: string, fi
   const [linted, checked] = await Promise.allSettled([lintOfText(program, folder, root, file, text, timeout), typesOfText(program, root, file, text, timeout)])
   if (linted.status === 'rejected') throw linted.reason
   if (linted.value.some(({ rule }) => rule === 'bun/syntax')) return linted.value
-  if (checked.status === 'fulfilled') return [...linted.value, ...withoutKnownUnused(checked.value, linted.value).map((finding) => (isUnused(finding) ? { ...finding, level: 'warning' as const } : finding))]
+  if (checked.status === 'fulfilled') return [...linted.value, ...withoutKnownUnused(checked.value, linted.value)]
   if (linted.value.some(({ level }) => level === 'error')) return linted.value
   throw checked.reason
 }
@@ -48,8 +48,7 @@ export async function bunFolder(program: Program, folder: string, root: string, 
     formatOfFiles(program, folder, root, data, timeout),
   ])
   const unparsed = new Set(linted.flatMap(({ file, rule }) => (rule === 'bun/syntax' ? [file] : [])))
-  const types = checked.flat().filter(({ file }) => !unparsed.has(file))
-  return [...withoutKnownUnused(linted, types), ...types, ...formatted]
+  return [...linted, ...withoutKnownUnused(checked.flat().filter(({ file }) => !unparsed.has(file)), linted), ...formatted]
 }
 
 // loopFindings alone looks for loops, because Bun follows every import of a text on stdin and then misses the loop that text closes.
@@ -122,13 +121,9 @@ function formatFinding(file: string, changes: readonly { readonly line: number; 
   return { file, line: inOrder[0]?.line ?? 1, level: 'error', rule: 'bun/format', message: `Format the file as Bun does. ${named.join(', ')}${rest === 0 ? '' : `, and ${rest} more`}.` }
 }
 
-function withoutKnownUnused(findings: readonly LinterFinding[], known: readonly LinterFinding[]): readonly LinterFinding[] {
-  const lines = new Set(known.filter(isUnused).map(({ file, line }) => `${file}:${line}`))
-  return findings.filter((finding) => !(isUnused(finding) && lines.has(`${finding.file}:${finding.line}`)))
-}
-
-function isUnused({ rule }: LinterFinding): boolean {
-  return rule.endsWith('no-unused-vars') || UNUSED_CODES.includes(rule.slice('bun/'.length))
+function withoutKnownUnused(types: readonly LinterFinding[], linted: readonly LinterFinding[]): readonly LinterFinding[] {
+  const known = new Set(linted.flatMap(({ file, line, rule }) => (rule.endsWith('no-unused-vars') ? [`${file}:${line}`] : [])))
+  return types.filter(({ file, line, rule }) => !(UNUSED_CODES.includes(rule.slice('bun/'.length)) && known.has(`${file}:${line}`)))
 }
 
 function typesFolder(file: string, root: string, which: 'nearest' | 'outermost'): string | undefined {
