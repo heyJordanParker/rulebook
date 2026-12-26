@@ -15,26 +15,53 @@ const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 export async function checkStaged(root: string, skip: readonly string[]): Promise<CommitReport> {
   const unloaded = new Set<string>()
-  const staged = await gitPaths(root, ['diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR'])
-  const deleted = await gitPaths(root, ['diff', '--cached', '--name-only', '-z', '--no-renames', '--diff-filter=D'])
-  const renamed = await renamedFrom(root)
-  const checked = await Promise.all(staged.map(async (path) => {
-    const text = await git(root, ['show', `:${path}`])
-    if (text.slice(0, 8000).includes('\0')) return undefined
+  const changes = await stagedChanges(root)
+  const staged = changes.filter(({ status }) => 'ACMR'.includes(status))
+  const renamed = new Map(staged.flatMap(({ status, path, from }) => (status === 'R' ? [[path, from] as const] : [])))
+  const left = changes.flatMap(({ status, from }) => ('DR'.includes(status) ? [from] : []))
+  const texts = await blobs(root, staged.flatMap(({ status, before, after }) => (status === 'C' ? [after] : [before, after])))
+  const checked = await Promise.all(staged.map(async ({ status, path, before, after }) => {
+    const text = texts.get(after)
+    if (text === undefined || text.slice(0, 8000).includes('\0')) return undefined
     const file = join(root, path)
     const settings = await loadSettings(dirname(file), root)
     const { rules, failures } = await loadRules(settings)
     for (const failure of failures) unloaded.add(failure)
-    return checkFile(settings, rules, file, text, { scope: 'commit', previous: await committed(root, renamed.get(path) ?? path), imported: () => loadImportedFiles(root), skip })
+    return checkFile(settings, rules, file, text, { scope: 'commit', previous: status === 'C' ? undefined : texts.get(before), imported: () => loadImportedFiles(root), skip })
   }))
   const reports = checked.filter((report) => report !== undefined)
-  const linters = new Set((await Promise.all([...staged, ...deleted].map((path) => lintersCovering(root, path)))).flat().filter((name) => !isSkipped(skip, name)))
+  const linters = new Set((await Promise.all([...staged.map(({ path }) => path), ...left].map((path) => lintersCovering(root, path)))).flat().filter((name) => !isSkipped(skip, name)))
   return { reports: linters.size === 0 ? reports : withAddedErrors(reports, await addedErrors(root, linters, renamed)), failures: [...unloaded] }
 }
 
-async function renamedFrom(root: string): Promise<ReadonlyMap<string, string>> {
-  const fields = await gitPaths(root, ['diff', '--cached', '-z', '--name-status', '--diff-filter=R'])
-  return new Map(fields.flatMap((field, index) => (index % 3 === 2 ? [[field, fields[index - 1] ?? field] as const] : [])))
+type StagedChange = { readonly status: string; readonly before: string; readonly after: string; readonly from: string; readonly path: string }
+
+async function stagedChanges(root: string): Promise<readonly StagedChange[]> {
+  const fields = await gitPaths(root, ['diff', '--cached', '--raw', '--no-abbrev', '-z'])
+  const changes: StagedChange[] = []
+  while (fields.length > 0) {
+    const [, , before = '', after = '', status = ''] = (fields.shift() ?? '').split(' ')
+    const from = fields.shift() ?? ''
+    changes.push({ status: status.charAt(0), before, after, from, path: 'CR'.includes(status.charAt(0)) ? (fields.shift() ?? '') : from })
+  }
+  return changes
+}
+
+async function blobs(root: string, ids: readonly string[]): Promise<ReadonlyMap<string, string>> {
+  const run = Bun.spawn(['git', 'cat-file', '--batch'], { cwd: root, stdin: new Blob([[...new Set(ids)].map((id) => `${id}\n`).join('')]), stdout: 'pipe', stderr: 'pipe' })
+  const [output, error, code] = await Promise.all([new Response(run.stdout).bytes(), new Response(run.stderr).text(), run.exited])
+  if (code !== 0) throw new Error(`git cat-file --batch failed: ${error.trim()}`)
+  const texts = new Map<string, string>()
+  const decoder = new TextDecoder()
+  for (let at = 0; at < output.length; ) {
+    const end = output.indexOf(10, at)
+    const [id = '', type, size] = decoder.decode(output.subarray(at, end)).split(' ')
+    at = end + 1
+    if (type === 'missing') continue
+    if (type === 'blob') texts.set(id, decoder.decode(output.subarray(at, at + Number(size))))
+    at += Number(size) + 1
+  }
+  return texts
 }
 
 async function lintersCovering(root: string, path: string): Promise<readonly LinterName[]> {
@@ -166,18 +193,12 @@ function withAddedErrors(reports: readonly FileReport[], added: readonly FileRep
   return [...merged.values()]
 }
 
-async function committed(root: string, path: string): Promise<string | undefined> {
-  const show = Bun.spawn(['git', 'show', `HEAD:${path}`], { cwd: root, stdout: 'pipe', stderr: 'ignore' })
-  const [text, code] = await Promise.all([new Response(show.stdout).text(), show.exited])
-  return code === 0 ? text : undefined
-}
-
 async function hasHead(root: string): Promise<boolean> {
   const head = Bun.spawn(['git', 'rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: root, stdout: 'ignore', stderr: 'ignore' })
   return (await head.exited) === 0
 }
 
-async function gitPaths(root: string, args: readonly string[]): Promise<readonly string[]> {
+async function gitPaths(root: string, args: readonly string[]): Promise<string[]> {
   return (await git(root, args)).split('\0').filter((path) => path !== '')
 }
 
