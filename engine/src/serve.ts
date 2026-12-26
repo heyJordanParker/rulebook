@@ -17,6 +17,7 @@ type Project = {
   readonly startedAt: number
   readonly watched: Map<string, boolean>
   readonly asking: Map<number, PromiseWithResolvers<unknown>>
+  untracked: readonly string[] | undefined
   isRetired: boolean
   idle: Timer | undefined
 }
@@ -49,11 +50,12 @@ export async function serve({ socket = join(tmpdir(), `rulebook-${process.pid}.s
     stop(project)
   }
 
-  const started = (key: string, root: string, environment: Environment): Project => {
+  const started = (key: string, root: string, environment: Environment, untracked: readonly string[] | undefined): Project => {
     const env = { ...Object.fromEntries(Object.entries(process.env).flatMap(([name, value]) => (value === undefined || ENVIRONMENT.includes(name) ? [] : [[name, value]]))), ...environment }
-    const project: Project = { worker: new Worker(WORKER, { env }), startedAt: Date.now(), watched: new Map(), asking: new Map(), isRetired: false, idle: undefined }
+    const project: Project = { worker: new Worker(WORKER, { env }), startedAt: Date.now(), watched: new Map(), asking: new Map(), untracked, isRetired: false, idle: undefined }
     project.worker.onmessage = ({ data }: MessageEvent<Answered>) => {
       for (const path of data.watched) if (!project.watched.has(path)) project.watched.set(path, statSync(path, { throwIfNoEntry: false }) !== undefined)
+      project.untracked = data.untracked ?? project.untracked
       const asked = project.asking.get(data.id)
       project.asking.delete(data.id)
       if ('error' in data) asked?.reject(new Error(data.error))
@@ -71,7 +73,7 @@ export async function serve({ socket = join(tmpdir(), `rulebook-${process.pid}.s
     const known = projects.get(key)
     if (known !== undefined && !isStale(known)) return known
     if (known !== undefined) stop(known)
-    const project = started(key, root, environment)
+    const project = started(key, root, environment, known === undefined || hasNewFile(known) ? undefined : known.untracked)
     projects.set(key, project)
     return project
   }
@@ -91,7 +93,7 @@ export async function serve({ socket = join(tmpdir(), `rulebook-${process.pid}.s
     const asked = Promise.withResolvers<unknown>()
     project.asking.set(lastId, asked)
     clearTimeout(project.idle)
-    project.worker.postMessage({ id: lastId, question, input, root } satisfies Asked)
+    project.worker.postMessage({ id: lastId, question, input, root, untracked: project.untracked } satisfies Asked)
     return asked.promise
   }
 
@@ -133,6 +135,11 @@ function isStale({ watched, startedAt }: Project): boolean {
     if ((stats !== undefined) !== existed || (stats !== undefined && stats.ctimeMs >= startedAt)) return true
   }
   return false
+}
+
+// A changed file leaves the project's untracked files as they were. One that appeared does not.
+function hasNewFile({ watched }: Project): boolean {
+  return [...watched].some(([path, existed]) => !existed && statSync(path, { throwIfNoEntry: false }) !== undefined)
 }
 
 function environmentOf(sent: unknown): Environment {

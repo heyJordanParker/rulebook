@@ -92,11 +92,30 @@ test('edits to an existing file list the project files once per worker, and a CL
   const edited = { tool_name: 'Edit', tool_input: { file_path: notes, old_string: 'A note.', new_string: `A note ${EM_DASH} edited.` }, cwd: project }
   expect(await ask('call', edited)).toEqual({ status: 200, answer: { failures: [], findings: [] } })
   expect(await ask('call', edited)).toEqual({ status: 200, answer: { failures: [], findings: [] } })
-  expect((await Bun.file(log).text()).trim().split('\n').filter((call) => call.startsWith('ls-files'))).toHaveLength(1)
+  expect((await Bun.file(log).text()).trim().split('\n').filter((call) => call.startsWith('ls-files') && call.includes('--others'))).toHaveLength(1)
 
   expect(await ask('call', written(join(project, 'docs', 'CLAUDE.md'), '@notes.md\n'))).toEqual({ status: 200, answer: { failures: [], findings: [] } })
   write(join(project, 'docs', 'CLAUDE.md'), '@notes.md\n')
   expect(await ask('call', edited)).toMatchObject({ status: 200, answer: { refuse: expect.stringContaining('Edit to docs/notes.md refused.') } })
+})
+
+test('a changed rule is followed by no new search for untracked files, and a tracked CLAUDE.md or config that git brings in counts at once', async () => {
+  const log = join(home, 'git-calls')
+  const git = write(join(home, 'bin', 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${Bun.which('git')}' "$@"\n`)
+  Bun.spawnSync(['chmod', '755', git])
+  environment.PATH = `${dirname(git)}:${environment.PATH}`
+  await restartServer()
+  const notes = write(join(project, 'docs', 'notes.md'), 'A note.\n')
+  const edited = { tool_name: 'Edit', tool_input: { file_path: notes, old_string: 'A note.', new_string: `A note ${EM_DASH} edited.` }, cwd: project }
+  expect(await ask('call', edited)).toEqual({ status: 200, answer: { failures: [], findings: [] } })
+  write(join(project, 'other', 'CLAUDE.md'), '@../docs/notes.md\n')
+  Bun.spawnSync(['git', 'add', 'other/CLAUDE.md'], { cwd: project })
+  write(join(home, 'config', 'rulebook', 'rules', 'block-em-dashes.ts'), EM_DASH_RULE.replace('Split the sentence at the em dash.', 'Write two sentences.'))
+  expect(await ask('call', edited)).toMatchObject({ status: 200, answer: { refuse: expect.stringContaining('Write two sentences.') } })
+  write(join(project, 'third', 'rulebook.config.ts'), 'export default {}\n')
+  Bun.spawnSync(['git', 'add', 'third/rulebook.config.ts'], { cwd: project })
+  expect(await ask('rules', { cwd: project })).toMatchObject({ status: 200, answer: { folders: [{ path: '' }, { path: 'third' }] } })
+  expect((await Bun.file(log).text()).trim().split('\n').filter((call) => call.includes('--others'))).toHaveLength(1)
 })
 
 test("a CLAUDE.md that a checked write creates brings its imports in, even when another session's check runs before the write lands", async () => {

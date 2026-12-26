@@ -1,13 +1,14 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { isPrompt } from './check.ts'
 import { claudeJsonFile, importedFile, isClaudeMd, isMarkdown, isRulesFolder, readClaudeMd, userMemoryPaths } from './claude-md.ts'
-import { isInside, isRecord, loadSettings, type Settings } from './config.ts'
+import { CONFIG_FILE, isInside, isRecord, loadSettings, type Settings } from './config.ts'
 
 const IMPORT_HOPS = 4
 
 const loadedImports = new Map<string, Promise<ReadonlySet<string>>>()
 const importPaths = new Set<string>()
+const untrackedFiles = new Map<string, readonly string[]>()
 
 export function importSources(): readonly string[] {
   return [...importPaths]
@@ -21,11 +22,47 @@ export function loadImportedFiles(root: string): Promise<ReadonlySet<string>> {
   const known = loadedImports.get(root)
   if (known !== undefined) return known
   const imported = loadSettings(root, root).then(async (settings) => {
-    const candidates = projectFiles(settings, await listedFiles(root)).filter((file) => isClaudeMd(file) || isRulesLink(file))
-    return importedFiles(root, await filesBySettings(root, candidates))
+    return importedFiles(root, await filesBySettings(root, await memoryFiles(settings)))
   })
   loadedImports.set(root, imported)
   return imported
+}
+
+export function knownUntracked(root: string): readonly string[] | undefined {
+  return untrackedFiles.get(root)
+}
+
+/** Gives a new worker what its predecessor found, because git walks the whole project for untracked files. */
+export function knowUntracked(root: string, files: readonly string[]): void {
+  if (!untrackedFiles.has(root)) untrackedFiles.set(root, files)
+}
+
+export async function configFolders(root: string): Promise<readonly string[]> {
+  return ((await setupFiles(root)) ?? []).filter((file) => basename(file) === CONFIG_FILE && dirname(file) !== root).map((file) => relative(root, dirname(file)))
+}
+
+async function memoryFiles(settings: Settings): Promise<readonly string[]> {
+  return ((await setupFiles(settings.root)) ?? projectFiles(settings, undefined)).filter(isMemory)
+}
+
+function isMemory(file: string): boolean {
+  return isClaudeMd(file) || isRulesLink(file)
+}
+
+// The project's configs, CLAUDE.md files, and links to a rules folder. git knows which tracked files are plain, so only the others are looked up on disk.
+async function setupFiles(root: string): Promise<readonly string[] | undefined> {
+  const isSetup = (file: string, isPlain: boolean): boolean => basename(file) === CONFIG_FILE || isClaudeMd(file) || (!isPlain && isRulesLink(file))
+  const [tracked, untracked] = await Promise.all([
+    listed(root, '--stage'),
+    untrackedFiles.get(root) ?? listed(root, '--others', '--exclude-standard').then((paths) => paths?.map((path) => join(root, path)).filter((file) => isSetup(file, false))),
+  ])
+  if (tracked === undefined || untracked === undefined) return undefined
+  untrackedFiles.set(root, untracked)
+  const found = tracked.flatMap((entry) => {
+    const file = join(root, entry.slice(entry.indexOf('\t') + 1))
+    return isSetup(file, entry.startsWith('100')) ? [file] : []
+  })
+  return [...new Set([...found, ...untracked.filter((file) => existsSync(file))])].sort()
 }
 
 export async function filesBySettings(root: string, files: readonly string[]): Promise<ReadonlyMap<Settings, readonly string[]>> {
@@ -81,10 +118,14 @@ export function ruleTestFiles(settings: Settings): readonly string[] {
   return [...new Set(ruleTests.map((file) => realpathSync(file)))].filter((file) => isInside(settings.root, file)).sort()
 }
 
-export async function listedFiles(folder: string): Promise<readonly string[] | undefined> {
-  const git = Bun.spawn(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--full-name', '--', ':/'], { cwd: folder, stdout: 'pipe', stderr: 'ignore' })
-  const [listed, exitCode] = await Promise.all([new Response(git.stdout).text(), git.exited])
-  return exitCode === 0 ? listed.split('\0').filter((path) => path !== '') : undefined
+export function listedFiles(folder: string): Promise<readonly string[] | undefined> {
+  return listed(folder, '--cached', '--others', '--exclude-standard')
+}
+
+async function listed(folder: string, ...which: readonly string[]): Promise<readonly string[] | undefined> {
+  const git = Bun.spawn(['git', 'ls-files', ...which, '-z', '--full-name', '--', ':/'], { cwd: folder, stdout: 'pipe', stderr: 'ignore' })
+  const [paths, exitCode] = await Promise.all([new Response(git.stdout).text(), git.exited])
+  return exitCode === 0 ? paths.split('\0').filter((path) => path !== '') : undefined
 }
 
 export function projectFiles(settings: Settings, listed: readonly string[] | undefined): readonly string[] {

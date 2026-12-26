@@ -3,7 +3,7 @@ import { statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { claudeConfigFolder, userMemoryPaths } from './claude-md.ts'
 import { settingsSources } from './config.ts'
-import { importSources } from './files.ts'
+import { importSources, knownUntracked, knowUntracked } from './files.ts'
 import { linterConfigs } from './linters.ts'
 import { answer, type Question } from './questions.ts'
 import { collectTrees } from './rules.ts'
@@ -13,14 +13,15 @@ declare const self: Worker
 
 deleteStaleTypes()
 
-export type Asked = { readonly id: number; readonly question: Question; readonly input: unknown; readonly root: string }
+export type Asked = { readonly id: number; readonly question: Question; readonly input: unknown; readonly root: string; readonly untracked: readonly string[] | undefined }
 
-export type Answered = { readonly id: number; readonly watched: readonly string[] } & ({ readonly answer: unknown } | { readonly error: string })
+export type Answered = { readonly id: number; readonly watched: readonly string[]; readonly untracked?: readonly string[] | undefined } & ({ readonly answer: unknown } | { readonly error: string })
 
-self.onmessage = async ({ data: { id, question, input, root } }: MessageEvent<Asked>) => {
+self.onmessage = async ({ data: { id, question, input, root, untracked } }: MessageEvent<Asked>) => {
+  if (untracked !== undefined) knowUntracked(root, untracked)
   try {
     const answered = await answer(question, input, root)
-    postMessage({ id, answer: answered, watched: watchedPaths() } satisfies Answered)
+    postMessage({ id, answer: answered, watched: watchedPaths(), untracked: knownUntracked(root) } satisfies Answered)
   } catch (error) {
     postMessage({ id, error: error instanceof Error ? error.message : String(error), watched: watchedPaths() } satisfies Answered)
   }
