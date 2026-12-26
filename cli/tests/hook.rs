@@ -257,3 +257,11 @@ fn init_hooks_a_harness_and_the_git_commit_and_uninstall_removes_only_what_init_
     assert!(!home.project().join(".git/hooks/pre-commit").exists());
     assert!(!home.project().join(".cursor").exists() && !fs::read_to_string(home.project().join(".git/info/exclude")).unwrap().contains("rulebook"));
 }
+
+#[test]
+fn doctor_says_the_engine_answers_and_how_much_the_processor_worked_for_it() {
+    let home = Home::new();
+    let stdout = String::from_utf8(home.rulebook(&["doctor"], "").stdout).unwrap();
+    let work = stdout.lines().find_map(|line| line.strip_prefix("✓ the engine answered with ")?.strip_suffix(" ms of work")).unwrap_or_else(|| panic!("{stdout}"));
+    assert!(work.parse::<u32>().unwrap() > 0, "{stdout}");
+}

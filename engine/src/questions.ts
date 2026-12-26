@@ -6,7 +6,7 @@ import { weakenings } from './commit.ts'
 import { COMMAND, CONFIG_FILE, FINISH, globalConfigFile, isInside, isRecord, isSeverity, isStrings, loadSettings, projectRoot, REPLY, type Settings } from './config.ts'
 import { checkEdit, EDIT_TOOLS, editedFile, editRoot, fileRoot, realFile } from './edit.ts'
 import { filesBySettings, importedFiles, listedFiles, loadImportedFiles, projectFiles, ruleTestFiles } from './files.ts'
-import { profiled, timed } from './profile.ts'
+import { profiled, timed, worked } from './profile.ts'
 import { checkOutput, type CheckOutput, editAnswer, type EditAnswer } from './report.ts'
 import { collectTrees, type LoadedRule, loadRules, severityOf, withSeverities } from './rules.ts'
 import { approve, editStep, events, finishText, recorded, recordStep } from './state.ts'
@@ -88,7 +88,12 @@ const QUESTIONS: Readonly<Record<Question, Answerer>> = {
       const cwd = cwdOf(input)
       return projectRoot(cwd, cwd)
     },
-    answer: (input, root) => listRules(cwdOf(input), root),
+    answer: async (input, root) => {
+      const run = () => listRules(cwdOf(input), root)
+      if (!isRecord(input) || input['profile-rules'] !== true) return run()
+      const { answer: listing, work } = await worked(run)
+      return { ...listing, work }
+    },
   },
   check: {
     root: (input) => {
@@ -278,7 +283,7 @@ function rolesOf(input: unknown): readonly string[] {
   return roles
 }
 
-async function listRules(cwd: string, root: string): Promise<unknown> {
+async function listRules(cwd: string, root: string): Promise<Readonly<Record<string, unknown>>> {
   const settings = await loadSettings(cwd, root)
   await loadRules(await loadSettings(root, root))
   const configured = ((await listedFiles(root)) ?? []).filter((path) => basename(path) === CONFIG_FILE && path !== CONFIG_FILE).map(dirname)
