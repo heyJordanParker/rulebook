@@ -68,6 +68,7 @@ export const rulebook = defineMod({
 
     let folder: string | undefined
     let listing: Promise<Listed> | undefined
+    let loaded: { readonly from: string; readonly listed: Listed } | undefined
     let sources: readonly string[] = []
     let watching: Subscription | undefined
     const watch = (): void => {
@@ -85,18 +86,28 @@ export const rulebook = defineMod({
       folder = from
       const loading = asked<Listing>('rules', { cwd: from }).then(listedOf)
       listing = loading
-      void loading.then((loaded) => {
-        sources = loaded.sources
-        if (loaded.failures.length > 0) mod.log(loaded.failures.join('\n'), { level: 'warning' })
+      void loading.then((answer) => {
+        loaded = { from, listed: answer }
+        sources = answer.sources
+        if (answer.failures.length > 0) mod.log(answer.failures.join('\n'), { level: 'warning' })
       }, () => {
         if (listing === loading) listing = undefined
       }).then(watch)
       return loading
     }
-    const listed = async (cwd: string = sessions.current.cwd): Promise<Listed> => {
+    const listedFolder = async (cwd: string = sessions.current.cwd): Promise<string> => {
       const { project } = sessions.current
-      const from = isInside(project, cwd) || (await fs.exists(project)) ? project : cwd
-      return listing !== undefined && folder === from ? listing : load(from)
+      return isInside(project, cwd) || (await fs.exists(project)) ? project : cwd
+    }
+    const latest = (from: string): Promise<Listed> => (listing !== undefined && folder === from ? listing : load(from))
+    const listed = async (cwd?: string): Promise<Listed> => latest(await listedFolder(cwd))
+    // After a rule changed, the server takes seconds to list a large project again. A finished call goes on with the listing before it, and a later one shows the changed rule.
+    const listedSoFar = async (cwd?: string): Promise<Listed> => {
+      const from = await listedFolder(cwd)
+      const loading = latest(from)
+      if (loaded?.from !== from) return loading
+      loading.catch(() => undefined)
+      return loaded.listed
     }
 
     const rulesIn = async (path: string, cwd?: string): Promise<readonly PublicRule[]> => {
@@ -112,7 +123,7 @@ export const rulebook = defineMod({
     }
 
     const show = async (agent: string, files: readonly string[], isNewContext: boolean, cwd?: string): Promise<{ readonly note: string } | undefined> => {
-      const { root, folders } = await listed(cwd)
+      const { root, folders } = await (isNewContext ? listed(cwd) : listedSoFar(cwd))
       const shown = new Set(isNewContext ? [] : mod.state.memory.shown[agent])
       const told = (path: string, covers: (rule: ListedRule) => boolean): string => {
         const unshown = rulesOf(folders, path).filter((rule) => !shown.has(rule.id) && covers(rule))

@@ -8,7 +8,7 @@ The mod asks the same rulebook server that `rulebook hook` asks, over its Unix s
 | A write, a shell command, or a call a message's `tools` match | `call`, the question `rulebook hook PreToolUse` asks |
 | Each tool result | `record`, with whether the call passed and its output |
 | The main agent's turn end | `stop`, with the turn's last reply |
-| The rules listing, once per session | `rules`, the question `rulebook inspect rules` asks |
+| The rules listing, once per session and again after a rule changes. A finished call never waits for it | `rules`, the question `rulebook inspect rules` asks |
 
 `RULEBOOK=0` in the session's environment turns every check off, as it turns off `rulebook hook`.
 

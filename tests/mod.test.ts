@@ -474,6 +474,35 @@ test('a /rulebook run that ends after a later one started leaves the later one\'
   expect(await tested.shown.view.lines()).toEqual(['0 errors, 0 warnings in 1 file', '', 'the later run'])
 })
 
+test('a finished call after a rule changed never waits for the project to be listed again, and a later one shows the changed rule', async () => {
+  const ticks: (() => void)[] = []
+  const listedAgain = Promise.withResolvers<void>()
+  let modifiedAt = 1
+  const tested = testMod(rulebook, { projectRoot: '/work', files: FILES })
+  served(tested, () => ({ rules: LISTING }))
+  tested.fakes.clock.every = (_ms: number, tick: () => void) => (ticks.push(tick), { cancel: () => undefined })
+  tested.fakes.fs.stat = async () => ({ kind: 'file', isLink: false, mtimeMs: modifiedAt, size: 1 })
+  await tested.raise.beforeSessionStart({ source: 'startup' })
+  await tested.settle()
+  const answered = tested.fakes.http.fetch!
+  served(tested, () => ({ rules: { ...LISTING, folders: [{ path: '', rules: [EM_DASHES, { ...TRUE_FACTS, id: 'global/block-hedging', description: 'State a claim only once you checked it.' }] }] } }))
+  const answeredLater = tested.fakes.http.fetch!
+  tested.fakes.http.fetch = async (url, init) => {
+    if (!url.endsWith('/rules')) return answered(url, init)
+    await listedAgain.promise
+    return answeredLater(url, init)
+  }
+  modifiedAt = 2
+  for (const tick of ticks) tick()
+  await tested.settle()
+  expect(await read(tested, '/work/CLAUDE.md')).toEqual({ note: "Rules for CLAUDE.md:\n- Don't state a Fact the code contradicts." })
+  expect(inspections(tested)).toBe(2)
+  listedAgain.resolve()
+  await tested.settle()
+  expect(await read(tested, '/work/CLAUDE.md')).toEqual({ note: 'Rules for CLAUDE.md:\n- State a claim only once you checked it.' })
+  expect(inspections(tested)).toBe(2)
+})
+
 test('a rule that failed to load goes to the Log with no toast when a rules listing names it, and a listing that no longer names it logs nothing', async () => {
   const failure = '/work/rules/block-x.ts: a rule needs a description. The rule app/block-x checks nothing until it loads.'
   const ticks: (() => void)[] = []
