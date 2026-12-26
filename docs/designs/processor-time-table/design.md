@@ -48,18 +48,16 @@ The table shows clock time. Rules take turns on one thread, but a rule that wait
 Each time in the table will be the work of a check plus its waits:
 
 - **Work** is processor time. A static rule, a linter, or a step has the work of rulebook's thread in its turn, and of each program it started. A rule that asks a model has only the work of the program it started.
-- **A wait** is time in which a row's own program neither runs nor stands ready to run, or in which its own request to a model is open.
+- **A wait** of a linter or a step is time in which its program neither runs nor stands ready to run. A wait of a rule that asks a model is the time its question to the model is open.
 
 A new column, `waited`, says how much of the total was waits. Static rules and linters will run one after the other while the table is on. Rules that ask a model run beside them, and their rows never read the shared thread. So no row holds another's work or loses its own wait.
 
 ## User's perspective
 
 - A rule that works for 100 milliseconds shows about 100, at any load.
-- A linter shows the work and the waits of its own program.
 - A rule that asks Claude or Jev shows how long the model took to answer, and `waited` holds almost all of it. It stands near the top, as today.
 - A rule that stands high with nothing under `waited` is slow by its own work. One with a high `waited` is slow by what it waits for.
 - A check with the table on can take longer to finish, because its rules and linters no longer run beside each other. A check without it runs as before.
-- The columns and JSON fields of today keep their names and their order.
 
 ## UX
 
@@ -95,8 +93,10 @@ Jordan ordered the unit, and asked for no `waited` column. Without it a develope
 +    │   before and after its turn, plus `resourceUsage()` of each program it started
 +    ├── work of a rule that asks a model: `resourceUsage()` of each program it started
 +    ├── waits: one `ps` after another lists the state of every program, while a row is open
-+    │   └── time between two looks counts when both find the row waiting:
-+    │       its request is open, or none of its programs and their children runs or is ready to
++    │   └── time between two looks counts when both find the row waiting: its request to Jev
++    │       is open, or none of its linter's programs and their children runs or is ready to
++    ├── wait of a rule that asks Claude: from each message to the assistant message after it,
++    │   by the times `claude` prints on them
 +    ├── takes away the time of a step inside it, which has its own row
 +    └── static rules and linters each finish before the next starts
 ```
@@ -107,15 +107,17 @@ Jordan ordered the unit, and asked for no `waited` column. Without it a develope
 2. The first line's total is the sum of the rows. `rulebook: everything else` holds the rest of the check's own processor time.
 3. Rules that ask a model keep running beside the others, because ten of them would take ten waits. Their waits overlap, so the sum can be longer than the run.
 4. The thread's work to send a question and read its answer stands in the row whose turn it is, or in `rulebook: everything else`, at 0.2 milliseconds an answer.
-5. A rule that asks Claude waits for a free place first, because only some sessions run at once. It has no program yet, so that queue is in no row.
-6. A program that a rule starts another way, such as with `Bun.$`, is in no work, because Bun gives no reading for it.
-7. A wait shorter than the time between two looks, about 0.2 seconds at a load of 330, shows as none.
-8. While a rule runs a program with `Bun.spawnSync`, the thread stands still and takes no look. Such a row shows the program's work and none of its waits.
+5. `ps` can't time Claude. On a busy computer one of its threads was ready to run at every look, also while its model answered. So its own messages give the wait. A Claude that was stopped at its timeout shows none.
+6. A rule that asks Claude waits for a free place first, because only some sessions run at once. That queue is in no row.
+7. A program that a rule starts another way, such as with `Bun.$`, is in no work, because Bun gives no reading for it.
+8. A wait shorter than the time between two looks, about 0.2 seconds at a load of 330, shows as none.
+9. A program with a thread that is always ready to run shows no wait, and neither does one a rule runs with `Bun.spawnSync`, because the thread that looks stands still.
 
 **What was run:** two tries of each, on a Mac at a load of 227 to 330. [The measurements](measurements.md) hold every number.
 
 - A program that only waited 64.8 seconds showed 64.3 of waits. One that only worked took 64.1 on the clock for 2.4 of work, and showed no wait.
-- Twelve static rules of 50 milliseconds ran on one thread beside three rules that ask a model. Each static rule showed 50. The model rules showed their own work, 2 milliseconds or less for the two that only waited, and 37.7 seconds of waits of 41.3 on the clock.
+- Static rules of 50 milliseconds each showed 50 beside three rules that ask a model, on one thread.
+- One real rule ran on Claude for 41.3 seconds on the clock. It showed 2.4 of work and 35.0 of waits. By `ps` it showed none.
 
 **The five questions**
 
@@ -125,9 +127,9 @@ Jordan ordered the unit, and asked for no `waited` column. Without it a develope
 4. Yes. Every row already opens and closes in one place, the profile.
 5. Yes. The one call stays `rulebook check --profile-rules`.
 
-**No check is added:** nothing refuses an agent anything.
+**No check is added.**
 
-**The time a check takes:** a check without the table changes nothing, and starts no `ps`. A check with the table waits for its rules and linters one by one, and each look costs 44 milliseconds of processor time, in no row.
+**The time a check takes:** a check without the table changes nothing, and starts no `ps`. With the table, each look costs 44 milliseconds of processor time, in no row.
 
 **Decisions:** none. The shared Decision that work is timed in processor seconds plus waits is dotfiles'.
 
@@ -192,7 +194,7 @@ Jordan ordered the unit, and asked for no `waited` column. Without it a develope
  - A mod author can read the results of a `/rulebook` run, and hear when they change.
 ```
 
-No line changes. The one it delivers is "A developer can see how long each check takes."
+No line changes. It delivers "A developer can see how long each check takes."
 
 ### Precedent
 
@@ -224,7 +226,7 @@ cmod, as today, and Bun 1.5, which rulebook carries.
 
 - Decisions: [0009](../../architecture/decisions/0009-rulebook-runs-one-process.md) stays. The looks run only while the table is on.
 - Other projects: dotfiles gives every project the one way to count a second, work plus waits. This design follows it.
-- Designs: [Check times](../check-times/design.md) keeps no history of these times, and this one keeps none either.
+- Designs: [Check times](../check-times/design.md) keeps no history, and neither does this one.
 - A Proposal for one list of slow rules across every run leaves this change to the table to this design.
 
 ## Overlaps
@@ -236,7 +238,7 @@ none
 - A rule that works for 100 milliseconds shows 100 to 200 and no wait, while other programs keep every processor busy. Today it shows over 400.
 - A rule whose program waits for an input the test holds back shows that wait under `waited`, within one look.
 - A rule that asks Jev runs beside static rules that work for 600 milliseconds on the same thread, and the test server answers only after they ended. It shows less than 50 of work and its wait under `waited`. Each static rule shows its own work, and no wait.
-- The same holds for a rule that asks Claude, with a stand-in program that waits for its input. One whose stand-in only works shows that work, and no wait.
+- The same holds for a rule that asks Claude, with a stand-in that prints messages with their times. One whose stand-in only works shows that work, and no wait.
 - A linter program that works for 200 milliseconds shows at least that, and a rule beside it does not.
 - The rows add up to the total, in a fresh run and through the server.
 
@@ -247,6 +249,7 @@ none
 
 ## Revisions
 
-3. A rule that asks a model shows only its own program's work and its own wait. Revision 2 read the thread it shares with the static rules, so their work stood in its row and hid its wait.
-2. Waits count, in the total and in a column of their own. Revision 1 showed work only, so a rule that waits for a model fell to the bottom of the table, and the Capability was lost for it.
+4. Claude's wait comes from its messages. The build of revision 3 ran a real rule for 46 seconds, and `ps` found no wait in it.
+3. A rule that asks a model never reads the thread it shares with the static rules.
+2. Waits count, in the total and in a column of their own.
 1. The first design.

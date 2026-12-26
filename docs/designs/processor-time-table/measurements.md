@@ -21,3 +21,10 @@ Twelve static rules of 50 each ran while three rules that ask a model were open:
 - Reading an answer about 500 lines took 0.17 and 0.15 of the thread's work.
 
 The thread's own reading over a model rule was 615 and 612. All of that was the work of the static rules.
+
+## One real rule that asks Claude, at a load of 150 to 290
+
+- `ps` found `claude` ready to run at each of 37 looks over 46,000 on the clock, for 2,251 of processor time. One of its threads was ready at every look with no processor time of its own.
+- `claude` reports a `duration_api_ms` of 0 for a Skill that runs as a fork, and each rule is one.
+- From each message to the assistant message after it, a run of 41,290 on the clock showed 35,041 of waits and 2,378 of work.
+- A run that wrote 4,584 tokens had 33,622 between its first message and its result.
