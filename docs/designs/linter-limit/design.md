@@ -54,6 +54,7 @@ A linter that is past its limit on the clock is looked at once a second, and sto
 
 - It worked for its whole `timeout`, in processor time.
 - Two looks in a row find it waiting. Then it waits for something other than a processor, as a program that hangs does.
+- Ten minutes passed on the clock. The program that asked for the check stops waiting for an answer then, so nobody would read the findings.
 
 A linter that ends before its limit is never looked at, so an ordinary write costs nothing more.
 
@@ -63,6 +64,7 @@ The limit of a rule that asks Claude or Jev stays on the clock. It limits how lo
 
 - A write on a busy Mac gets its linter's findings. It can take longer than `timeout` on the clock.
 - A linter that hangs is stopped about a second later than today.
+- A linter that hangs and still keeps a thread ready to run at every look is stopped after ten minutes, where today it is stopped after 30 seconds. No hanging program did that in the trial below.
 - A linter that works past its `timeout` is stopped with the same words, `it ran past 30 s`.
 
 ## UX
@@ -86,13 +88,14 @@ No section of `UX.md` changes.
 +    └── it does not: one `ps` a second reads its state and processor time, and its children's
 +        ├── it worked for `timeout`: stopped
 +        ├── two looks in a row find none of them running or ready to run: stopped
+        ├── ten minutes on the clock: stopped
 +        └── else: it goes on
 ```
 
 **The fault in today's Architecture:** one clock number stands for the work of a linter and for the queue in front of it.
 
 1. The table of `--profile-rules` already reads `ps` this way, so the reading moves into `engine/src/program.ts`, and both use it. What counts as a wait has one definition.
-2. Stylelint runs on the thread of rulebook's worker. Past its limit, that thread's own processor time takes the place of `ps`: Stylelint is stopped once the thread worked for `timeout`, or worked for nothing in a whole second.
+2. Stylelint runs inside rulebook's server, so past its limit the same look reads the server's own state, without the programs it started. Its work is the processor time of its worker's thread. A server that is busy with another check shows no wait, so a Stylelint that hangs ends once the server is idle for two looks, or after ten minutes.
 3. When `ps` fails, the linter is stopped at its limit on the clock, as today.
 
 **What was run:** three runs of each at once, with a limit of 1 second, beside two busy loops for each processor, at a load of about 168.
@@ -100,6 +103,15 @@ No section of `UX.md` changes.
 - A program that works for 0.6 seconds: stopped in all three today, finished in all three with the new limit, after 12.0 to 12.9 seconds on the clock.
 - A program that works for 5 seconds: stopped in all six.
 - A program that hangs: stopped after 1.0 seconds today, and after 2.1 to 2.2 with the new limit.
+
+A second trial looked 25 times, a second apart, at programs that hang, at a load of about 200. Each was found waiting at its first two looks:
+
+- `sleep`, a Bun program, and a Python program with 8 threads were ready to run at none of the 25 looks.
+- A Bun program with 4 more threads was ready at 1 of 25.
+- A Bun program that wakes up every 10 milliseconds was ready at 7 of 25.
+- A Bun server with nothing to do, as rulebook's is while it waits for Stylelint, was ready at none.
+
+Claude differs from all of these. It was ready to run at each of 37 looks while its model answered, so its limit stays on the clock. The ten minutes end a linter that behaves like it.
 
 **The five questions**
 
@@ -218,7 +230,9 @@ none
 
 - A linter that works for less than its `timeout` returns its findings while other programs keep every processor busy. Today rulebook reports `it ran past` in their place.
 - A linter that works for longer than its `timeout` is stopped, with `it ran past`.
-- A linter that hangs is stopped, and so is a Stylelint plugin that never answers.
+- A linter that hangs is stopped, also one with several threads, and so is a Stylelint plugin that never answers.
+- A linter that is ready to run at every look and does almost no work is stopped at the last limit. The test sets that limit lower.
+- Stylelint returns its findings past its `timeout` on the clock, while other programs keep every processor busy.
 - A linter whose child does the work counts that child's work.
 - The tests of `--profile-rules` pass unchanged.
 
@@ -229,4 +243,5 @@ none
 
 ## Revisions
 
+2. Stylelint uses the same definition of a wait as every linter, and ten minutes on the clock end what no look finds waiting.
 1. The first design.
