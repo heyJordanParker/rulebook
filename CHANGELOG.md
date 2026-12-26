@@ -4,6 +4,16 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+## [0.20.0]
+
+### Changed
+- `biome`, `oxlint`, and `tsc` are no longer linters rulebook runs. A config that lists one fails and names `bun`, which checks types, mistakes, and format in their place and comes with rulebook. rulebook now leaves one process of its own running, however many projects are open.
+- A write in a project whose `bunfig.toml` turns on `import/no-cycle` takes less processor time, because rulebook looks for an import loop once in place of twice.
+- `rulebook check --profile-rules` shows each rule, linter, and step by the processor time it worked plus the time it waited, so a busy computer changes no number. A new `waited` column says how much of the total was waits, such as for a model's answer. With the flag, rules and linters run one after the other.
+
+### Fixed
+- A comment that allows an import loop, such as `// eslint-disable-next-line import/no-cycle`, no longer gets the write refused as an unused comment.
+
 ## [0.19.8]
 
 ### Changed
