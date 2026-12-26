@@ -9235,7 +9235,7 @@ function oneLine(error) {
 // node_modules/@cmodjs/core/path.js
 import { basename as basename6, dirname as dirname3, extname, isAbsolute, join, normalize, relative, resolve as resolve7 } from "./cmod-vendor.js";
 
-// ../../../../../tmp/cmod-publish-rulebook-CujhnB/release/src/views/results.tsx
+// ../../../../../tmp/cmod-publish-rulebook-jllDSO/release/src/views/results.tsx
 var resultsView = {
   id: "results",
   title: "rulebook",
@@ -9284,10 +9284,10 @@ function Results({ reports, failures }) {
   }, `  ${failure.rule} did not run: ${failure.reason}`)))));
 }
 
-// ../../../../../tmp/cmod-publish-rulebook-CujhnB/release/src/state.ts
+// ../../../../../tmp/cmod-publish-rulebook-jllDSO/release/src/state.ts
 var initialState = { memory: { run: { status: "idle" }, shown: {}, refusedTurn: undefined } };
 
-// ../../../../../tmp/cmod-publish-rulebook-CujhnB/release/src/mod.tsx
+// ../../../../../tmp/cmod-publish-rulebook-jllDSO/release/src/mod.tsx
 var rulebook = defineMod({
   name: "rulebook",
   state: initialState,
@@ -9453,7 +9453,7 @@ ${covered}`;
     sessions.current.beforeTurnEnd(async (turn, { signal }) => {
       if (await isOff())
         return;
-      const reply = (await turn.messages()).findLast((message) => message.type === Reply);
+      const reply = await lastReplyOf(turn);
       const session = sessions.current.id;
       const rules = { ...await severitiesFor({ path: "@reply", session }), ...await severitiesFor({ path: "@finish", session }) };
       const answer = await asked("stop", { cwd: sessions.current.cwd, session_id: session, rules, roles: heldRoles(), ...reply === undefined ? {} : { reply: reply.text } }, signal);
@@ -9494,6 +9494,10 @@ ${answer.refuse}`, { level: "warning" });
     }));
   }
 });
+async function lastReplyOf(turn) {
+  const newest = (await sessions.current.messages({ last: 2 })).filter((message) => message.turn === turn.prompt.id);
+  return newest.findLast((message) => message.type === Reply) ?? (await turn.messages()).findLast((message) => message.type === Reply);
+}
 async function environmentOf() {
   const printed = await process.run(["env", "-0"]);
   if (printed.exitCode !== 0)
@@ -9569,7 +9573,7 @@ function isInside(folder, path) {
   return !below.startsWith("..") && !isAbsolute(below);
 }
 
-// ../../../../../tmp/cmod-publish-rulebook-CujhnB/release/hooks/register.ts
+// ../../../../../tmp/cmod-publish-rulebook-jllDSO/release/hooks/register.ts
 function register(addHook, options) {
   registerMod(addHook, rulebook, options);
   registerPermissionCheck(addHook);

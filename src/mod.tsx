@@ -1,4 +1,4 @@
-import { board, defineMod, fs, http, longestMs, messageOf, process, provide, Reply, sessions, type BoardWrite, type Subscription } from '../node_modules/@cmodjs/core/mod.js'
+import { board, defineMod, fs, http, longestMs, messageOf, process, provide, Reply, sessions, type BoardWrite, type Subscription, type Turn } from '../node_modules/@cmodjs/core/mod.js'
 import { program } from '../node_modules/@cmodjs/core/jobs/program.js'
 import { slashCommand } from '../node_modules/@cmodjs/core/jobs/slash-command.js'
 import { isAbsolute, relative } from '../node_modules/@cmodjs/core/path.js'
@@ -183,7 +183,7 @@ export const rulebook = defineMod({
     sessions.current.beforeTurnEnd(
       async (turn, { signal }) => {
         if (await isOff()) return undefined
-        const reply = (await turn.messages()).findLast((message) => message.type === Reply)
+        const reply = await lastReplyOf(turn)
         const session = sessions.current.id
         const rules = { ...(await severitiesFor({ path: '@reply', session })), ...(await severitiesFor({ path: '@finish', session })) }
         const answer = await asked<Answer>('stop', { cwd: sessions.current.cwd, session_id: session, rules, roles: heldRoles(), ...(reply === undefined ? {} : { reply: reply.text }) }, signal)
@@ -223,6 +223,12 @@ export const rulebook = defineMod({
     )
   },
 })
+
+// cmod answers the session's last messages from memory, and reads a whole turn from the stored record.
+async function lastReplyOf(turn: Turn): Promise<Reply | undefined> {
+  const newest = (await sessions.current.messages({ last: 2 })).filter((message) => message.turn === turn.prompt.id)
+  return newest.findLast((message) => message.type === Reply) ?? (await turn.messages()).findLast((message) => message.type === Reply)
+}
 
 async function environmentOf(): Promise<Readonly<Record<string, string>>> {
   const printed = await process.run(['env', '-0'])

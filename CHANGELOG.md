@@ -4,6 +4,11 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+## [0.19.8]
+
+### Changed
+- An agent's turn ends sooner. rulebook asks cmod for the session's last two messages to find the reply it checks, and reads the whole turn only when neither is a reply.
+
 ## [0.19.7]
 
 ### Fixed
