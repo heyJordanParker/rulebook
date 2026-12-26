@@ -29,7 +29,7 @@ bun run test
 
 ## Guidelines
 
-- A hook answers in about 10 ms, so keep work off the hook's path and in the engine's warm worker.
+- A hook works for under 10 ms of the processor in its program and under 2 in the engine, so keep work off the hook's path and in the engine's warm worker. [How it works](docs/how-it-works.md) gives the command that measures each.
 - A hook that cannot check a call lets it through and says why. Never block an agent on rulebook's own failure.
 - Each new rule kind, harness, or command comes with a test that fails without it.
 - Contributions are licensed under the [MIT License](LICENSE).

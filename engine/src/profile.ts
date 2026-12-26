@@ -237,6 +237,14 @@ export async function profiled(isJson: boolean, check: () => Promise<CheckOutput
   return { output: isJson ? JSON.stringify({ ...JSON.parse(output), profile }) : [...(output === '' ? [] : [output]), table(profile)].join('\n\n'), exitCode }
 }
 
+/** What `run` answers, and the milliseconds the processor worked for it, in its programs too. */
+export async function worked<T>(run: () => Promise<T>): Promise<{ readonly answer: T; readonly work: number }> {
+  const profiler = new Profiler()
+  const answer = await profiler.run(run)
+  const { total, waited } = await profiler.profile()
+  return { answer, work: total - waited }
+}
+
 function sum(times: readonly number[]): number {
   return times.reduce((total, time) => total + time, 0)
 }

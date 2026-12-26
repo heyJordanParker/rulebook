@@ -6,7 +6,6 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::Instant;
 
 pub fn run(cwd: &Path) -> Result<ExitCode> {
     let root = repo_root(cwd)?;
@@ -23,10 +22,9 @@ pub fn run(cwd: &Path) -> Result<ExitCode> {
         Ok(())
     };
     report(true, format!("rulebook {} at {}", paths::VERSION, std::env::current_exe()?.display()), "")?;
-    let started = Instant::now();
-    match engine::ask("rules", &json!({ "cwd": root })) {
+    match engine::ask("rules", &json!({ "cwd": root, "profile-rules": true })) {
         Ok(listing) => {
-            report(true, format!("the engine answered in {} ms", started.elapsed().as_millis()), "")?;
+            report(true, format!("the engine answered with {:.0} ms of work", listing["work"].as_f64().unwrap_or_default().ceil()), "")?;
             let count: usize = listing["folders"].as_array().into_iter().flatten().map(|folder| folder["rules"].as_array().map_or(0, Vec::len)).sum();
             report(count > 0, format!("{count} rules are on in this project"), "`rulebook init` writes a rulebook.config.ts that extends recommended.")?;
             for failure in listing["failures"].as_array().into_iter().flatten().filter_map(Value::as_str) {
