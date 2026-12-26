@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { CheckedFile, Finding } from './rules.ts'
 import { isRecord } from './config.ts'
 import type { AgenticRule } from './rules.ts'
+import { timedRequest } from './profile.ts'
 
 const API = 'https://api.typesafe.ai'
 const MODEL = 'jev-latest'
@@ -55,21 +56,23 @@ async function readKey(): Promise<string> {
 }
 
 async function flagged(rule: AgenticRule, path: string, { lines, asked }: { readonly lines: readonly string[]; readonly asked: readonly number[] }, key: string, deadline: AbortSignal): Promise<readonly Finding[]> {
-  const response = await fetch(`${(process.env.JEV_BASE_URL || API).replace(/\/+$/, '')}/v1/systemone`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: MODEL,
-      state: { rule: `${rule.description}\n\n${rule.body}`, file: path, lines: lines.join('\n') },
-      questions: Object.fromEntries(asked.map((line) => [`line_${line}`, {
-        type: 'noul',
-        instructions: `Line ${line} of the file follows the rule.`,
-        criteria: { true: `Line ${line} follows the rule, or the rule does not apply to it.`, false: `Line ${line} breaks the rule.` },
-      }])),
-    }),
-    signal: deadline,
+  const { response, text } = await timedRequest(async () => {
+    const response = await fetch(`${(process.env.JEV_BASE_URL || API).replace(/\/+$/, '')}/v1/systemone`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: MODEL,
+        state: { rule: `${rule.description}\n\n${rule.body}`, file: path, lines: lines.join('\n') },
+        questions: Object.fromEntries(asked.map((line) => [`line_${line}`, {
+          type: 'noul',
+          instructions: `Line ${line} of the file follows the rule.`,
+          criteria: { true: `Line ${line} follows the rule, or the rule does not apply to it.`, false: `Line ${line} breaks the rule.` },
+        }])),
+      }),
+      signal: deadline,
+    })
+    return { response, text: await response.text() }
   })
-  const text = await response.text()
   if (!response.ok) throw new Error(`Jev answered ${response.status}: ${text.slice(0, 300)}`)
   const answer: unknown = JSON.parse(text)
   const answers = isRecord(answer) && isRecord(answer.answers) ? answer.answers : {}

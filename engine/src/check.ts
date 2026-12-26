@@ -12,7 +12,7 @@ import { isJev, runJev } from './jev.ts'
 import { coveringLinters, lintFolder, lintText, projectLinters, type Covering, type ProjectLinter } from './linters.ts'
 import { seconds } from './program.ts'
 import { syntaxProblem } from './modules.ts'
-import { timed, timedInTurn } from './profile.ts'
+import { loadedInTurn, timed, timedModel } from './profile.ts'
 import { levelOf, type AgenticRule, type CheckedFile, type Finding, type Level, type LoadedRule, type StaticRule } from './rules.ts'
 import { withSlot } from './slots.ts'
 
@@ -150,13 +150,13 @@ export async function checkFile(settings: Settings, rules: readonly LoadedRule[]
   }
   const runChosen = (shared?: AbortSignal) => Promise.all(chosen.map(async (rule) => {
     try {
-      const found = rule.kind === 'static' ? await timedInTurn(rule.id, () => rule.check(prompt, doc)) : await timed(rule.id, () => askModel(rule, shared))
+      const found = rule.kind === 'static' ? await timed(rule.id, () => rule.check(prompt, doc)) : await timedModel(rule.id, () => askModel(rule, shared))
       return { rule, found: validFindings(rule.id, prompt, found) }
     } catch (error) {
       return { rule, failure: error instanceof Error ? error.message : String(error) }
     }
   }))
-  await Promise.allSettled(chosen.map((rule) => (rule.kind === 'static' ? rule.load?.(prompt) : undefined)))
+  await loadedInTurn(() => Promise.allSettled(chosen.map((rule) => (rule.kind === 'static' ? rule.load?.(prompt) : undefined))))
   const runs = await (options.scope === 'edit' && longest > 0 ? within(longest, runChosen) : runChosen())
 
   const lints = await linting

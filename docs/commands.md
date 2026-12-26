@@ -33,13 +33,16 @@ A full run also runs each listed linter once over its project, in the linter's o
 `--profile-rules` adds a table under the findings of any `rulebook check`, on a project, named files, a commit, or one write:
 
 ```text
-Rule execution time (12505ms in all)
-    total    avg    min    max  count  rule
-  10969ms  183ms   53ms  708ms     60  app/require-formatting
-    907ms  907ms  907ms  907ms      1  rulebook: loading rules
+Rule time (4210ms in all, 3300ms of it waits)
+   total    avg    min     max  waited  count  rule
+  3350ms  838ms  610ms  1240ms  3300ms      4  global/names-are-clear
+   620ms  620ms  620ms   620ms  0.00ms      1  bun
+   240ms   20ms   10ms    41ms  0.00ms     12  global/no-dead-links
 ```
 
-The first row is the rule or linter to make faster. A `rulebook:` row is a step of rulebook's own. Linters and agentic rules run side by side, so their times overlap and can add up to more than the whole. The flag and its table are Biome's.
+The first row is the rule or linter to make faster. A time is the work of the processor plus the time it waited, such as for a model's answer. It never holds the time a check queued for a processor, so a busy computer changes no number. `waited` says how much of the total was waits: a row with a high one gets faster with a faster model, and a row with none gets faster with less work. A `rulebook:` row is a step of rulebook's own.
+
+With the flag, rules and linters run one after the other, so the check can take longer. Rules that ask a model still run beside them, so their waits can overlap. rulebook reads the waits of a linter with `ps`, and the waits of a rule that asks Claude from the times on Claude's messages. A linter's wait shorter than about 0.2 seconds shows as none. So does the wait of a program a rule runs with `Bun.spawnSync`, of a program with a thread that is always ready to run, and of a Claude that was stopped at its timeout. The flag and its table are Biome's.
 
 `/rulebook` in a session runs the same check and lists the results in the Sidebar.
 

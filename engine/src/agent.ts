@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { claudeConfigFolder } from './claude-md.ts'
 import type { CheckedFile, Finding } from './rules.ts'
 import { isRecord } from './config.ts'
+import { waitedForModel } from './profile.ts'
 import type { AgenticRule } from './rules.ts'
 
 const PLUGIN = 'rulebook-rule'
@@ -138,6 +139,7 @@ async function runSession(args: readonly string[], root: string, deadline: Abort
 
 function findingsOf(stdout: string): readonly Finding[] {
   const events: unknown[] = stdout.trim().split('\n').map((line) => JSON.parse(line))
+  waitedForModel(answeringTime(events))
   const answer = events.at(-1)
   if (!isRecord(answer) || answer.type !== 'result') throw new Error('claude answered no result event')
   if (answer.is_error === true) throw new Error(`claude failed: ${String(answer.result ?? answer.subtype ?? 'no reason')}`)
@@ -147,6 +149,15 @@ function findingsOf(stdout: string): readonly Finding[] {
     if (!isRecord(finding) || !Number.isInteger(finding.line) || typeof finding.message !== 'string') throw new Error(`claude answered a finding without a line and a message: ${JSON.stringify(finding)}`)
     return { line: finding.line as number, message: finding.message }
   })
+}
+
+// The model takes the time from each message to the assistant message after it. claude reports a duration_api_ms of 0 for a Skill that runs as a fork.
+function answeringTime(events: readonly unknown[]): number {
+  const messages = events.flatMap((event) => (isRecord(event) && typeof event.timestamp === 'string' ? [{ type: event.type, at: Date.parse(event.timestamp) }] : []))
+  return messages.reduce((total, { type, at }, index) => {
+    const asked = messages[index - 1]
+    return type === 'assistant' && asked !== undefined ? total + at - asked.at : total
+  }, 0)
 }
 
 function structuredOutputOf(events: readonly unknown[]): unknown {
