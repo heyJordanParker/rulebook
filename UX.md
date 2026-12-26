@@ -81,7 +81,7 @@ Sees: with `--stdin-file-path=<path>`, the refusal an agent would read for that 
 Goes to: stays
 
 ## Find a slow check
-Sees: with `--profile-rules`, a table under the findings, the slowest first, with the total, average, shortest, and longest time and the count of each rule, linter, and step.
+Sees: with `--profile-rules`, a table under the findings, the slowest first, with the total, average, shortest, and longest time, how much of the total it waited, and the count of each rule, linter, and step. A time is processor time plus waits, and never holds the queue for a processor.
 Goes to: stays
 
 ## Leave rules out of a check
