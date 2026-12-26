@@ -203,3 +203,33 @@ function setUpLinted(): void {
   writeLinted(join(linted, 'bunfig.toml'), BUNFIG)
   writeLinted(join(linted, 'tsconfig.json'), TSCONFIG)
 }
+
+test('an edit that adds a name before the code that uses it lands, whether a lint rule warns of the name or not, and an edit that uses a missing name is refused', async () => {
+  setUp(project)
+  write(join(project, 'src/price.ts'), 'export const price = 2\nexport const tax = 1\nexport type Money = number\n')
+  const total = '\nexport const total = 3\n'
+  for (const level of ['off', 'warn']) {
+    write(join(project, 'bunfig.toml'), `[lint.rules]\n"no-unused-vars" = "${level}"\n"@typescript-eslint/no-unused-vars" = "${level}"\n`)
+    for (const added of ["import { price } from './price'\n", "import {\n  price,\n  tax,\n} from './price'\n", "import type { Money } from './price'\n", 'const helper = 3\n']) {
+      const { refuse, findings } = await answerTo(project, 'src/app.ts', added + total)
+      expect(refuse).toBeUndefined()
+      expect(findings.length > 0).toBe(level === 'warn')
+    }
+  }
+  expect(await rulesOf(project, 'src/app.ts', "import { price } from './price'\n\nexport const total: number = price\n")).toEqual([])
+  expect((await answerTo(project, 'src/app.ts', '\nexport const total: number = price\n')).refuse).toContain('bun/TS2304')
+})
+
+test('a commit is refused for a name it leaves unused, also where a lint rule only warns of that name', () => {
+  setUpLinted()
+  const git = (...args: readonly string[]): void => void Bun.spawnSync(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: linted })
+  writeLinted(join(linted, 'src/price.ts'), 'export const price = 2\n')
+  git('add', '.')
+  git('commit', '-qm', 'first')
+  writeLinted(join(linted, 'src/app.ts'), "import { price } from './price'\n\nexport const total = 3\n")
+  git('add', '.')
+  const { code, stdout } = rulebook(['check', '--staged'])
+  expect(code).toBe(1)
+  expect(stdout).toContain("src/app.ts\n  1  error  bun/TS6133  'price' is declared but its value is never read.")
+  expect(stdout).not.toContain('no-unused-vars')
+})

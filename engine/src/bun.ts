@@ -13,6 +13,7 @@ const SETTINGS = 'bunfig.toml'
 const TYPES = 'tsconfig.json'
 const OLDEST = '1.5.0'
 const CHANGES_NAMED = 5
+const UNUSED_MAY_COME = ['--noUnusedLocals', 'false', '--noUnusedParameters', 'false']
 const UNUSED_CODES = ['TS6133', 'TS6138', 'TS6192', 'TS6196', 'TS6198', 'TS6199', 'TS6205']
 
 type EslintReport = readonly { readonly filePath: string; readonly messages: readonly { readonly ruleId: string | null; readonly severity: number; readonly message: string; readonly line?: number }[] }[]
@@ -33,7 +34,7 @@ export async function bunText(program: Program, folder: string, root: string, fi
   const [linted, checked] = await Promise.allSettled([lintOfText(program, folder, root, file, text, timeout), typesOfText(program, root, file, text, timeout)])
   if (linted.status === 'rejected') throw linted.reason
   if (linted.value.some(({ rule }) => rule === 'bun/syntax')) return linted.value
-  if (checked.status === 'fulfilled') return [...linted.value, ...withoutKnownUnused(checked.value, linted.value)]
+  if (checked.status === 'fulfilled') return [...linted.value, ...checked.value]
   if (linted.value.some(({ level }) => level === 'error')) return linted.value
   throw checked.reason
 }
@@ -48,7 +49,8 @@ export async function bunFolder(program: Program, folder: string, root: string, 
     formatOfFiles(program, folder, root, data, timeout),
   ])
   const unparsed = new Set(linted.flatMap(({ file, rule }) => (rule === 'bun/syntax' ? [file] : [])))
-  return [...linted, ...withoutKnownUnused(checked.flat().filter(({ file }) => !unparsed.has(file)), linted), ...formatted]
+  const types = checked.flat().filter(({ file }) => !unparsed.has(file))
+  return [...withoutKnownUnused(linted, types), ...types, ...formatted]
 }
 
 // loopFindings alone looks for loops, because Bun follows every import of a text on stdin and then misses the loop that text closes.
@@ -121,9 +123,9 @@ function formatFinding(file: string, changes: readonly { readonly line: number; 
   return { file, line: inOrder[0]?.line ?? 1, level: 'error', rule: 'bun/format', message: `Format the file as Bun does. ${named.join(', ')}${rest === 0 ? '' : `, and ${rest} more`}.` }
 }
 
-function withoutKnownUnused(types: readonly LinterFinding[], linted: readonly LinterFinding[]): readonly LinterFinding[] {
-  const known = new Set(linted.flatMap(({ file, line, rule }) => (rule.endsWith('no-unused-vars') ? [`${file}:${line}`] : [])))
-  return types.filter(({ file, line, rule }) => !(UNUSED_CODES.includes(rule.slice('bun/'.length)) && known.has(`${file}:${line}`)))
+function withoutKnownUnused(linted: readonly LinterFinding[], types: readonly LinterFinding[]): readonly LinterFinding[] {
+  const known = new Set(types.flatMap(({ file, line, rule }) => (UNUSED_CODES.includes(rule.slice('bun/'.length)) ? [`${file}:${line}`] : [])))
+  return linted.filter(({ file, line, rule }) => !(rule.endsWith('no-unused-vars') && known.has(`${file}:${line}`)))
 }
 
 function typesFolder(file: string, root: string, which: 'nearest' | 'outermost'): string | undefined {
@@ -156,7 +158,7 @@ async function typesOfText(program: Program, root: string, file: string, text: s
 }
 
 async function typesOfProject(program: Program, project: string, args: readonly string[], timeout: number, written?: string): Promise<readonly LinterFinding[]> {
-  const check = async (...flags: readonly string[]) => typeFindings(project, await run(program, ['check', '--no-script', '--no-pretty', '--all', ...flags], project, undefined, timeout, [0, 1]))
+  const check = async (...flags: readonly string[]) => typeFindings(project, await run(program, ['check', '--no-script', '--no-pretty', '--all', ...(written === undefined ? [] : UNUSED_MAY_COME), ...flags], project, undefined, timeout, [0, 1]))
   const { findings, stopped } = await check(...args)
   if (stopped === undefined) return findings
   const broken = new Set(findings.map(({ file }) => file))
