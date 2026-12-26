@@ -58,7 +58,7 @@ export default defineConfig({
 | `plugins` | Each rule folder, by the name its rules carry, such as `app/require-owners`. |
 | `files` | The Prompts: the files every rule without its own `files` checks, relative to the config's folder. The global config's globs, and those of a config outside the project, are relative to the project root. Every markdown file a CLAUDE.md or `.claude/rules/` file among them imports, four hops deep, counts too. Only a markdown file is a Prompt, so an imported code or text file is not. |
 | `tests` | The rule tests, relative to the config. |
-| `timeout` | How long an agentic rule or a linter run may take, in milliseconds, unless the rule sets its own. 30 000 by default. |
+| `timeout` | How long an agentic rule may take, or a linter run may work, in milliseconds, unless the rule sets its own. A linter that waits for a processor uses none of it, and one that hangs is stopped just past it. 30 000 by default. |
 | `existingErrors` | `warn`, the default, lets an edit through an error that was already in the file. `error` blocks it too. Either way, an edit's answer lists only the findings on lines the edit wrote, and counts the rest in one line that names the `rulebook check <file>` command that lists them. An edit that adds and removes more than 1,000 lines in all counts every line as written, because finding the lines it wrote took 18 s for a rewrite of a 10,000-line file. |
 | `rules` | A severity, `"off"`, or the settings of any rule: `severity`, `runs`, `failurePolicy`, `files`, and for an agentic rule `timeout`, `agent`, `model`, `effort`. `model: 'jev'` runs the rule on Jev, and `threshold` sets the probability a line needs to pass on Jev. `reason` says why a rule is weaker than at the base commit, for `rulebook check --ci`. |
 | `linters` | The linters to run on every write, every commit, and every full run, such as `['bun', 'mago']`. A linter no config lists never runs. |
@@ -107,7 +107,7 @@ rulebook runs the project's own copy first, so the linter matches the version th
 
 Pint reads only files on disk, so on a write rulebook copies the pending text to the file's path inside a temporary folder outside the project and runs `pint --test` there with the project's `pint.json`. Its `exclude`, `notName`, and `notPath` apply to that path as they do in the project, and nothing lands in the project folder. A file Pint cannot parse is a `pint/error` finding on the line Pint names.
 
-An error on a line that was already in the file is a warning, as with rulebook's own rules. Every finding a linter reports reaches the agent: an error refuses the write, and everything else, such as shellcheck's info and style, is a warning. A Mago issue is an error at or above the `minimum-fail-level` that `mago.toml` sets for `[linter]` or `[analyzer]`, `error` by default, so rulebook refuses what `mago` itself fails on. Each linter run may take the config's `timeout`.
+An error on a line that was already in the file is a warning, as with rulebook's own rules. Every finding a linter reports reaches the agent: an error refuses the write, and everything else, such as shellcheck's info and style, is a warning. A Mago issue is an error at or above the `minimum-fail-level` that `mago.toml` sets for `[linter]` or `[analyzer]`, `error` by default, so rulebook refuses what `mago` itself fails on. Each linter run may work for the config's `timeout`.
 
 `linters` in a config lists the linters to run:
 

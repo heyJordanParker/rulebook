@@ -4,6 +4,9 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+### Fixed
+- A busy computer no longer stops a linter that works normally. A linter uses up its `timeout` with its own work, never with the time it waits for a processor. Before, a write could land with none of the linter's findings and the note `it ran past 30 s`. A linter that hangs is still stopped, about a second past its `timeout`.
+
 ## [0.20.0]
 
 ### Changed
