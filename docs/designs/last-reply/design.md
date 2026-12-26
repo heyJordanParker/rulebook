@@ -29,7 +29,7 @@ An agent finishes its work and writes its reply. The turn does not end until rul
 
 **Also causes:** nothing found, on the Board or in the code of rulebook and cmod.
 
-**Proof:** both requests ran in turn at the same ends of turns, at a load of 305 to 390. The request for the last two messages took 2, 3, and 15 ms. The request for the whole turn of 19 messages took 267, 1517, and 2271 ms. Both found the same reply.
+**Proof:** both requests ran in turn at the same ends of turns, at a load of 305 to 390. The last two messages took 2, 2, 3, 15, 118, and 257 ms. The whole turn, of 19 and 24 messages, took 267, 1517, 1691, 2271, 4035, and 25175 ms. Both found the same reply every time.
 
 **Decided by:** cmod's orchestrator. cmod gets only critical bug fixes until its rewrite, so its `answer` waits for that.
 
