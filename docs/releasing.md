@@ -1,19 +1,18 @@
 # Releasing
 
-A push to a `release-<version>` branch publishes that version everywhere: the Claude Code mod, the `rulebook` programs, the npm package `@cmodjs/rulebook`, and the Homebrew formula. The branch holds the last version and the finished commits, so unfinished work on `main` stays out. A push to `main` publishes nothing.
+A push to a `release-<version>` branch publishes that version everywhere: the Claude Code mod, the `rulebook` programs, the npm package `@cmodjs/rulebook`, and the Homebrew formula. The branch is a commit of `main`, which holds only finished work, so a version ships `main` whole. A push to `main` publishes nothing.
 
 ## Release
 
-1. Branch from the last version: `git worktree add -b release-0.18.4 ../rulebook-0.18.4 v0.18.3`.
-2. Pick the commits of each finished thread, oldest first: `git cherry-pick <commit>`.
-3. In one last commit, raise `version` in `package.json`, `.claude-plugin/plugin.json`, `engine/package.json`, and `cli/Cargo.toml` to the branch's version, run `cargo update --workspace` in `cli/`, and add the version to `CHANGELOG.md`.
-4. Run every check in [CONTRIBUTING.md](../CONTRIBUTING.md), `cmod check .`, and `cmod publish --dry-run .`, which builds the release without pushing.
-5. Push the branch: `git push origin release-0.18.4`.
-6. Cherry-pick the last commit onto `main` with your next push there, so `main` carries the version too.
+1. Start the release thread's branch from `main`: `git fetch origin && git worktree add -b <thread id> /tmp/<thread id>/build origin/main`.
+2. In one commit, raise `version` in `package.json`, `.claude-plugin/plugin.json`, `engine/package.json`, and `cli/Cargo.toml`, run `cargo update --workspace` in `cli/`, and give the `[Unreleased]` section of `CHANGELOG.md` the version.
+3. Run every check in [CONTRIBUTING.md](../CONTRIBUTING.md), `cmod check .`, and `cmod publish --dry-run .`, which builds the release without pushing.
+4. Push the branch, and bring it to `main` as any other thread, once its proof is accepted and its CI run is green: `git push origin <thread id>:main`.
+5. Release that commit: `git push origin <thread id>:refs/heads/release-0.18.4`.
 
 The `Release` workflow runs on Linux, where zig builds the macOS program too. It stops when the four versions differ, the branch is not named after the version, or npm has a newer version, then:
 
-1. Type-checks the engine, and runs `cargo clippy`, `cargo test`, and `cmod check .`, because CI never saw the picked commits together.
+1. Type-checks the engine, and runs `cargo clippy`, `cargo test`, and `cmod check .` once more on the commit it is about to publish.
 2. Runs `cmod publish`, which runs `cargo xtask dist` in `cli/` to build `rulebook-darwin-arm64`, `rulebook-linux-arm64`, and `rulebook-linux-x64`, writes `SHA256SUMS`, tags `v<version>`, creates the GitHub release with every file attached, and then tags `rulebook--v<version>`.
 3. Publishes `engine/` to npm with provenance.
 4. Commits the version's `marketplace.json` and `Formula/rulebook.rb` to `main`, where Claude Code and Homebrew find the newest version. `scripts/update-formula.sh` points the formula at the release's `SHA256SUMS`.
