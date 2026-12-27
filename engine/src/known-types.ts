@@ -104,11 +104,12 @@ export function learnAlone(project: Project, file: string, text: string, loaded:
   if (known !== undefined) save(project, 'known', { ...withWritten(project, known, file, text), alone: { ...known.alone, [file]: loaded } })
 }
 
+/** A text Bun checked just before loads no file, which says nothing of what a write costs. */
 export function learnWhole(project: Project, file: string, text: string, loaded: number, isInProject: boolean): void {
   const known = knownOf(project)
   if (known === undefined) return
   const files = isInProject && !known.files.includes(file) ? [...known.files, file] : known.files
-  save(project, 'known', { ...withWritten(project, known, file, text), files, whole: [...known.whole, loaded].slice(-LOADS_KEPT) })
+  save(project, 'known', { ...withWritten(project, known, file, text), files, whole: loaded === 0 ? known.whole : [...known.whole, loaded].slice(-LOADS_KEPT) })
 }
 
 function withWritten(project: Project, known: Known, file: string, text: string): Known {
