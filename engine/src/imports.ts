@@ -35,7 +35,7 @@ function importPathsOnDisk(file: string): readonly string[] {
   return paths
 }
 
-function importPaths(file: string, text: string): readonly string[] {
+export function importPaths(file: string, text: string): readonly string[] {
   if (!SCRIPTS.includes(extname(file))) return []
   try {
     return new Bun.Transpiler({ loader: file.endsWith('x') ? 'tsx' : /\.[cm]?ts$/.test(file) ? 'ts' : 'jsx' }).scanImports(text.replace(/^#!.*/, '')).map(({ path }) => path)

@@ -18,10 +18,14 @@ export function savedTypes(folder: string): string {
   return join(stateFolder(), 'types', folder, 'tsconfig.tsbuildinfo')
 }
 
+export function savedKnowledge(folder: string, what: 'known' | 'read'): string {
+  return join(stateFolder(), 'types', folder, `${what}.json`)
+}
+
 export function deleteStaleTypes(): void {
   const saved = join(stateFolder(), 'types')
   if (!existsSync(saved)) return
-  for (const path of new Bun.Glob('**/*.tsbuildinfo').scanSync({ cwd: saved, dot: true })) if (!existsSync(join('/', dirname(path)))) rmSync(join(saved, path), { force: true })
+  for (const path of new Bun.Glob('**/{*.tsbuildinfo,known.json,read.json}').scanSync({ cwd: saved, dot: true })) if (!existsSync(join('/', dirname(path)))) rmSync(join(saved, path), { force: true })
 }
 
 export function recorded(answer: EditAnswer, checked: Checked): EditAnswer {

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { ask, descendants, home, project, server, useServer, write, written } from './served-project.ts'
 import { edit, project as linted, rulebook, useLinterProject, write as writeLinted } from './linter-project.ts'
@@ -70,6 +70,56 @@ test('a write reads files added and deleted since the last one, wherever the las
   rmSync(join(project, 'src/a/one.ts'))
   expect(await rulesOf(project, 'src/a/new.ts', "import { one } from './one'\n\nexport const two: number = one\n")).toEqual(['1 bun/TS2307'])
   expect([...new Bun.Glob('src/**').scanSync(project)]).toEqual(['src/a/three.ts'])
+})
+
+// A project that rulebook has checked whole twice, so the next write is checked alone where that is enough.
+async function setUpKnown(files: Readonly<Record<string, string>>): Promise<{ savedAt(): number }> {
+  setUp(project)
+  for (const [path, text] of Object.entries(files)) write(join(project, path), text)
+  for (const count of [1, 2]) await rulesOf(project, 'src/first.ts', `export const first = ${count}\n`)
+  write(join(project, 'src/first.ts'), 'export const first = 2\n')
+  return { savedAt: () => statSync(join(home, 'state/types', project, 'tsconfig.bun-check.tsbuildinfo')).mtimeMs }
+}
+
+const EDITOR = {
+  'node_modules/editor/package.json': '{ "name": "editor", "version": "1.0.0", "types": "index.d.ts" }\n',
+  'node_modules/editor/index.d.ts': 'export interface Commands {\n  bold(): void\n}\nexport declare const commands: Commands\n',
+  'node_modules/editor-align/package.json': '{ "name": "editor-align", "version": "1.0.0", "types": "index.d.ts" }\n',
+  'node_modules/editor-align/index.d.ts': "import 'editor'\ndeclare module 'editor' {\n  interface Commands {\n    align(side: string): void\n  }\n}\nexport declare const align: number\n",
+}
+const SAVED = ['known.json', 'read.json', 'tsconfig.bun-check.tsbuildinfo']
+const ALIGNED = "import { commands } from 'editor'\n\ncommands.align('left')\n"
+
+test('a write in a project rulebook knows is checked alone, and still knows the types only other files bring in', async () => {
+  const { savedAt } = await setUpKnown({ ...EDITOR, 'src/setup.ts': "import { align } from 'editor-align'\n\nexport const setup = align\n", 'src/shop.ts': 'declare global {\n  interface Window {\n    shop: string\n  }\n}\n\nexport const shop = 1\n', 'src/bar.ts': 'export {}\n' })
+  const before = savedAt()
+  expect(await rulesOf(project, 'src/bar.ts', `${ALIGNED}export const name = (page: Window): string => page.shop\n`)).toEqual([])
+  expect(await rulesOf(project, 'src/bar.ts', `${ALIGNED}export const name = (page: Window): number => page.shop\n`)).toEqual(['4 bun/TS2322'])
+  expect(savedAt()).toBe(before)
+})
+
+test('types that came after the last check of the whole project are known before a write is refused for them', async () => {
+  await setUpKnown({ ...EDITOR, 'src/bar.ts': 'export {}\n', 'src/setup.ts': 'export {}\n' })
+  expect(await rulesOf(project, 'src/bar.ts', ALIGNED)).toEqual(['3 bun/TS2339'])
+  const setup = "import { align } from 'editor-align'\n\nexport const setup = align\n"
+  expect(await rulesOf(project, 'src/setup.ts', setup)).toEqual([])
+  write(join(project, 'src/setup.ts'), setup)
+  expect(await rulesOf(project, 'src/bar.ts', ALIGNED)).toEqual([])
+  const pulled = 'export const total = currency\n'
+  expect(await rulesOf(project, 'src/bar.ts', pulled)).toEqual(['1 bun/TS2304'])
+  write(join(project, 'src/pulled.d.ts'), 'declare const currency: string\n')
+  Bun.spawnSync(['git', '-c', 'user.name=a', '-c', 'user.email=a@example.com', 'commit', '-q', '--allow-empty', '-m', 'pulled'], { cwd: project })
+  expect(await rulesOf(project, 'src/bar.ts', pulled)).toEqual([])
+  const own = 'declare const price: number\n'
+  expect(await rulesOf(project, 'src/own.d.ts', own)).toEqual([])
+  write(join(project, 'src/own.d.ts'), own)
+  expect(await rulesOf(project, 'src/bar.ts', 'export const total = price\n')).toEqual([])
+})
+
+test('a new file is refused for its wrong type inside the project, and left alone outside it', async () => {
+  await setUpKnown({})
+  expect(await rulesOf(project, 'src/new.ts', "export const total: number = 'two'\n")).toEqual(['1 bun/TS2322'])
+  expect(await rulesOf(project, 'other/new.ts', "export const total: number = 'two'\n")).toEqual([])
 })
 
 test('a write in a package is checked with its own tsconfig.json and the one it extends above it', async () => {
@@ -143,13 +193,13 @@ test("the saved results of a project's types are deleted at the next start of a 
     mkdirSync(join(folder, 'src'))
     expect(await rulesOf(folder, 'src/app.ts', 'export const total = 2\n')).toEqual([])
   }
-  const saved = (folder: string): string => join(home, 'state/types', folder, 'tsconfig.bun-check.tsbuildinfo')
-  expect([gone, kept].map((folder) => existsSync(saved(folder)))).toEqual([true, true])
+  const saved = (folder: string): readonly string[] => [...new Bun.Glob('*').scanSync(join(home, 'state/types', folder))].sort()
+  expect([gone, kept].map(saved)).toEqual([SAVED, SAVED])
   rmSync(gone, { recursive: true })
   const other = join(home, 'other')
   setUp(other)
   await rulesOf(other, 'src/app.ts', 'export const total = 2\n')
-  expect([gone, kept].map((folder) => existsSync(saved(folder)))).toEqual([false, true])
+  expect([gone, kept].map(saved)).toEqual([[], SAVED])
 })
 
 test('a full check and a commit find what a write breaks in another file, once each', () => {

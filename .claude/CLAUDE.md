@@ -48,6 +48,7 @@ You write a rule once, and no Agent's work breaks it again. Every decision passe
 - `mago analyze` runs only over the whole project, because one analyzed write took up to 105 s.
 - A worker watches every linter config a write read, because Stylelint stays loaded in it.
 - `bun check` reads files from disk, so `engine/src/bun.ts` keeps a folder of links to the project in the temporary folder, and writes the pending text there. Bun follows those links by the path they stand at, so a file that imports the written one reads the pending text.
+- `engine/src/known-types.ts` decides whether Bun checks a write's file alone or with the whole project (Decision 0031). `bun check --listFiles` loads every file again, so the whole project is listed only when the saved list is older than an install or a commit.
 - `bun lint --stdin` reads the written file's own imports from disk when it looks for a loop, so a write whose imports lead back to it is linted once more in a copy of the files they reach.
 - `bun lint --stdin` and `bun fmt --stdin-filepath` skip no ignored file, so `isIgnored` reads `ignorePatterns` itself.
 - Stylelint runs under rulebook's own Bun, so a project needs no Node.

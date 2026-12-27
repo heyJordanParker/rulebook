@@ -47,5 +47,6 @@ The engine alone reads and writes rulebook's state, in `$RULEBOOK_STATE_DIR`, or
 | `sessions/<id>.jsonl` | A session's edits and commands, which a `finish` rule checks as `@finish`. rulebook writes it only where such a rule is on. |
 | `refusals/<id>.jsonl` | A session's refusals, which count each retry. |
 | `types/<folder>/tsconfig.bun-check.tsbuildinfo` | What Bun's last type check of each project folder found, about 2 MB for a large project, so the next check looks only at what changed. It goes once the folder is gone. |
+| `types/<folder>/known.json` and `read.json` | Which files of each project folder add types that others use without an import, and how many files each check loaded, so a write is checked alone or with the whole project, whichever is less work. They go once the folder is gone. |
 | `slots/*.sqlite` | One empty file for each Claude Code session `rulebook check` may run at once on the computer. A check locks one while its session runs, and the operating system frees it if the check dies. |
 | `approvals/*.json` | Each approval `rulebook approve` wrote, until a call uses it or its minutes run out. |

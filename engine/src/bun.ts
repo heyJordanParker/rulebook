@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { isRecord, isStrings } from './config.ts'
 import type { LinterFinding } from './linters.ts'
+import { confirming, learnAlone, learnFiles, learnNeeds, learnWhole, planOf, type Project } from './known-types.ts'
 import { DATA, filesReached, SCRIPTS } from './imports.ts'
 import { oneLine, run, type Program } from './program.ts'
 import { withTurn } from './slots.ts'
@@ -11,11 +12,15 @@ import { savedTypes } from './state.ts'
 
 const SETTINGS = 'bunfig.toml'
 const TYPES = 'tsconfig.json'
+const ALONE = 'tsconfig.rulebook.json'
 const OLDEST = '1.5.0'
 const CHANGES_NAMED = 5
 const UNUSED_MAY_COME = ['--noUnusedLocals', 'false', '--noUnusedParameters', 'false']
 const UNUSED_CODES = ['TS6133', 'TS6138', 'TS6192', 'TS6196', 'TS6198', 'TS6199', 'TS6205']
 
+const STOPPED = /^note: Stopped before type checking/m
+
+type Output = { readonly stdout: string; readonly stderr: string }
 type EslintReport = readonly { readonly filePath: string; readonly messages: readonly { readonly ruleId: string | null; readonly severity: number; readonly message: string; readonly line?: number }[] }[]
 type OxlintReport = { readonly diagnostics: readonly { readonly code?: string; readonly severity: string; readonly message: string; readonly help?: string; readonly filename: string; readonly labels: readonly { readonly span: { readonly line: number } }[] }[] }
 
@@ -148,19 +153,70 @@ async function typesOfText(program: Program, root: string, file: string, text: s
   const copy = join(copies, new Bun.CryptoHasher('sha256').update(base).digest('hex').slice(0, 16))
   return withTurn(`${copy}.sqlite`, async () => {
     linkProject(base, copy, file, text)
-    const from = join(copy, relative(base, project))
-    const saved = savedTypes(project)
-    mkdirSync(dirname(saved), { recursive: true })
     const written = join(copy, relative(base, file))
-    const found = await typesOfProject(program, from, ['--incremental', '--tsBuildInfoFile', saved], timeout, written)
+    const places: Project = { base, copy, folder: project }
+    const plan = planOf(places, file)
+    const found = (plan.check === 'alone' ? await typesAlone(program, places, file, text, plan.beside, timeout) : undefined) ?? (await typesInWhole(program, places, file, text, plan.check === 'listed', timeout))
     return found.filter((finding) => finding.file === written).map((finding) => ({ ...finding, file, message: finding.message.replaceAll(copy, base) }))
   })
 }
 
-async function typesOfProject(program: Program, project: string, args: readonly string[], timeout: number, written?: string): Promise<readonly LinterFinding[]> {
-  const check = async (...flags: readonly string[]) => typeFindings(project, await run(program, ['check', '--no-script', '--no-pretty', '--all', ...(written === undefined ? [] : UNUSED_MAY_COME), ...flags], project, undefined, timeout, [0, 1]))
-  const { findings, stopped } = await check(...args)
-  if (stopped === undefined) return findings
+// Undefined when an error in another file stopped Bun before it checked the types.
+async function typesAlone(program: Program, places: Project, file: string, text: string, beside: readonly string[], timeout: number): Promise<readonly LinterFinding[] | undefined> {
+  const from = join(places.copy, relative(places.base, places.folder))
+  const written = join(places.copy, relative(places.base, file))
+  const checkWith = async (files: readonly string[]) => {
+    writeFileSync(join(from, ALONE), JSON.stringify({ extends: `./${TYPES}`, compilerOptions: { composite: false, incremental: false }, include: [], files: [written, ...files] }))
+    const output = await check(program, from, [...UNUSED_MAY_COME, '--timing', '--listFiles', '--no-follow-imports', '--project', ALONE, relative(from, written)], timeout)
+    if (STOPPED.test(output.stderr)) return undefined
+    learnAlone(places, file, text, filesLoaded(output.stderr))
+    return { findings: typeFindings(from, output).findings.filter((finding) => finding.file === written), loaded: filesListed(output.stdout) }
+  }
+  const first = await checkWith(beside)
+  if (first === undefined || first.findings.length === 0) return first?.findings
+  const next = confirming(places, file, first.findings.map(({ message }) => message), first.loaded)
+  if (next === undefined) return first.findings
+  if (next.check !== 'alone') return typesInWhole(program, places, file, text, next.check === 'listed', timeout)
+  const second = await checkWith([...beside, ...next.beside])
+  if (second !== undefined && JSON.stringify(second.findings) !== JSON.stringify(first.findings)) learnNeeds(places, file, next.beside)
+  return second?.findings
+}
+
+// With --listFiles Bun loads every file again, so rulebook asks for the list only when it needs one.
+async function typesInWhole(program: Program, places: Project, file: string, text: string, isListed: boolean, timeout: number): Promise<readonly LinterFinding[]> {
+  const from = join(places.copy, relative(places.base, places.folder))
+  const written = join(places.copy, relative(places.base, file))
+  const results = savedTypes(places.folder)
+  mkdirSync(dirname(results), { recursive: true })
+  const learn = (findings: readonly LinterFinding[], { stdout, stderr }: Output): void => {
+    if (isListed) learnFiles(places, file, text, filesListed(stdout))
+    else learnWhole(places, file, text, filesLoaded(stderr), findings.some((finding) => finding.file === written))
+  }
+  return typesOfProject(program, from, ['--incremental', '--tsBuildInfoFile', results, '--timing', ...(isListed ? ['--listFiles'] : [])], timeout, written, learn)
+}
+
+function check(program: Program, project: string, flags: readonly string[], timeout: number): Promise<Output> {
+  return run(program, ['check', '--no-script', '--no-pretty', '--all', ...flags], project, undefined, timeout, [0, 1])
+}
+
+function filesListed(stdout: string): readonly string[] {
+  return stdout.split('\n').filter(isAbsolute)
+}
+
+function filesLoaded(stderr: string): number {
+  const count = /^\s*(\d+) files? loaded in/m.exec(stderr)?.[1]
+  if (count === undefined) throw new Error('bun check --timing named no number of files it loaded')
+  return Number(count)
+}
+
+async function typesOfProject(program: Program, project: string, args: readonly string[], timeout: number, written?: string, learn?: (findings: readonly LinterFinding[], output: Output) => void): Promise<readonly LinterFinding[]> {
+  const unused = written === undefined ? [] : UNUSED_MAY_COME
+  const output = await check(program, project, [...unused, ...args], timeout)
+  const { findings, stopped } = typeFindings(project, output)
+  if (stopped === undefined) {
+    learn?.(findings, output)
+    return findings
+  }
   const broken = new Set(findings.map(({ file }) => file))
   if (broken.size === 0 || [...broken].some((file) => !SCRIPTS.includes(extname(file)))) throw new Error(stopped)
   if (written !== undefined && broken.has(written)) return findings
@@ -174,7 +230,7 @@ async function typesOfProject(program: Program, project: string, args: readonly 
   if (written !== undefined && !parsed.includes(written)) return []
   const named = written === undefined ? parsed : parsed.filter((file) => file === written || declaresGlobals(file))
   if (named.length === 0) return findings
-  const rest = await check('--no-follow-imports', '--project', TYPES, ...named.map((file) => relative(project, file)))
+  const rest = typeFindings(project, await check(program, project, [...unused, '--no-follow-imports', '--project', TYPES, ...named.map((file) => relative(project, file))], timeout))
   if (rest.stopped !== undefined) throw new Error(rest.stopped)
   return [...findings, ...rest.findings]
 }
@@ -204,16 +260,16 @@ function linkProject(base: string, copy: string, file: string, text: string): vo
   writeFileSync(pending, text)
 }
 
-function typeFindings(folder: string, { stdout, stderr }: { readonly stdout: string; readonly stderr: string }): { readonly findings: readonly LinterFinding[]; readonly stopped?: string } {
+function typeFindings(folder: string, { stdout, stderr }: Output): { readonly findings: readonly LinterFinding[]; readonly stopped?: string } {
   const findings: { file: string; line: number; level: 'error'; rule: string; message: string }[] = []
   for (const line of stdout.split('\n').filter((line) => line.trim() !== '')) {
     const match = /^(.+)\((\d+),\d+\): error (TS\d+): (.*)$/.exec(line)
     const last = findings.at(-1)
     if (match !== null) findings.push({ file: resolve(folder, match[1] ?? ''), line: Number(match[2]), level: 'error', rule: `bun/${match[3]}`, message: match[4] ?? '' })
     else if (line.startsWith(' ') && last !== undefined) last.message = `${last.message} ${line.trim()}`
-    else throw new Error(`the type check stopped: ${line}`)
+    else if (!isAbsolute(line) && !line.startsWith('bundled:///')) throw new Error(`the type check stopped: ${line}`)
   }
-  if (!/^note: Stopped before type checking/m.test(stderr)) return { findings }
+  if (!STOPPED.test(stderr)) return { findings }
   const first = findings[0]
   return { findings, stopped: `the type check stopped at an error${first === undefined ? '' : ` in ${relative(folder, first.file)} on line ${first.line}: ${first.rule.slice('bun/'.length)} ${first.message}`}` }
 }
