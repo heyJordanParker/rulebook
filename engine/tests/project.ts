@@ -160,9 +160,9 @@ export async function check(args: readonly string[], claude?: string, cwd = proj
   return { code: exitCode, stdout: output === '' ? '' : `${output}\n`, stderr: '' }
 }
 
-export function rulebook(args: readonly string[], stdin?: string): Run {
+export function rulebook(args: readonly string[], stdin?: string, cwd = project): Run {
   const run = Bun.spawnSync([BUN, MAIN, ...args], {
-    cwd: project,
+    cwd,
     stdin: stdin === undefined ? 'ignore' : new Blob([stdin]),
     env: { ...process.env, CLAUDE_CONFIG_DIR: undefined, ...environment(silentClaude()) },
   })

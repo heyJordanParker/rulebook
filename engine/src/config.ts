@@ -67,6 +67,25 @@ function isWorkTree(git: string): boolean {
   return stats?.isFile() === true && readFileSync(git, 'utf8').startsWith('gitdir: ')
 }
 
+/** Whether both files are one file of a repository, each in another of its worktrees. */
+function isWorktreeCopy(file: string, other: string): boolean {
+  const [root, otherRoot] = [file, other].map((path) => projectRoot(dirname(path), dirname(path))) as [string, string]
+  if (root === otherRoot || relative(root, file) !== relative(otherRoot, other)) return false
+  const repository = repositoryOf(root)
+  return repository !== undefined && repository === repositoryOf(otherRoot)
+}
+
+/** The .git folder all worktrees of a repository share, which a worktree's own names in its commondir file. */
+function repositoryOf(root: string): string | undefined {
+  const git = join(root, '.git')
+  const stats = statSync(git, { throwIfNoEntry: false })
+  if (stats === undefined) return undefined
+  if (stats.isDirectory()) return realpathSync(git)
+  const own = resolve(root, readFileSync(git, 'utf8').slice('gitdir: '.length).trim())
+  const common = join(own, 'commondir')
+  return existsSync(common) ? realpathSync(resolve(own, readFileSync(common, 'utf8').trim())) : own
+}
+
 const nearest = new Map<string, string | undefined>()
 const loadedSettings = new Map<string, Promise<Settings>>()
 const readPaths = new Set<string>()
@@ -95,8 +114,10 @@ function nearestConfig(folder: string): string | undefined {
 }
 
 async function settingsOf(root: string, file: string | undefined): Promise<Settings> {
-  const global = globalConfigFile()
-  const found = [...(existsSync(global) ? await fileLayers(realpathSync(global), root, true, []) : []), ...(file === undefined ? [] : await fileLayers(file, root, false, []))]
+  const linked = globalConfigFile()
+  const global = existsSync(linked) ? realpathSync(linked) : undefined
+  const isCopy = file !== undefined && global !== undefined && isWorktreeCopy(file, global)
+  const found = [...(global === undefined || isCopy ? [] : await fileLayers(global, root, true, [])), ...(file === undefined ? [] : await fileLayers(file, root, isCopy, []))]
   const seen = new Set<Config>()
   const configs = found.filter(({ config }) => !seen.has(config) && seen.add(config))
 

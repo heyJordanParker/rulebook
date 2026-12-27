@@ -9,6 +9,7 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ### Fixed
 - A rulebook server ends within a minute once the temporary folder it was started in is deleted. Before, each test or agent with a `TMPDIR` of its own left a server running for 30 minutes.
+- Your global rules can be changed in another worktree of the repository that holds them. Before, no call was checked in that worktree's rule folder, and each commit there failed with `the plugin "global" is already named by`. The worktree's own copy of the rules now checks the work there.
 
 ## [0.21.1]
 

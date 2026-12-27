@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
-import { rmSync } from 'node:fs'
+import { cpSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { answered, ask, check, edit, home, lineRule, NOTHING, project, rulebook, toolCall, useProject, write } from './project.ts'
+import { answered, ask, check, edit, git, home, lineRule, NOTHING, project, rulebook, toolCall, useProject, write } from './project.ts'
 
 useProject()
 
@@ -59,6 +59,37 @@ test("extends: ['../rulebook.config.ts'] merges the global config, then each ext
     { rule: 'global/block-hedging', line: 1, level: 'error', message: 'Check the claim, then state it.', quote: `Run it ${dash} probably.`, isExisting: false },
     { rule: 'app/block-npm-run', line: 2, level: 'error', message: 'Run just.', quote: 'Run npm run migrate.', isExisting: false },
   ])
+})
+
+test("in a worktree of the repository that holds the global config, that worktree's copy checks the work in its folder, and the global one checks the rest", async () => {
+  const dash = String.fromCharCode(0x2014)
+  const rules = join(project, 'rules')
+  cpSync(join(home, 'config', 'rulebook'), rules, { recursive: true })
+  rmSync(join(home, 'config', 'rulebook'), { recursive: true })
+  symlinkSync(rules, join(home, 'config', 'rulebook'))
+  git('add', '.')
+  git('commit', '-q', '-m', 'rules')
+  const worktree = join(home, 'worktree')
+  git('worktree', 'add', '-q', worktree)
+  const copy = join(worktree, 'rules')
+  write(join(copy, 'rules', 'block-npm-run.ts'), lineRule('Run just, never npm run.', 'npm run', "message: 'Run just.', files: ['@command', '**/*.md'], "))
+
+  const run = (cwd: string) => toolCall({ tool_name: 'Bash', tool_input: { command: 'npm run build' }, cwd })
+  expect((await run(copy))?.refuse).toContain('global/block-npm-run  Run just.')
+  expect(await run(worktree)).toEqual(NOTHING)
+  expect(await run(rules)).toEqual(NOTHING)
+
+  write(join(copy, 'CLAUDE.md'), `Run it ${dash} now.\n`)
+  git('-C', worktree, 'add', '.')
+  expect(rulebook(['check', '--staged'], undefined, copy).stdout).toContain('1  error  global/block-em-dashes')
+  write(join(copy, 'CLAUDE.md'), 'Run it now.\n')
+  git('-C', worktree, 'add', '.')
+  expect(rulebook(['check', '--staged'], undefined, copy)).toMatchObject({ code: 0, stderr: '' })
+})
+
+test("another repository's config that names a plugin as the global one does still fails and names both", async () => {
+  cpSync(join(home, 'config', 'rulebook'), project, { recursive: true })
+  expect((await check(['--skip=agentic'])).stderr).toContain('the plugin "global" is already named by')
 })
 
 test('a missing extends path fails and names it', async () => {
