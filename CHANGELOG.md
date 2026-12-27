@@ -4,6 +4,12 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+### Changed
+- With `sharp` in `linters`, an agent hears which other file its write breaks, as a warning that names the file and its line. Before, those errors were dropped.
+
+### Fixed
+- With `sharp` in `linters`, a write or a project with no PHP# type error is checked by PHP#'s lint too. Before, rulebook failed to read PHP#'s second report, so it reported that `sharp` did not run.
+
 ## [0.21.2]
 
 ### Changed
@@ -28,7 +34,6 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 - A script rule can read what a text draws on the cmod Board: `references` from `@cmodjs/rulebook` gives each thread, person, agent, channel, project, and time with its place, as cmod reads it.
 
 ### Changed
-- With `sharp` in `linters`, an agent hears which other file its write breaks, as a warning that names the file and its line. Before, those errors were dropped.
 - `rulebook doctor` gives the work the processor did for the engine's answer, such as `the engine answered with 12 ms of work`. Before, it gave the time on the clock, which was mostly how busy the computer was.
 
 ### Fixed
@@ -49,9 +54,6 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ### Changed
 - An agent's turn ends sooner. rulebook asks cmod for the session's last two messages to find the reply it checks, and reads the whole turn only when neither is a reply.
-
-### Fixed
-- With `sharp` in `linters`, a write or a project with no PHP# type error is checked by PHP#'s lint too. Before, rulebook failed to read PHP#'s second report, so it reported that `sharp` did not run.
 
 ## [0.19.7]
 
