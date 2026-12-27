@@ -4,6 +4,15 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+## [0.21.2]
+
+### Changed
+- A TypeScript write is checked for less work where most files need only a part of the project. rulebook has Bun check the written file with what it imports, and the whole project only where that is less work. In a project of 900 files the median write works for about 0.3 seconds where it took 0.5, with the same findings. A commit still checks the whole project.
+
+### Fixed
+- A rulebook server ends within a minute once the temporary folder it was started in is deleted. Before, each test or agent with a `TMPDIR` of its own left a server running for 30 minutes.
+- Your global rules can be changed in another worktree of the repository that holds them. Before, no call was checked in that worktree's rule folder, and each commit there failed with `the plugin "global" is already named by`. The worktree's own copy of the rules now checks the work there.
+
 ## [0.21.1]
 
 ### Fixed
