@@ -116,10 +116,16 @@ test('types that came after the last check of the whole project are known before
   expect(await rulesOf(project, 'src/bar.ts', 'export const total = price\n')).toEqual([])
 })
 
-test('a new file is refused for its wrong type inside the project, and left alone outside it', async () => {
+test('a new file is refused for its wrong type inside the project, and a file outside it is left alone, also beside one the project imports', async () => {
   await setUpKnown({})
   expect(await rulesOf(project, 'src/new.ts', "export const total: number = 'two'\n")).toEqual(['1 bun/TS2322'])
   expect(await rulesOf(project, 'other/new.ts', "export const total: number = 'two'\n")).toEqual([])
+  write(join(project, 'scripts/start.ts'), 'export const start = 1\n')
+  write(join(project, 'src/uses.ts'), "import { start } from '../scripts/start'\n\nexport const uses = start\n")
+  write(join(project, 'scripts/stop.ts'), 'export const stop = 1\n')
+  rmSync(join(home, 'state/types'), { recursive: true })
+  for (const count of [1, 2]) await rulesOf(project, 'src/first.ts', `export const first = ${count}\n`)
+  expect(await rulesOf(project, 'scripts/stop.ts', "export const stop: number = 'two'\n")).toEqual([])
 })
 
 test('a write in a package is checked with its own tsconfig.json and the one it extends above it', async () => {

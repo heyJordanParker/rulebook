@@ -58,7 +58,7 @@ rulebook gives Bun the written file and the project's own files that add types f
 - **The whole project:** Dent's type check worked 431 ms, and the lint adds 43.
 - **The written file alone:** constructor's worked 391 ms, because its files import large packages. In Dent, `SelectionBar.tsx` got a false error, because a package adds methods to another one only that file imports.
 - **Packed package types:** the same false error, and up to a minute of packing after each install.
-- **The last way:** a write in Dent works about 290 ms and one in constructor about 320, lint included. 1,585 type errors planted in 42 files got the same findings as the whole project.
+- **The last way:** a write in Dent works about 290 ms and one in constructor about 320, lint included. About 4,000 type errors planted in 100 files got the same findings as the whole project.
 
 Fewer threads, Bun's memory settings, a newer Bun, a shorter path to the packages, and a list of files in `tsconfig.json` did not bring Dent under 350 ms.
 

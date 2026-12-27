@@ -79,7 +79,7 @@ export function planOf(project: Project, file: string): Plan {
 export function confirming(project: Project, file: string, messages: readonly string[], loaded: readonly string[]): Plan | undefined {
   const known = knownOf(project)
   if (known?.stamp !== stampOf(project)) return { check: 'listed' }
-  if (!known.files.some((other) => isAlike(other, file))) return { check: 'whole' }
+  if (!known.files.includes(file) && (existsSync(file) || !known.files.some((other) => isAlike(other, file)))) return { check: 'whole' }
   const names = messages.flatMap(namesIn)
   if (names.length === 0) return undefined
   const named = new RegExp(`(?<![\\w$])(${names.map((name) => name.replaceAll('$', '\\$')).join('|')})(?![\\w$])`)
@@ -88,7 +88,7 @@ export function confirming(project: Project, file: string, messages: readonly st
   return missing.length === 0 ? undefined : { check: 'alone', beside: missing }
 }
 
-/** Whether a tsconfig.json that includes one file includes the other: both stand in one folder and end alike, as in .test.ts. */
+/** Whether a tsconfig.json that includes one file will include a new one: both stand in one folder and end alike, as in .test.ts. */
 function isAlike(one: string, other: string): boolean {
   const ending = (file: string): string => basename(file).replace(/^[^.]*/, '')
   return dirname(one) === dirname(other) && ending(one) === ending(other)
