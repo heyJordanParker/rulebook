@@ -4,6 +4,8 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+## [0.21.2]
+
 ### Changed
 - A TypeScript write is checked for less work where most files need only a part of the project. rulebook has Bun check the written file with what it imports, and the whole project only where that is less work. In a project of 900 files the median write works for about 0.3 seconds where it took 0.5, with the same findings. A commit still checks the whole project.
 
