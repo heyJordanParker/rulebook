@@ -1,4 +1,4 @@
-import { rmSync, statSync } from 'node:fs'
+import { existsSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isRecord, isStrings } from './config.ts'
@@ -8,6 +8,7 @@ import type { Answered, Asked } from './worker.ts'
 const ENVIRONMENT = ['CLAUDE_CONFIG_DIR', 'HOME', 'JEV_BASE_URL', 'PATH', 'RULEBOOK_STATE_DIR', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME']
 const IDLE_MS = 15 * 60_000
 const ENDING_MS = 10_000
+const EXIT_CHECKS = 30
 const WORKER = new URL(Bun.isStandaloneExecutable ? './src/worker.ts' : './worker.ts', import.meta.url)
 
 type Environment = Readonly<Record<string, string>>
@@ -28,11 +29,7 @@ export async function serve({ socket = join(tmpdir(), `rulebook-${process.pid}.s
   if (idleExitMs !== undefined && !(Number.isInteger(idleExitMs) && idleExitMs > 0)) throw new Error('--idle-exit is a whole number of milliseconds.')
   rmSync(socket, { force: true })
   const projects = new Map<string, Project>()
-  let exitTimer: Timer | undefined
-  const exitWhenIdle = (): void => {
-    clearTimeout(exitTimer)
-    if (idleExitMs !== undefined) exitTimer = setTimeout(() => process.kill(process.pid, 'SIGTERM'), idleExitMs)
-  }
+  let askedAt = Date.now()
   const failing = new Map<string, readonly string[]>()
   const shown = new Set<string>()
   let lastId = 0
@@ -103,7 +100,7 @@ export async function serve({ socket = join(tmpdir(), `rulebook-${process.pid}.s
     async fetch(request: Request) {
       const question = new URL(request.url).pathname.slice(1)
       if (request.method !== 'POST' || !isQuestion(question)) return new Response(`The rulebook server answers POST ${QUESTIONS_ASKED.map((name) => `/${name}`).join(', ')}.`, { status: 404 })
-      exitWhenIdle()
+      askedAt = Date.now()
       try {
         const body: unknown = await request.json()
         if (!isRecord(body)) throw new Error('The rulebook server reads {"input", "environment"}.')
@@ -124,7 +121,8 @@ export async function serve({ socket = join(tmpdir(), `rulebook-${process.pid}.s
       void Promise.race([server.stop(), Bun.sleep(ENDING_MS)]).then(() => process.exit(0))
     })
   }
-  exitWhenIdle()
+  // Nobody can ask a server whose socket is gone. Bun reports no deleted folder to a program that watches it.
+  if (idleExitMs !== undefined) setInterval(() => (existsSync(socket) && Date.now() - askedAt < idleExitMs ? undefined : process.kill(process.pid, 'SIGTERM')), idleExitMs / EXIT_CHECKS)
   await Bun.write(Bun.stdout, `unix:${socket}\n`)
   return new Promise<never>(() => undefined)
 }

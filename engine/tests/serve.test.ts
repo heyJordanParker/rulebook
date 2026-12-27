@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { ask, EM_DASH, EM_DASH_RULE, environment, home, NPM_RUN_RULE, project, rulebook, restartServer, server, useServer, write, written } from './served-project.ts'
+import { BUN } from './project.ts'
+import { ask, EM_DASH, EM_DASH_RULE, environment, home, MAIN, NPM_RUN_RULE, project, rulebook, restartServer, server, useServer, write, written } from './served-project.ts'
 
 useServer()
 
@@ -152,4 +153,13 @@ test('a config that fails on a missing plugin folder, a missing extends file, or
 test('a question that sends no environment fails, and never runs in the environment of the server', async () => {
   const response = await fetch('http://localhost/call', { unix: server.socket, method: 'POST', body: JSON.stringify({ input: written(join(project, 'CLAUDE.md'), 'A fact.\n') }) })
   expect({ status: response.status, text: await response.text() }).toEqual({ status: 500, text: 'The rulebook server reads {"input", "environment"}.' })
+})
+
+test('a server a program started ends by itself once the folder of its socket is deleted', async () => {
+  const folder = join(home, 'run', 'rulebook')
+  mkdirSync(folder, { recursive: true })
+  const alone = Bun.spawn([BUN, MAIN, '__run_server', '--socket', join(folder, 'server.sock'), '--idle-exit', '90000'], { stdin: 'ignore', stdout: 'pipe', stderr: 'inherit' })
+  await alone.stdout.getReader().read()
+  rmSync(dirname(folder), { recursive: true })
+  expect(await alone.exited).toBe(0)
 })

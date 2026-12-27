@@ -4,6 +4,9 @@ What changed in each version of rulebook, for the people who use it. cmod publis
 
 ## [Unreleased]
 
+### Fixed
+- A rulebook server ends within a minute once the temporary folder it was started in is deleted. Before, each test or agent with a `TMPDIR` of its own left a server running for 30 minutes.
+
 ## [0.21.1]
 
 ### Fixed
