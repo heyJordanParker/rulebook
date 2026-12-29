@@ -1,0 +1,11 @@
+namespace Rulebook;
+
+internal struct ShellcheckComment
+{
+    public ShellcheckComment(
+        public int line { get; },
+        public ShellcheckLevel level { get; },
+        public int code { get; },
+        public string message { get; },
+    ) {}
+}

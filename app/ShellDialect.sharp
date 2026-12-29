@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+internal enum ShellDialect : string
+{
+    case Bash = "bash";
+    case Ksh = "ksh";
+    case Dash = "dash";
+}

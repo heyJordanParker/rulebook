@@ -1,0 +1,30 @@
+namespace Rulebook;
+
+internal class LinterCheck : Check
+{
+    public LinterCheck(
+        private Linter linter,
+        private string root = "",
+    ) {}
+
+    public string id() => this.linter.name();
+
+    public string description() => `Each write passes ${this.linter.name()}.`;
+
+    public Severity severity() => Severity.Off;
+
+    public bool covers(string path) => !path.startsWith("@");
+
+    public async List<Finding> check(Target target)
+    {
+        if (!this.linter.covers(target.path, target.after)) {
+            return [];
+        }
+        const found = await this.linter.lint(this.root, target.path, target.after);
+        if (found is string) {
+            throw new LinterFailure(`${this.linter.name()} did not run: ${found}`);
+        }
+
+        return found;
+    }
+}

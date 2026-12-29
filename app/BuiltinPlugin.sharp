@@ -1,0 +1,10 @@
+namespace Rulebook;
+
+import Sharp.System.Process;
+
+internal static class BuiltinPlugin
+{
+    public static List<Check> checks(Process process) => [
+        new LinterCheck(new Shellcheck(process)),
+    ];
+}

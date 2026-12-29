@@ -103,6 +103,18 @@ public class RulebookTests
         Expect.that(result.findings.map((f) => f.path) == ["src/api/a.ts", "a.ts"]);
     }
 
+    [Test]
+    public async void turnsALinterOnOnlyWhenAConfigNamesIt()
+    {
+        const files = new FakeFiles([:], ["/p", "/q"]);
+        const rulebook = new Rulebook(files, new FakeProcess(), [
+            new Config().at("/p"),
+            new Config(rules: [new Setting("shellcheck", Severity.Warning)]).at("/q"),
+        ]);
+        Expect.that((await rulebook.inspectRules("/p", "/p/run.sh")).count() == 0);
+        Expect.that((await rulebook.inspectRules("/q", "/q/run.sh")).map((r) => r.id) == ["shellcheck"]);
+    }
+
     private static Rulebook rulebook()
         => new Rulebook(
             new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),

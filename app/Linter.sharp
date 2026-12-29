@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+internal interface Linter
+{
+    string name();
+    bool covers(string path, string text);
+    async List<Finding>|string lint(string root, string path, string text) uses Process;
+}

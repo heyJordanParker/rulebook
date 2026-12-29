@@ -1,0 +1,40 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+import Sharp.IO.Path;
+import Sharp.System.Process;
+
+internal class Shellcheck : Linter
+{
+    public Shellcheck(
+        private Process process,
+    ) {}
+
+    public string name() => "shellcheck";
+
+    public bool covers(string path, string text)
+        => [".sh", ".bash", ".ksh", ".dash"].any((string extension) => path.endsWith(extension))
+            || (text.startsWith("#!") && (text.lines().getOrNull(0) ?? "").contains("sh"));
+
+    public async List<Finding>|string lint(string root, string path, string text)
+    {
+        const dialect = ShellDialect.tryFrom(Path.extension(path).removePrefix("."));
+        const shell = text.startsWith("#!") || dialect is null ? [] : ["--shell", dialect.value];
+        const child = this.process.start("shellcheck", ["--format", "json1", ...shell, "-"]);
+        await child.writeInput(text);
+        const output = await child.readOutput();
+        const code = await child.wait();
+        const report = Json.parse<ShellcheckReport>(output).ok();
+        if (report is null || code > 1) {
+            return `shellcheck exited ${code}: ${(await child.readError()).trim()}`;
+        }
+
+        return report.comments.map((ShellcheckComment comment) => new Finding(
+            path,
+            comment.line,
+            `shellcheck/SC${comment.code}`,
+            comment.level == ShellcheckLevel.Error ? Severity.Error : Severity.Warning,
+            comment.message,
+        ));
+    }
+}

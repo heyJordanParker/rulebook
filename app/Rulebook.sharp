@@ -29,8 +29,13 @@ public class Rulebook
                 if (!rule.isOnFor(request.roles) || !rule.check.covers(path)) {
                     continue;
                 }
-                for (const finding of await rule.check.check(new Target(target.kind, path, target.after, target.before, request.trace))) {
-                    findings.add(new Finding(finding.path, finding.line, finding.rule, rule.severity, finding.message, finding.fix));
+                try {
+                    for (const finding of await rule.check.check(new Target(target.kind, path, target.after, target.before, request.trace))) {
+                        const own = finding.rule.equals(rule.check.id()) || rule.severity == Severity.Warning;
+                        findings.add(new Finding(finding.path, finding.line, finding.rule, own ? rule.severity : finding.severity, finding.message, finding.fix));
+                    }
+                } catch (LinterFailure failure) {
+                    failures.add(failure.getMessage());
                 }
             }
         }
@@ -55,6 +60,10 @@ public class Rulebook
         Map<string, Rule> rules = [:];
         List<string> order = [];
         List<string> failures = [];
+        for (const check of BuiltinPlugin.checks(this.process)) {
+            rules.set(check.id(), new Rule(check, Severity.Off, []));
+            order.add(check.id());
+        }
         const layers = this.configs
             .filter((Config config) => config.appliesTo(root, path))
             .sortedBy((Config config) => config.isGlobal ? 0 : config.folder.length());

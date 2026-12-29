@@ -1,0 +1,9 @@
+namespace Rulebook;
+
+internal enum ShellcheckLevel : string
+{
+    case Error = "error";
+    case Warning = "warning";
+    case Info = "info";
+    case Style = "style";
+}
