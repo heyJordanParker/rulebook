@@ -1,0 +1,10 @@
+namespace Rulebook;
+
+internal struct RuffDiagnostic
+{
+    public RuffDiagnostic(
+        public string? code { get; },
+        public string message { get; },
+        public RuffLocation location { get; },
+    ) {}
+}

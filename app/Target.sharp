@@ -8,5 +8,6 @@ public struct Target
         public string after { get; },
         public string before { get; } = "",
         public List<TraceStep> trace { get; } = [],
+        public string root { get; } = "",
     ) {}
 }

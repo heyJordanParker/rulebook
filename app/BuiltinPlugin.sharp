@@ -6,5 +6,6 @@ internal static class BuiltinPlugin
 {
     public static List<Check> checks(Process process) => [
         new LinterCheck(new Shellcheck(process)),
+        new LinterCheck(new Ruff(new LinterProgram(process))),
     ];
 }

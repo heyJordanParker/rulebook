@@ -1,0 +1,21 @@
+namespace Rulebook;
+
+import Sharp.System.Process;
+
+internal class LinterProgram
+{
+    public LinterProgram(
+        private Process process,
+    ) {}
+
+    public async [int, string, string] run(string folder, string program, List<string> arguments, string input)
+    {
+        const shell = "cd \"$1\" 2>/dev/null; shift; exec \"$@\"";
+        const child = this.process.start("/bin/sh", ["-c", shell, "sh", folder, program, ...arguments]);
+        await child.writeInput(input);
+        const output = await child.readOutput();
+        const errors = await child.readError();
+
+        return [await child.wait(), output, errors];
+    }
+}

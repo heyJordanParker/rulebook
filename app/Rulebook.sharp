@@ -30,7 +30,7 @@ public class Rulebook
                     continue;
                 }
                 try {
-                    for (const finding of await rule.check.check(new Target(target.kind, path, target.after, target.before, request.trace))) {
+                    for (const finding of await rule.check.check(new Target(target.kind, path, target.after, target.before, request.trace, request.root))) {
                         const own = finding.rule.equals(rule.check.id()) || rule.severity == Severity.Warning;
                         findings.add(new Finding(finding.path, finding.line, finding.rule, own ? rule.severity : finding.severity, finding.message, finding.fix));
                     }

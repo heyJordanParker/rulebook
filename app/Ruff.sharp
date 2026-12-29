@@ -1,0 +1,33 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+
+internal class Ruff : Linter
+{
+    public Ruff(
+        private LinterProgram program,
+    ) {}
+
+    public string name() => "ruff";
+
+    public bool covers(string path, string text) => path.endsWith(".py") || path.endsWith(".pyi");
+
+    public async List<Finding>|string lint(string root, string path, string text)
+    {
+        const [code, output, errors] = await this.program.run(root, "ruff", [
+            "check", "--output-format", "json", "--force-exclude", "--stdin-filename", path, "-",
+        ], text);
+        const diagnostics = Json.parse<List<RuffDiagnostic>>(output).ok();
+        if (diagnostics is null || code > 1) {
+            return `ruff exited ${code}: ${errors.trim()}`;
+        }
+
+        return diagnostics.map((RuffDiagnostic diagnostic) => new Finding(
+            path,
+            diagnostic.location.row,
+            `ruff/${diagnostic.code ?? "syntax-error"}`,
+            Severity.Error,
+            diagnostic.message,
+        ));
+    }
+}
