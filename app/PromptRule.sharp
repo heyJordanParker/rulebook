@@ -1,0 +1,7 @@
+namespace Rulebook;
+
+// A rule of the project's prompts, which reads the prompt globs the configs name.
+internal interface PromptRule : Check
+{
+    PromptRule withPrompts(List<string> prompts, List<Check> commandRules);
+}

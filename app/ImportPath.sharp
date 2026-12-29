@@ -1,0 +1,22 @@
+namespace Rulebook;
+
+internal static class ImportPath
+{
+    // A path inside the project with its . and .. parts resolved, as an import names it from its prompt's folder.
+    public static string normal(string path)
+    {
+        List<string> parts = [];
+        for (const part of path.split("/")) {
+            const special = PathPart.tryFrom(part);
+            if (special == PathPart.Parent) {
+                if (parts.isNotEmpty()) {
+                    parts.removeLast();
+                }
+            } else if (special is null) {
+                parts.add(part);
+            }
+        }
+
+        return parts.join("/");
+    }
+}

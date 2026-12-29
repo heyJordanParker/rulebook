@@ -17,6 +17,7 @@ internal static class BuiltinPlugin
         new NoSuppressions(),
         new Guard(ruleFolders),
         new Contradictions(files),
+        new Imports(files),
         new DeadGlobs(),
     ];
 }

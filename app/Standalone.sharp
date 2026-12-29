@@ -189,6 +189,7 @@ public class Standalone
         "public static class RulebookConfig",
         "{",
         "    public static Config config() => new Config(",
+        "        extends: [Config.recommended()],",
         "        plugins: [new Plugin(\"project\", \"rules\")],",
         "    );",
         "}",

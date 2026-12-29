@@ -12,6 +12,15 @@ public struct Config
         public List<string> files { get; } = [],
     ) {}
 
+    // The prompts of the AGENTS.md and Agent Skills standards, with the rules every project of agents needs.
+    public static Config recommended() => new Config(
+        rules: [
+            new Setting("rulebook/imports", Severity.Error),
+            new Setting("rulebook/contradictions", Severity.Warning),
+        ],
+        files: ["**/AGENTS.md", "**/SKILL.md"],
+    );
+
     public Config at(string folder) => new Config(this.plugins, this.rules, this.extends, this.checks, folder, this.isGlobal, this.files);
 
     public Config everywhere(string folder) => new Config(this.plugins, this.rules, this.extends, this.checks, folder, true, this.files);

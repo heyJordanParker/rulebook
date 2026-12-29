@@ -175,9 +175,12 @@ public class Rulebook
         const commandRules = listed
             .filter((Rule rule) => rule.severity != Severity.Off && rule.check.covers("@command"))
             .map((Rule rule) => rule.check);
-        listed = listed.map((Rule rule) => rule.check is Contradictions
-            ? new Rule(new Contradictions(this.files, prompts, commandRules), rule.severity, rule.roles)
-            : rule);
+        List<Rule> prompted = [];
+        for (const rule of listed) {
+            const check = rule.check;
+            prompted.add(check is PromptRule ? new Rule(check.withPrompts(prompts, commandRules), rule.severity, rule.roles) : rule);
+        }
+        listed = prompted;
 
         return [listed, failures];
     }

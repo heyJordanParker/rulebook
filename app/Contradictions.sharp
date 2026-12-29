@@ -4,7 +4,7 @@ import Sharp.IO.Files;
 import Sharp.IO.Path;
 import Sharp.Text.Regex;
 
-internal class Contradictions : Check
+internal class Contradictions : PromptRule
 {
     public Contradictions(
         private Files files,
@@ -17,6 +17,8 @@ internal class Contradictions : Check
     public string description() => "Tell agents to run only commands the rules allow.";
 
     public Severity severity() => Severity.Off;
+
+    public PromptRule withPrompts(List<string> prompts, List<Check> commandRules) => new Contradictions(this.files, prompts, commandRules);
 
     public bool covers(string path) => this.prompts.any((string glob) => Glob.regex(glob)?.matches(path) ?? false);
 
@@ -51,7 +53,7 @@ internal class Contradictions : Check
             }
             if (!inFence) {
                 for (const imported of imports?.matchAll(written) ?? []) {
-                    const relative = Contradictions.normal(Path.join(Path.directory(path), imported[1] ?? ""));
+                    const relative = ImportPath.normal(Path.join(Path.directory(path), imported[1] ?? ""));
                     if (seen.contains(relative)) {
                         continue;
                     }
@@ -75,23 +77,5 @@ internal class Contradictions : Check
         }
 
         return found;
-    }
-
-    // A path inside the project with its . and .. parts resolved, as an import names it from its prompt's folder.
-    private static string normal(string path)
-    {
-        List<string> parts = [];
-        for (const part of path.split("/")) {
-            const special = PathPart.tryFrom(part);
-            if (special == PathPart.Parent) {
-                if (parts.isNotEmpty()) {
-                    parts.removeLast();
-                }
-            } else if (special is null) {
-                parts.add(part);
-            }
-        }
-
-        return parts.join("/");
     }
 }

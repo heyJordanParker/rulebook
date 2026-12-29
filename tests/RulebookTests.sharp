@@ -197,6 +197,21 @@ public class RulebookTests
         ]);
     }
 
+    [Test]
+    public async void recommendedRefusesAnImportOfAMissingFile()
+    {
+        const rulebook = new Rulebook(new FakeFiles(["/p/docs/undo.md": "Undo.\n"], ["/p", "/p/docs"]), new FakeProcess(), [
+            new Config(extends: [Config.recommended()]).at("/p"),
+        ]);
+        const result = await rulebook.evaluate(new Request("/p", [
+            new Target(TargetKind.Edit, "/p/AGENTS.md", "Read @docs/undo.md and @docs/redo.md.\n\n```\n@docs/fenced.md\n```\n", root: "/p"),
+            new Target(TargetKind.Edit, "/p/README.md", "@docs/redo.md\n"),
+        ]));
+        Expect.that(result.findings.map((f) => `${f.path}:${f.line} ${f.rule} ${f.message}`) == [
+            "AGENTS.md:1 rulebook/imports @docs/redo.md imports a file that does not exist, so agents never read it.",
+        ]);
+    }
+
     private static Rulebook rulebook()
         => new Rulebook(
             new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),
