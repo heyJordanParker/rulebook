@@ -1,7 +1,5 @@
 namespace Rulebook;
 
-import Sharp.Encoding.Json;
-
 internal class Sharp : Linter
 {
     public Sharp(
@@ -18,7 +16,7 @@ internal class Sharp : Linter
         const [code, output, errors] = await this.program.run(root, "sharp", [
             "build", "--stdin-input", path, "--reporting-format", "json",
         ], text);
-        const issues = Sharp.issuesOf(output);
+        const issues = MagoIssues.of(output);
         if (issues is null || code > 1 || (issues.isEmpty() && code != 0)) {
             return `sharp exited ${code}: ${errors.trim()}`;
         }
@@ -26,21 +24,9 @@ internal class Sharp : Linter
         return issues.flatMap((MagoIssue issue) => this.findingsOf(path, issue));
     }
 
-    // `sharp build` prints one report for its type check, then one for its lint once no type error is left.
-    private static List<MagoIssue>? issuesOf(string output)
-    {
-        const reports = output.split("\n}").map((string piece) => piece.trim()).filter((string piece) => piece.isNotEmpty());
-        const parsed = reports.map((string piece) => Json.parse<MagoReport>(`${piece}}`).ok());
-        if (parsed.any((MagoReport? report) => report is null)) {
-            return null;
-        }
-
-        return parsed.flatMap((MagoReport? report) => report?.issues ?? []);
-    }
-
     private List<Finding> findingsOf(string path, MagoIssue issue)
     {
-        const primary = issue.annotations.firstOrNull((MagoAnnotation annotation) => annotation.kind == MagoKind.Primary) ?? issue.annotations.getOrNull(0);
+        const primary = MagoIssues.primaryOf(issue);
         if (primary is null) {
             return [];
         }
@@ -55,7 +41,7 @@ internal class Sharp : Linter
             primary.span.start.line + 1,
             `sharp/${issue.code}`,
             isError && file == path ? Severity.Error : Severity.Warning,
-            `${issue.message} ${primary.message ?? ""}`.trim(),
+            MagoIssues.messageOf(issue, primary),
         )];
     }
 }

@@ -1,0 +1,23 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+
+internal static class MagoIssues
+{
+    // `sharp build` prints one report for its type check, then one for its lint once no type error is left.
+    public static List<MagoIssue>? of(string output)
+    {
+        const reports = output.split("\n}").map((string piece) => piece.trim()).filter((string piece) => piece.isNotEmpty());
+        const parsed = reports.map((string piece) => Json.parse<MagoReport>(`${piece}}`).ok());
+        if (parsed.any((MagoReport? report) => report is null)) {
+            return null;
+        }
+
+        return parsed.flatMap((MagoReport? report) => report?.issues ?? []);
+    }
+
+    public static MagoAnnotation? primaryOf(MagoIssue issue) =>
+        issue.annotations.firstOrNull((MagoAnnotation annotation) => annotation.kind == MagoKind.Primary) ?? issue.annotations.getOrNull(0);
+
+    public static string messageOf(MagoIssue issue, MagoAnnotation primary) => `${issue.message} ${primary.message ?? ""}`.trim();
+}

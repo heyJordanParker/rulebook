@@ -1,0 +1,38 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+
+internal class Selene : Linter
+{
+    public Selene(
+        private LinterProgram program,
+    ) {}
+
+    public string name() => "selene";
+
+    public bool covers(string path, string text) => path.endsWith(".lua");
+
+    public async List<Finding>|string lint(string root, string path, string text)
+    {
+        const [code, output, errors] = await this.program.run(root, "selene", [
+            "--display-style", "json2", "--no-summary", "-",
+        ], text);
+        if (code > 1 || errors.contains("ERROR")) {
+            return `selene exited ${code}: ${errors.trim()}`;
+        }
+        const lines = output.split("\n").filter((string line) => line.startsWith("{"));
+        const diagnostics = lines.map((string line) => Json.parse<SeleneDiagnostic>(line).ok());
+
+        return diagnostics.flatMap((SeleneDiagnostic? diagnostic) => {
+            const label = diagnostic?.label;
+
+            return diagnostic is null || label is null ? [] : [new Finding(
+                path,
+                label.span.startLine + 1,
+                `selene/${diagnostic.code ?? "parse_error"}`,
+                diagnostic.severity.lowercase().startsWith("error") ? Severity.Error : Severity.Warning,
+                diagnostic.message,
+            )];
+        });
+    }
+}

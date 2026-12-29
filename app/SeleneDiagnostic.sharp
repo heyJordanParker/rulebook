@@ -1,0 +1,11 @@
+namespace Rulebook;
+
+internal struct SeleneDiagnostic
+{
+    public SeleneDiagnostic(
+        public string severity { get; } = "",
+        public string? code { get; } = null,
+        public string message { get; } = "",
+        [Key("primary_label")] public SeleneLabel? label { get; } = null,
+    ) {}
+}
