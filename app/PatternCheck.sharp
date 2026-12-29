@@ -18,6 +18,7 @@ internal class PatternCheck : Check
         private Process process,
         private List<string> valid,
         private List<string> invalid,
+        private Finish? finish = null,
     ) {}
 
     public string id() => this.rule;
@@ -53,6 +54,15 @@ internal class PatternCheck : Check
 
     private async List<int> lines(Target target)
     {
+        const finish = this.finish;
+        if (finish is not null) {
+            if (target.path.startsWith("@command") && !finish.gates(target.after)) {
+                return [];
+            }
+            const stale = finish.staleEdit(target.trace);
+
+            return stale is int index ? [index + 1] : [];
+        }
         if (this.ast.length() > 0) {
             return await this.astLines(target.after);
         }

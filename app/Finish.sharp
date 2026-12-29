@@ -1,0 +1,82 @@
+namespace Rulebook;
+
+import Sharp.Text.Regex;
+
+internal struct Finish
+{
+    public Finish(
+        public List<CommandPattern> run { get; },
+        public List<Regex> after { get; },
+        public List<CommandPattern> before { get; },
+    ) {}
+
+    public static Finish|string read(string block)
+    {
+        const file = RuleFiles.readFinish(block);
+        if (file is string) {
+            return file;
+        }
+        const run = file.get(FinishKey.Run) ?? [];
+        if (run.count() == 0) {
+            return "finish.run is the command that must pass after the agent's last edit, such as 'bun test'.";
+        }
+        const patterns = run.map((string text) => CommandPattern.of(text));
+        const before = (file.get(FinishKey.Before) ?? []).map((string text) => CommandPattern.of(text));
+        const after = (file.get(FinishKey.After) ?? ["**"]).map((string glob) => Glob.regex(glob));
+        if (patterns.any((CommandPattern? p) => p is null) || before.any((CommandPattern? p) => p is null)) {
+            return "finish.run and finish.before each name a program.";
+        }
+        if (after.any((Regex? glob) => glob is null)) {
+            return "finish.after is the list of globs whose edits make the command run again, such as ['src/**'].";
+        }
+
+        return new Finish(
+            patterns.map((CommandPattern? p) => p ?? new CommandPattern("", [], [], true)),
+            after.map((Regex? glob) => glob ?? Glob.never()),
+            before.map((CommandPattern? p) => p ?? new CommandPattern("", [], [], true)),
+        );
+    }
+
+    public int? staleEdit(List<TraceStep> trace)
+    {
+        int? lastEdit = null;
+        int? lastPass = null;
+        for (let index = 0; index < trace.count(); index++) {
+            const step = trace[index];
+            if (step.kind == TraceKind.Edit && this.after.any((Regex glob) => glob.matches(step.subject))) {
+                lastEdit = index;
+            } else if (step.kind == TraceKind.Run && this.passes(step)) {
+                lastPass = index;
+            }
+        }
+        if (lastEdit is int edit) {
+            return lastPass is int pass && pass > edit ? null : edit;
+        }
+
+        return null;
+    }
+
+    public bool gates(string command) => ShellParser.read(command).commands
+        .any((ShellCommand c) => this.before.any((CommandPattern p) => p.matches(c.argv)));
+
+    private bool passes(TraceStep step)
+    {
+        if (step.exitCode != 0 || !ShellParser.read(step.subject).commands
+            .any((ShellCommand c) => this.run.any((CommandPattern p) => p.matches(c.argv)))) {
+            return false;
+        }
+
+        return !Finish.isMasked(step.subject) || Finish.summaryPasses(step.output);
+    }
+
+    private static bool isMasked(string command) => Regex.parse("~\\||;~").ok()?.matches(command) ?? true;
+
+    private static bool summaryPasses(string output)
+    {
+        const plain = Regex.parse("~\\x1b\\[[0-9;]*[A-Za-z]~").ok()?.replace("", output) ?? output;
+        const passed = Regex.parse("~\\b([1-9][0-9]*) (?:tests? )?pass(?:ed|es)?\\b~i").ok()?.matches(plain) ?? false;
+        const failed = Regex.parse("~\\b([1-9][0-9]*) (?:tests? )?fail(?:ed|s|ures?)?\\b~i").ok()?.matches(plain) ?? true;
+
+        return passed && !failed;
+    }
+}

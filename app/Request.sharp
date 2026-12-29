@@ -6,5 +6,6 @@ public struct Request
         public string root { get; },
         public List<Target> targets { get; },
         public List<string> roles { get; } = [],
+        public List<TraceStep> trace { get; } = [],
     ) {}
 }

@@ -1,0 +1,60 @@
+namespace Tests;
+
+import Rulebook.Config;
+import Rulebook.Plugin;
+import Rulebook.Request;
+import Rulebook.Rulebook;
+import Rulebook.Target;
+import Rulebook.TargetKind;
+import Rulebook.TraceKind;
+import Rulebook.TraceStep;
+import Sharp.Testing.Expect;
+import Sharp.Testing.FakeFiles;
+import Sharp.Testing.FakeProcess;
+import Sharp.Testing.Test;
+
+public class FinishTests
+{
+    private const string RULE = "message: Run the tests.\nfinish:\n  run: bun test\n  after: ['src/**']\n  before: ['git push']\n";
+
+    [Test]
+    public async void refusesATurnEndAfterAnUntestedEdit()
+    {
+        Expect.that(await FinishTests.stale([new TraceStep(TraceKind.Run, "bun test"), new TraceStep(TraceKind.Edit, "src/a.ts")]));
+        Expect.that(!await FinishTests.stale([new TraceStep(TraceKind.Edit, "src/a.ts"), new TraceStep(TraceKind.Run, "bun test")]));
+        Expect.that(!await FinishTests.stale([new TraceStep(TraceKind.Edit, "docs/a.md")]));
+    }
+
+    [Test]
+    public async void countsAMaskedRunOnlyWithAPassingSummary()
+    {
+        const edit = new TraceStep(TraceKind.Edit, "src/a.ts");
+        Expect.that(await FinishTests.stale([edit, new TraceStep(TraceKind.Run, "bun test | tail -15", 0, "\u{1b}[31m2 fail\u{1b}[0m\n3 pass")]));
+        Expect.that(await FinishTests.stale([edit, new TraceStep(TraceKind.Run, "bun test || true", 0, "")]));
+        Expect.that(await FinishTests.stale([edit, new TraceStep(TraceKind.Run, "bun test", 1)]));
+        Expect.that(!await FinishTests.stale([edit, new TraceStep(TraceKind.Run, "bun test | tail -15", 0, "\u{1b}[32m12 pass\u{1b}[0m\n0 fail")]));
+    }
+
+    [Test]
+    public async void gatesAConfiguredCommand()
+    {
+        const trace = [new TraceStep(TraceKind.Edit, "src/a.ts")];
+        Expect.that((await FinishTests.findings(new Target(TargetKind.Message, "@command", "git push", "", trace))).count() == 1);
+        Expect.that((await FinishTests.findings(new Target(TargetKind.Message, "@command", "git status", "", trace))).count() == 0);
+    }
+
+    private static async bool stale(List<TraceStep> trace)
+        => (await FinishTests.findings(new Target(TargetKind.Message, "@finish", "", "", trace))).count() > 0;
+
+    private static async List<string> findings(Target target)
+    {
+        const rulebook = new Rulebook(
+            new FakeFiles(["/p/rules/tested.yml": FinishTests.RULE], ["/p", "/p/rules"]),
+            new FakeProcess(),
+            [new Config(plugins: [new Plugin("p", "rules")]).at("/p")],
+        );
+        const result = await rulebook.evaluate(new Request("/p", [target], [], target.trace));
+
+        return result.findings.map((f) => f.rule);
+    }
+}

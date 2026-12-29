@@ -7,5 +7,6 @@ public struct Target
         public string path { get; },
         public string after { get; },
         public string before { get; } = "",
+        public List<TraceStep> trace { get; } = [],
     ) {}
 }

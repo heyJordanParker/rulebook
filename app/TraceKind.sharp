@@ -1,0 +1,7 @@
+namespace Rulebook;
+
+public enum TraceKind : string
+{
+    case Edit = "edit";
+    case Run = "run";
+}

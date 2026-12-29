@@ -46,6 +46,35 @@ internal static class RuleFiles
         return new RuleFile(scalars, lists, blocks, unknown);
     }
 
+    public static Map<FinishKey, List<string>>|string readFinish(string block)
+    {
+        Map<FinishKey, List<string>> keys = [:];
+        FinishKey? key = null;
+        for (const raw of block.lines()) {
+            const line = raw.trim();
+            if (line.length() == 0 || line.startsWith("#")) {
+                continue;
+            }
+            if (line.startsWith("- ")) {
+                if (key is FinishKey listed) {
+                    keys.set(listed, [...(keys.get(listed) ?? []), RuleFiles.scalar(line.substring(2).trim())]);
+                }
+                continue;
+            }
+            const colon = line.indexOf(":") ?? line.length();
+            const name = line.substring(0, colon).trim();
+            const found = FinishKey.tryFrom(name);
+            if (found is null) {
+                return `finish reads run, after, and before, not "${name}".`;
+            }
+            key = found;
+            const value = line.substring(colon + 1).trim();
+            keys.set(found, value.length() == 0 ? [] : value.startsWith("[") ? RuleFiles.flowList(value) : [RuleFiles.scalar(value)]);
+        }
+
+        return keys;
+    }
+
     public static string scalar(string value)
     {
         if (value.length() >= 2 && value.startsWith("'") && value.endsWith("'")) {

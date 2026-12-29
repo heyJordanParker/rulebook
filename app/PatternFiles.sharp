@@ -21,8 +21,13 @@ internal static class PatternFiles
         if (commands.any((CommandPattern? pattern) => pattern is null)) {
             return `${id}: a command pattern names no program.`;
         }
+        const finishBlock = file.blocks.get(RuleKey.Finish);
+        const finish = finishBlock is null ? null : Finish.read(finishBlock);
+        if (finish is string) {
+            return `${id}: ${finish}`;
+        }
         const listed = file.list(RuleKey.Files);
-        const globs = (listed.count() == 0 && commands.count() > 0 ? ["@command"] : listed).map((string glob) => Glob.regex(glob));
+        const globs = (listed.count() > 0 ? listed : finish is Finish ? (finish.before.count() > 0 ? ["@finish", "@command"] : ["@finish"]) : commands.count() > 0 ? ["@command"] : listed).map((string glob) => Glob.regex(glob));
         if (globs.count() == 0 || globs.any((Regex? glob) => glob is null)) {
             return `${id}: files is a glob or a list of globs, such as ['**/*.md'].`;
         }
@@ -44,6 +49,7 @@ internal static class PatternFiles
             process,
             file.list(RuleKey.Valid),
             file.list(RuleKey.Invalid),
+            finish,
         );
     }
 }

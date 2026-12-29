@@ -1,0 +1,11 @@
+namespace Rulebook;
+
+public struct TraceStep
+{
+    public TraceStep(
+        public TraceKind kind { get; },
+        public string subject { get; },
+        public int exitCode { get; } = 0,
+        public string output { get; } = "",
+    ) {}
+}
