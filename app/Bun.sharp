@@ -9,11 +9,12 @@ internal class Bun : Linter
 
     // `bun check` reads files from disk, so the pending text goes into a folder of links to the project,
     // and Bun follows each link by the path it stands at. A file under no tsconfig.json has no types to check.
-    private const string TYPES = "rel=$1; dir=$(dirname \"$rel\"); found=; "
-        + "while :; do [ -f \"$dir/tsconfig.json\" ] && found=1 && break; [ \"$dir\" = . ] && break; dir=$(dirname \"$dir\"); done; "
+    // Each folder's links come from one ln, because a program started per entry cost Dent 0.3 processor seconds.
+    private const string TYPES = "rel=$1; case $rel in */*) dir=${rel%/*};; *) dir=.;; esac; found=; "
+        + "while :; do [ -f \"$dir/tsconfig.json\" ] && found=1 && break; [ \"$dir\" = . ] && break; case $dir in */*) dir=${dir%/*};; *) dir=.;; esac; done; "
         + "[ -n \"$found\" ] || { cat > /dev/null; exit 0; }; "
         + "t=$(mktemp -d \"${TMPDIR:-/tmp}/rulebook-types.XXXXXX\") || exit 3; src=$PWD; dst=$t; rest=$rel; "
-        + "mirror() { for e in \"$1\"/* \"$1\"/.[!.]*; do [ -e \"$e\" ] || [ -L \"$e\" ] || continue; n=${e##*/}; [ \"$n\" = \"$3\" ] || ln -s \"$e\" \"$2/$n\"; done; }; "
+        + "mirror() { s=$1; d=$2; x=$3; set --; for e in \"$s\"/* \"$s\"/.[!.]*; do [ -e \"$e\" ] || [ -L \"$e\" ] || continue; [ \"${e##*/}\" = \"$x\" ] || set -- \"$@\" \"$e\"; done; [ $# -eq 0 ] || ln -s \"$@\" \"$d/\"; }; "
         + "while case $rest in */*) true;; *) false;; esac; do head=${rest%%/*}; rest=${rest#*/}; mirror \"$src\" \"$dst\" \"$head\"; mkdir \"$dst/$head\"; src=$src/$head; dst=$dst/$head; done; "
         + "mirror \"$src\" \"$dst\" \"$rest\"; cat > \"$dst/$rest\"; "
         + "cd \"$t\" && env BUN_BE_BUN=1 bun check --no-pretty --noUnusedLocals false --noUnusedParameters false \"$rel\"; code=$?; rm -rf \"$t\"; exit $code";
