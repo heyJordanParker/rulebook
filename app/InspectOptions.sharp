@@ -1,0 +1,11 @@
+namespace Rulebook;
+
+import Sharp.System.Argument;
+
+internal struct InspectOptions
+{
+    public InspectOptions(
+        [Argument]
+        public string? id { get; } = null,
+    ) {}
+}

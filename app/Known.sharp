@@ -1,0 +1,14 @@
+namespace Rulebook;
+
+// One kind of warning a project had when its baseline was recorded, with no line number, so it survives edits above it.
+public struct Known
+{
+    public Known(
+        public string file { get; },
+        public string rule { get; },
+        public string message { get; },
+        public int count { get; },
+    ) {}
+
+    public bool isOf(Finding finding) => finding.path == this.file && finding.rule == this.rule && finding.message == this.message;
+}

@@ -3,7 +3,7 @@
 root=$PWD
 for argument in "$@"; do
   case $argument in
-    --stdin-file-path=*)
+    --stdin-file-path|--stdin-file-path=*|--write|--write=*|--message|--message=*)
       RULEBOOK_STDIN=$(mktemp "${TMPDIR:-/tmp}/rulebook-stdin.XXXXXX") || exit 2
       export RULEBOOK_STDIN
       trap 'rm -f "$RULEBOOK_STDIN"' EXIT

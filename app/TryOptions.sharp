@@ -1,0 +1,12 @@
+namespace Rulebook;
+
+internal struct TryOptions
+{
+    public TryOptions(
+        public string command { get; } = "",
+        public string write { get; } = "",
+        public string read { get; } = "",
+        public string message { get; } = "",
+        public string role { get; } = "",
+    ) {}
+}

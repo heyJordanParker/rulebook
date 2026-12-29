@@ -71,6 +71,32 @@ public class CheckCommandTests
         Expect.that((await files.read("/state/events.jsonl") ?? "").contains("\"kind\":\"refused\",\"subject\":\"git reset --hard\",\"root\":\"/p\",\"rules\":[\"p/no-reset\"]"));
     }
 
+    [Test]
+    public void triesACommandWithoutRecordingIt()
+    {
+        const console = new FakeConsole();
+        const environment = new FakeEnvironment(["rulebook", "try", "--command", "git reset --hard"], ["RULEBOOK_STATE_DIR": "/state"], "/p");
+        const files = new FakeFiles(["/p/rules/no-reset.yml": CheckCommandTests.NO_RESET], ["/p", "/p/rules"]);
+        const code = new Cli(environment, console, files, new FakeProcess(), [new Config(plugins: [new Plugin("p", "rules")]).at("/p")], new FakeClock(Instant.ofEpochMilliseconds(0))).run();
+        Expect.that(code == ExitCode.failure);
+        Expect.that(console.written == ["refused\n", "  1  error  p/no-reset  Don't run git reset.\n"]);
+    }
+
+    [Test]
+    public async void aBaselineHidesTheWarningsItRecorded()
+    {
+        const rule = "message: Name who finishes it.\nseverity: warning\nfiles: ['**/*.md']\nregex: 'TODO'\n";
+        const files = new FakeFiles(["/p/rules/todo.yml": rule, "/p/a.md": "TODO\nTODO\n"], ["/p", "/p/rules"]);
+        const listing = new ProcessResult(0, "a.md\nrules/todo.yml\n", "");
+        const configs = [new Config(plugins: [new Plugin("p", "rules")]).at("/p")];
+        new Cli(new FakeEnvironment(["rulebook", "baseline"], directory: "/p"), new FakeConsole(), files, new FakeProcess([listing]), configs, new FakeClock(Instant.ofEpochMilliseconds(0))).run();
+        Expect.that((await files.read("/p/.rulebook/baseline.json") ?? "").contains("\"count\": 2"));
+        await files.write("/p/a.md", "TODO\nTODO\nTODO\n");
+        const console = new FakeConsole();
+        new Cli(new FakeEnvironment(["rulebook", "check", "--format=github"], directory: "/p"), console, files, new FakeProcess([listing]), configs, new FakeClock(Instant.ofEpochMilliseconds(0))).run();
+        Expect.that(console.written == ["::warning file=a.md,line=3,title=p/todo::Name who finishes it.\n"]);
+    }
+
     private static ExitCode run(FakeConsole console, string command)
     {
         const environment = new FakeEnvironment(["rulebook", "check", `--command=${command}`], directory: "/p");

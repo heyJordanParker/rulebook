@@ -8,6 +8,7 @@ import Sharp.System.Environment;
 import Sharp.System.ExitCode;
 import Sharp.System.Process;
 import Sharp.Time.Clock;
+import Sharp.Encoding.Json;
 
 public class Cli
 {
@@ -23,6 +24,9 @@ public class Cli
     public ExitCode run()
         => new CommandLine(this.environment, this.console)
             .add("check", "Checks the project, a file, a command, or a text before it is written, against the project's rules.", this.check)
+            .add("try", "Shows what the rules would do to a command, a write, a read, or a message, without running or recording it.", this.attempt)
+            .add("inspect", "Lists the rules on in this project as JSON, or prints one rule whole with its recent hits.", this.inspect)
+            .add("baseline", "Records the project's warnings in .rulebook/baseline.json, so a check shows only new ones. --prune drops the fixed ones.", this.baseline)
             .run();
 
     private async ExitCode check(CheckOptions options)
@@ -82,7 +86,19 @@ public class Cli
 
     private async ExitCode checkFiles(string root, string path, Format format)
     {
-        const result = await new Rulebook(this.files, this.process, this.configs).checkProject(root, path.length() == 0 ? [] : [path]);
+        const checked = await new Rulebook(this.files, this.process, this.configs).checkProject(root, path.length() == 0 ? [] : [path]);
+        List<Known> left = await this.knownOf(root);
+        List<Finding> fresh = [];
+        for (const finding of checked.findings) {
+            const index = finding.severity == Severity.Warning ? left.indexOfFirst((Known known) => known.isOf(finding) && known.count > 0) : null;
+            if (index is null) {
+                fresh.add(finding);
+            } else {
+                const known = left[index];
+                left[index] = new Known(known.file, known.rule, known.message, known.count - 1);
+            }
+        }
+        const result = new Result(fresh, checked.failures);
         for (const failure of result.failures) {
             this.console.writeError(`rulebook could not run ${failure}\n`);
         }
@@ -98,6 +114,116 @@ public class Cli
         const errors = result.findings.filter((Finding finding) => finding.severity == Severity.Error);
 
         return errors.count() > 0 ? ExitCode.failure : result.failures.count() > 0 ? new ExitCode(2) : ExitCode.success;
+    }
+
+    private async ExitCode attempt(TryOptions options)
+    {
+        const root = this.root();
+        const given = [options.command, options.write, options.read, options.message].filter((string value) => value.length() > 0).count();
+        if (given != 1) {
+            this.console.writeError("rulebook try takes one of --command, --write, --read, or --message.\n");
+
+            return new ExitCode(2);
+        }
+        const target = options.command.length() > 0
+            ? new Target(TargetKind.Message, "@command", options.command)
+            : options.read.length() > 0
+                ? new Target(TargetKind.Read, Path.join(root, options.read), await this.files.read(Path.join(root, options.read)) ?? "")
+                : options.message.length() > 0
+                    ? new Target(TargetKind.Message, options.message, await this.input())
+                    : await this.writeTarget(Path.join(root, options.write));
+        const roles = options.role.length() == 0 ? [] : options.role.split(",");
+        const result = await new Rulebook(this.files, this.process, this.configs).evaluate(new Request(root, [target], roles));
+        for (const failure of result.failures) {
+            this.console.writeError(`rulebook could not run ${failure}\n`);
+        }
+        const errors = result.findings.filter((Finding finding) => finding.severity == Severity.Error).count();
+        this.console.writeLine(errors > 0 ? "refused" : result.findings.count() > 0 ? "allowed with warnings" : "allowed");
+        for (const finding of result.findings) {
+            this.console.writeLine(`  ${finding.line}  ${finding.severity.value}  ${finding.rule}  ${finding.message}`);
+        }
+
+        return errors > 0 ? ExitCode.failure : ExitCode.success;
+    }
+
+    private async Target writeTarget(string path)
+    {
+        const before = await this.files.read(path);
+
+        return new Target(before is null ? TargetKind.Add : TargetKind.Edit, path, await this.input(), before ?? "");
+    }
+
+    private async ExitCode inspect(InspectOptions options)
+    {
+        const root = this.root();
+        const rulebook = new Rulebook(this.files, this.process, this.configs);
+        const id = options.id;
+        if (id is null) {
+            this.console.writeLine(Json.encode(await rulebook.rulesOn(root), indent: 2));
+
+            return ExitCode.success;
+        }
+        const known = (await rulebook.rulesOn(root)).firstOrNull((RuleInfo rule) => rule.id == id);
+        const file = rulebook.ruleFile(root, id);
+        const source = file is null ? null : await this.files.read(file);
+        if (known is null && source is null) {
+            this.console.writeError(`No rule named ${id} is on in ${root}.\n`);
+
+            return ExitCode.failure;
+        }
+        this.console.writeLine(`${id}  ${known?.severity.value ?? "off"}  ${known?.description ?? ""}`);
+        if (file is not null && source is not null) {
+            this.console.writeLine(`\n${file}:\n${source}`);
+        }
+        const hits = (await new Events(this.environment, this.files).read()).filter((Event happened) => happened.root == root && happened.rules.contains(id));
+        this.console.writeLine(hits.count() == 0 ? "No recent hits." : "Recent hits:");
+        for (const happened of hits.slice(hits.count() > 5 ? hits.count() - 5 : 0)) {
+            this.console.writeLine(`  ${happened.at}  ${happened.kind.value}  ${happened.subject}`);
+        }
+
+        return ExitCode.success;
+    }
+
+    private async ExitCode baseline(BaselineOptions options)
+    {
+        const root = this.root();
+        const result = await new Rulebook(this.files, this.process, this.configs).checkProject(root);
+        List<Known> current = [];
+        for (const finding of result.findings.filter((Finding finding) => finding.severity == Severity.Warning)) {
+            const index = current.indexOfFirst((Known known) => known.isOf(finding));
+            if (index is null) {
+                current.add(new Known(finding.path, finding.rule, finding.message, 1));
+            } else {
+                const known = current[index];
+                current[index] = new Known(known.file, known.rule, known.message, known.count + 1);
+            }
+        }
+        List<Known> kept = current;
+        if (options.prune) {
+            kept = [];
+            for (const old of await this.knownOf(root)) {
+                const now = current.firstOrNull((Known known) => known.file == old.file && known.rule == old.rule && known.message == old.message);
+                if (now is not null) {
+                    kept.add(new Known(old.file, old.rule, old.message, now.count < old.count ? now.count : old.count));
+                }
+            }
+        }
+        await this.files.createDirectory(Path.join(root, ".rulebook"));
+        await this.files.write(Path.join(root, ".rulebook/baseline.json"), `${Json.encode(kept, indent: 2)}\n`);
+        let total = 0;
+        for (const known of kept) {
+            total = total + known.count;
+        }
+        this.console.writeLine(`.rulebook/baseline.json: ${total} ${total == 1 ? "warning" : "warnings"} a check no longer shows.`);
+
+        return ExitCode.success;
+    }
+
+    private async List<Known> knownOf(string root)
+    {
+        const text = await this.files.read(Path.join(root, ".rulebook/baseline.json"));
+
+        return text is null ? [] : Json.parse<List<Known>>(text).ok() ?? [];
     }
 
     // A commit is refused only for an error on a line it wrote, so an old mistake never blocks it.

@@ -21,7 +21,8 @@ public class Rulebook
     {
         List<Finding> findings = [];
         List<string> failures = [];
-        for (const target of request.targets) {
+        // No rule reads a read yet: a rule of kind read is still to come.
+        for (const target of request.targets.filter((Target target) => target.kind != TargetKind.Read)) {
             const [rules, broken] = await this.rulesOf(request.root, target.path);
             failures = [...failures, ...broken.filter((string failure) => !failures.contains(failure))];
             const path = Rulebook.relative(request.root, target.path);
@@ -83,6 +84,28 @@ public class Rulebook
 
         return listing.output.split("\n").filter((string line) => line.length() > 0).map((string line) => Path.join(root, line));
     }
+
+    // The file a rule of a plugin folder is written in, or null for a built-in rule and a config's own check.
+    public string? ruleFile(string root, string id)
+    {
+        for (const config of this.configs) {
+            for (const plugin of config.plugins) {
+                if (id.startsWith(`${plugin.name}/`)) {
+                    const folder = plugin.folder.startsWith("/") ? plugin.folder : Path.join(config.folder, plugin.folder);
+
+                    return Path.join(folder, `${id.removePrefix(`${plugin.name}/`)}.yml`);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // Every rule on in the project's root folder, whatever it covers.
+    public async List<RuleInfo> rulesOn(string root, List<string> roles = [])
+        => (await this.rulesOf(root, Path.join(root, "rulebook.config.sharp")))[0]
+            .filter((Rule rule) => rule.isOnFor(roles))
+            .map((Rule rule) => new RuleInfo(rule.check.id(), rule.check.description(), rule.severity));
 
     public async List<RuleInfo> inspectRules(string root, string path, List<string> roles = [])
     {
