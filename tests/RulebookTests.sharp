@@ -115,6 +115,23 @@ public class RulebookTests
         Expect.that((await rulebook.inspectRules("/q", "/q/run.sh")).map((r) => r.id) == ["shellcheck"]);
     }
 
+    [Test]
+    public async void refusesACommentThatSwitchesALinterRuleOff()
+    {
+        const rulebook = new Rulebook(new FakeFiles([:], ["/p"]), new FakeProcess(), [
+            new Config(rules: [new Setting("rulebook/no-suppressions", Severity.Error)]).at("/p"),
+        ]);
+        const result = await rulebook.evaluate(new Request("/p", [
+            new Target(TargetKind.Edit, "/p/a.ts", "const a = 1\n// @ts-expect-error\nconst b: number = 'x'\n"),
+            new Target(TargetKind.Edit, "/p/b.py", "import os  # noqa\n"),
+            new Target(TargetKind.Edit, "/p/c.ts", "// expect an error here\n"),
+        ]));
+        Expect.that(result.findings.map((f) => `${f.path}:${f.line} ${f.rule}`) == [
+            "a.ts:2 rulebook/no-suppressions",
+            "b.py:1 rulebook/no-suppressions",
+        ]);
+    }
+
     private static Rulebook rulebook()
         => new Rulebook(
             new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),

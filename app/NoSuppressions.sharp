@@ -1,0 +1,48 @@
+namespace Rulebook;
+
+import Sharp.Text.Regex;
+
+internal class NoSuppressions : Check
+{
+    // Each linter's comments that switch one of its rules off, by the linter's name.
+    private const Map<string, string> SUPPRESSIONS = [
+        "mago": "~(?://|#|\\*)\\s*@mago-(?:expect|ignore)\\b~",
+        "stylelint": "~(?://|/\\*)\\s*stylelint-disable\\b~",
+        "ruff": "~#\\s*(?:(?:ruff|flake8):\\s*)?noqa\\b|#\\s*ruff:\\s*(?:ignore|disable|file-ignore)\\[~i",
+        "selene": "~--#?\\s*selene:\\s*allow\\(~",
+        "shellcheck": "~#\\s*shellcheck\\s.*\\bdisable=~",
+        "pint": "~(?://|\\*)\\s*@php-cs-fixer-ignore\\b~",
+        "bun": "~(?://|/\\*)\\s*(?:(?:oxlint|eslint)-disable\\b|@ts-(?:expect-error|ignore|nocheck)\\b|prettier-ignore\\b)~",
+    ];
+
+    public string id() => "rulebook/no-suppressions";
+
+    public string description() => "Fix the code instead of suppressing the rule.";
+
+    public Severity severity() => Severity.Off;
+
+    public bool covers(string path) => !path.startsWith("@");
+
+    public async List<Finding> check(Target target)
+    {
+        List<Finding> findings = [];
+        let line = 0;
+        for (const text of target.after.split("\n")) {
+            line = line + 1;
+            for (const name of NoSuppressions.SUPPRESSIONS.keys()) {
+                if (Regex.parse(NoSuppressions.SUPPRESSIONS[name] ?? "").ok()?.matches(text) ?? false) {
+                    findings.add(new Finding(
+                        target.path,
+                        line,
+                        this.id(),
+                        Severity.Error,
+                        `This comment suppresses ${name}. Fix the code ${name} flags, and remove the comment.`,
+                    ));
+                    break;
+                }
+            }
+        }
+
+        return findings;
+    }
+}
