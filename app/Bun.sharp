@@ -1,9 +1,23 @@
 namespace Rulebook;
 
 import Sharp.Encoding.Json;
+import Sharp.Text.Regex;
 
 internal class Bun : Linter
 {
+    private const List<string> TYPED = [".ts", ".tsx", ".mts", ".cts"];
+
+    // `bun check` reads files from disk, so the pending text goes into a folder of links to the project,
+    // and Bun follows each link by the path it stands at. A file under no tsconfig.json has no types to check.
+    private const string TYPES = "rel=$1; dir=$(dirname \"$rel\"); found=; "
+        + "while :; do [ -f \"$dir/tsconfig.json\" ] && found=1 && break; [ \"$dir\" = . ] && break; dir=$(dirname \"$dir\"); done; "
+        + "[ -n \"$found\" ] || { cat > /dev/null; exit 0; }; "
+        + "t=$(mktemp -d \"${TMPDIR:-/tmp}/rulebook-types.XXXXXX\") || exit 3; src=$PWD; dst=$t; rest=$rel; "
+        + "mirror() { for e in \"$1\"/* \"$1\"/.[!.]*; do [ -e \"$e\" ] || [ -L \"$e\" ] || continue; n=${e##*/}; [ \"$n\" = \"$3\" ] || ln -s \"$e\" \"$2/$n\"; done; }; "
+        + "while case $rest in */*) true;; *) false;; esac; do head=${rest%%/*}; rest=${rest#*/}; mirror \"$src\" \"$dst\" \"$head\"; mkdir \"$dst/$head\"; src=$src/$head; dst=$dst/$head; done; "
+        + "mirror \"$src\" \"$dst\" \"$rest\"; cat > \"$dst/$rest\"; "
+        + "cd \"$t\" && env BUN_BE_BUN=1 bun check --no-pretty --noUnusedLocals false --noUnusedParameters false \"$rel\"; code=$?; rm -rf \"$t\"; exit $code";
+
     private const List<string> SCRIPTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 
     public Bun(
@@ -25,12 +39,39 @@ internal class Bun : Linter
             return `bun lint exited ${code}: ${errors.trim()}`;
         }
 
-        return reports.flatMap((BunReport report) => report.messages.map((BunMessage message) => new Finding(
+        const linted = reports.flatMap((BunReport report) => report.messages.map((BunMessage message) => new Finding(
             path,
             message.line,
             `bun/${message.ruleId ?? "syntax"}`,
             message.severity == 2 ? Severity.Error : Severity.Warning,
             message.message,
         )));
+        if (reports.any((BunReport report) => report.messages.any((BunMessage message) => message.ruleId is null)) || !Bun.TYPED.any((string extension) => path.endsWith(extension))) {
+            return linted;
+        }
+        const types = await this.types(root, path, text);
+
+        return types is string ? types : [...linted, ...types];
+    }
+
+    private async List<Finding>|string types(string root, string path, string text)
+    {
+        const [code, output, errors] = await this.program.run(root, "/bin/sh", ["-c", Bun.TYPES, "sh", path], text);
+        const error = Regex.parse("~^(.+?)\\((\\d+),\\d+\\): error (TS\\d+): (.*)$~").ok();
+        if (error is null || code > 1) {
+            return `bun check exited ${code}: ${errors.trim()}`;
+        }
+
+        return output.split("\n").flatMap((string line) => {
+            const found = error.match(line);
+
+            return found is null || (found[1] ?? "") != path ? [] : [new Finding(
+                path,
+                Int.parse((found[2] ?? "")).ok() ?? 1,
+                `bun/${(found[3] ?? "")}`,
+                Severity.Error,
+                (found[4] ?? ""),
+            )];
+        });
     }
 }
