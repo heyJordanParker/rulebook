@@ -1,0 +1,7 @@
+namespace Rulebook;
+
+// The rulebook commands a rule tells apart in an agent's shell command.
+internal enum Subcommand : string
+{
+    case Approve = "approve";
+}
