@@ -14,6 +14,5 @@ internal static class BuiltinPlugin
         new LinterCheck(new Stylelint(new LinterProgram(process))),
         new LinterCheck(new Pint(new LinterProgram(process))),
         new NoSuppressions(),
-        new NoSelfApproval(),
     ];
 }

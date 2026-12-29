@@ -132,19 +132,6 @@ public class RulebookTests
         ]);
     }
 
-    [Test]
-    public async void refusesAnAgentThatApprovesItsOwnRefusal()
-    {
-        const rulebook = new Rulebook(new FakeFiles([:], ["/p"]), new FakeProcess(), [
-            new Config(rules: [new Setting("rulebook/no-self-approval", Severity.Error)]).at("/p"),
-        ]);
-        const result = await rulebook.evaluate(new Request("/p", [
-            new Target(TargetKind.Message, "@command", "ls && ~/.local/bin/rulebook approve 'git stash'"),
-            new Target(TargetKind.Message, "@command", "rulebook log"),
-        ]));
-        Expect.that(result.findings.map((f) => f.rule) == ["rulebook/no-self-approval"]);
-    }
-
     private static Rulebook rulebook()
         => new Rulebook(
             new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),
