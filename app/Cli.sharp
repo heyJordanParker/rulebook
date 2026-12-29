@@ -46,6 +46,9 @@ public class Cli
                 ? `${subject} allowed with warnings:`
                 : `${subject} refused. Fix every error, then ${options.command.length() > 0 ? "send it" : "edit"} again.`);
             for (const finding of result.findings) {
+                if (options.command.length() == 0 && finding.path != options.stdinFilePath) {
+                    this.console.writeLine(`This write breaks ${finding.path}, line ${finding.line}:`);
+                }
                 this.console.writeLine(`  ${finding.line}  ${finding.severity.value}  ${finding.rule}  ${finding.message}`);
                 if (finding.fix.length() > 0) {
                     this.console.writeLine(`     fix: ${finding.fix}`);

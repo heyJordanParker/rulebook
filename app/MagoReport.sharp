@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+internal struct MagoReport
+{
+    public MagoReport(
+        public List<MagoIssue> issues { get; },
+    ) {}
+}

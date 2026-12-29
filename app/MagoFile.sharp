@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+internal struct MagoFile
+{
+    public MagoFile(
+        public string name { get; },
+    ) {}
+}

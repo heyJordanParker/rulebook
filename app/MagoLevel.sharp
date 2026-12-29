@@ -1,0 +1,9 @@
+namespace Rulebook;
+
+internal enum MagoLevel: string
+{
+    case Error = "Error";
+    case Warning = "Warning";
+    case Help = "Help";
+    case Note = "Note";
+}

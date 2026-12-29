@@ -1,0 +1,10 @@
+namespace Rulebook;
+
+internal struct MagoAnnotation
+{
+    public MagoAnnotation(
+        public MagoKind kind { get; },
+        public MagoSpan span { get; },
+        public string? message { get; } = null,
+    ) {}
+}

@@ -1,0 +1,9 @@
+namespace Rulebook;
+
+internal struct MagoSpan
+{
+    public MagoSpan(
+        [Key("file_id")] public MagoFile file { get; },
+        public MagoPlace start { get; },
+    ) {}
+}

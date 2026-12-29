@@ -1,0 +1,11 @@
+namespace Rulebook;
+
+internal struct MagoIssue
+{
+    public MagoIssue(
+        public MagoLevel level { get; },
+        public string code { get; },
+        public string message { get; },
+        public List<MagoAnnotation> annotations { get; },
+    ) {}
+}
