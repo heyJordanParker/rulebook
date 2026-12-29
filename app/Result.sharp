@@ -6,4 +6,7 @@ public struct Result
         public List<Finding> findings { get; },
         public List<string> failures { get; } = [],
     ) {}
+
+    // Unavailable once a config, a rule, or a linter failed to run, so no caller takes a failure for a pass.
+    public Status status() => this.failures.count() > 0 ? Status.Unavailable : Status.Ok;
 }

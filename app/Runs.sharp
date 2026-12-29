@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+// When a rule runs: on every agent edit, or only in a whole check, such as a commit, a release, or CI.
+public enum Runs : string
+{
+    case Always = "always";
+    case Manual = "manual";
+}

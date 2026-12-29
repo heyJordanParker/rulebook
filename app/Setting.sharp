@@ -6,5 +6,6 @@ public struct Setting
         public string rule { get; },
         public Severity severity { get; },
         public List<string> roles { get; } = [],
+        public Runs runs { get; } = Runs.Always,
     ) {}
 }

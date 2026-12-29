@@ -23,6 +23,8 @@ internal class NoSuppressions : Check
 
     public bool covers(string path) => !path.startsWith("@");
 
+    public List<TargetKind> kinds() => TargetKind.written();
+
     public async List<Finding> check(Target target)
     {
         List<Finding> findings = [];

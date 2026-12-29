@@ -5,7 +5,9 @@ public struct Request
     public Request(
         public string root { get; },
         public List<Target> targets { get; },
+        public Scope scope { get; },
         public List<string> roles { get; } = [],
+        public List<Setting> overrides { get; } = [],
         public List<TraceStep> trace { get; } = [],
     ) {}
 }

@@ -8,5 +8,6 @@ public interface Check
     string description();
     Severity severity();
     bool covers(string path);
+    List<TargetKind> kinds();
     async List<Finding> check(Target target) uses Process, Files;
 }

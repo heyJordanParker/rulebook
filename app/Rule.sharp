@@ -6,8 +6,13 @@ internal struct Rule
         public Check check { get; },
         public Severity severity { get; },
         public List<string> roles { get; },
+        public Runs runs { get; } = Runs.Always,
     ) {}
 
     public bool isOnFor(List<string> roles)
         => this.severity != Severity.Off && (this.roles.count() == 0 || this.roles.any((string role) => roles.contains(role)));
+
+    public bool runsIn(Scope scope) => scope == Scope.All || this.runs == Runs.Always;
+
+    public bool checks(Target target, string path) => this.check.kinds().contains(target.kind) && this.check.covers(path);
 }

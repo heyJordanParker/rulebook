@@ -21,16 +21,16 @@ public class Rulebook
     {
         List<Finding> findings = [];
         List<string> failures = [];
-        // No rule reads a read yet: a rule of kind read is still to come.
-        for (const target of request.targets.filter((Target target) => target.kind != TargetKind.Read)) {
-            const [rules, broken] = await this.rulesOf(request.root, target.path);
-            failures = [...failures, ...broken.filter((string failure) => !failures.contains(failure))];
+        for (const target of request.targets) {
+            const [listed, broken] = await this.rulesOf(request.root, target.path);
+            const [rules, unknown] = Rulebook.overridden(listed, request.overrides);
+            failures = [...failures, ...[...broken, ...unknown].filter((string failure) => !failures.contains(failure))];
             const path = Rulebook.relative(request.root, target.path);
             for (const finding of await this.ruleFileFindings(target, path)) {
                 findings.add(finding);
             }
             for (const rule of rules) {
-                if (!rule.isOnFor(request.roles) || !rule.check.covers(path)) {
+                if (!rule.isOnFor(request.roles) || !rule.runsIn(request.scope) || !rule.checks(target, path)) {
                     continue;
                 }
                 try {
@@ -57,7 +57,7 @@ public class Rulebook
                 targets.add(new Target(TargetKind.Edit, path, text, text));
             }
         }
-        const result = await this.evaluate(new Request(root, targets, roles));
+        const result = await this.evaluate(new Request(root, targets, Scope.All, roles));
         if (paths.count() > 0) {
             return result;
         }
@@ -155,7 +155,7 @@ public class Rulebook
                 if (known is null) {
                     failures.add(`${setting.rule}: the config sets a rule no plugin has.`);
                 } else {
-                    rules.set(setting.rule, new Rule(known.check, setting.severity, setting.roles));
+                    rules.set(setting.rule, new Rule(known.check, setting.severity, setting.roles, setting.runs));
                 }
             }
         }
@@ -178,11 +178,29 @@ public class Rulebook
         List<Rule> prompted = [];
         for (const rule of listed) {
             const check = rule.check;
-            prompted.add(check is PromptRule ? new Rule(check.withPrompts(prompts, commandRules), rule.severity, rule.roles) : rule);
+            prompted.add(check is PromptRule ? new Rule(check.withPrompts(prompts, commandRules), rule.severity, rule.roles, rule.runs) : rule);
         }
         listed = prompted;
 
         return [listed, failures];
+    }
+
+    // The rules with a session's overrides set last, and a failure for each override no rule has.
+    private static [List<Rule>, List<string>] overridden(List<Rule> rules, List<Setting> overrides)
+    {
+        List<string> unknown = [];
+        for (const setting of overrides) {
+            if (!rules.any((Rule rule) => rule.check.id() == setting.rule)) {
+                unknown.add(`${setting.rule}: the session overrides a rule no plugin has.`);
+            }
+        }
+        List<Rule> listed = [];
+        for (const rule of rules) {
+            const setting = overrides.reversed().firstOrNull((Setting setting) => setting.rule == rule.check.id());
+            listed.add(setting is null ? rule : new Rule(rule.check, setting.severity, setting.roles, setting.runs));
+        }
+
+        return [listed, unknown];
     }
 
     private async List<Finding> ruleFileFindings(Target target, string path)

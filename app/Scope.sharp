@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+// Which rules a request runs: an agent's edit runs the rules that always run, a whole check runs every rule.
+public enum Scope : string
+{
+    case Edit = "edit";
+    case All = "all";
+}

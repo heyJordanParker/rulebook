@@ -14,6 +14,8 @@ internal class LinterCheck : Check
 
     public bool covers(string path) => !path.startsWith("@");
 
+    public List<TargetKind> kinds() => TargetKind.written();
+
     public async List<Finding> check(Target target)
     {
         if (!this.linter.covers(target.path, target.after)) {

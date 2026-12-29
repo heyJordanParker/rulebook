@@ -8,4 +8,7 @@ public enum TargetKind : string
     case Delete = "delete";
     case Read = "read";
     case Message = "message";
+
+    // Every kind but a read, which only a rule that names it checks.
+    public static List<TargetKind> written() => [TargetKind.Add, TargetKind.Edit, TargetKind.Move, TargetKind.Delete, TargetKind.Message];
 }

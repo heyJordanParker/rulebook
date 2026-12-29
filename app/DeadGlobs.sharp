@@ -11,5 +11,7 @@ internal class DeadGlobs : Check
     // It reads the whole project, so only Rulebook.checkProject runs it.
     public bool covers(string path) => false;
 
+    public List<TargetKind> kinds() => TargetKind.written();
+
     public async List<Finding> check(Target target) => [];
 }

@@ -22,6 +22,8 @@ internal class Contradictions : PromptRule
 
     public bool covers(string path) => this.prompts.any((string glob) => Glob.regex(glob)?.matches(path) ?? false);
 
+    public List<TargetKind> kinds() => TargetKind.written();
+
     public async List<Finding> check(Target target)
     {
         List<Finding> findings = [];

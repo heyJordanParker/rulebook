@@ -6,6 +6,7 @@ internal enum RuleKey : string
     case Message = "message";
     case Fix = "fix";
     case Files = "files";
+    case Kind = "kind";
     case Severity = "severity";
     case Language = "language";
     case Rule = "rule";

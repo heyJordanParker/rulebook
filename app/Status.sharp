@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+// Whether every rule of a request ran, so a caller refuses what rulebook could not check.
+public enum Status : string
+{
+    case Ok = "ok";
+    case Unavailable = "unavailable";
+}

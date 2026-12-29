@@ -31,6 +31,10 @@ internal static class PatternFiles
         if (globs.count() == 0 || globs.any((Regex? glob) => glob is null)) {
             return `${id}: files is a glob or a list of globs, such as ['**/*.md'].`;
         }
+        const kinds = file.list(RuleKey.Kind).map((string kind) => TargetKind.tryFrom(kind));
+        if (kinds.any((TargetKind? kind) => kind is null)) {
+            return `${id}: kind is add, edit, move, delete, read, or message, or a list of them.`;
+        }
         const source = file.text(RuleKey.Regex);
         const regex = source.length() == 0 ? null : Regex.parse(`~${source.replace("~", "\\~")}~u`).ok();
         if (source.length() > 0 && regex is null) {
@@ -51,6 +55,7 @@ internal static class PatternFiles
             file.list(RuleKey.Invalid),
             finish,
             listed.filter((string glob) => !glob.startsWith("@")),
+            kinds.map((TargetKind? kind) => kind ?? TargetKind.Read),
         );
     }
 }

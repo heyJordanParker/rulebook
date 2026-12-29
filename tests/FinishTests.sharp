@@ -3,6 +3,7 @@ namespace Tests;
 import Rulebook.Config;
 import Rulebook.Plugin;
 import Rulebook.Request;
+import Rulebook.Scope;
 import Rulebook.Rulebook;
 import Rulebook.Target;
 import Rulebook.TargetKind;
@@ -53,7 +54,7 @@ public class FinishTests
             new FakeProcess(),
             [new Config(plugins: [new Plugin("p", "rules")]).at("/p")],
         );
-        const result = await rulebook.evaluate(new Request("/p", [target], [], target.trace));
+        const result = await rulebook.evaluate(new Request("/p", [target], Scope.Edit, trace: target.trace));
 
         return result.findings.map((f) => f.rule);
     }

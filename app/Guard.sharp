@@ -16,12 +16,10 @@ internal class Guard : Check
         => `/${path}`.endsWith("/rulebook.config.sharp")
             || this.ruleFolders.any((string folder) => path.startsWith(`${folder.removeSuffix("/")}/`));
 
+    public List<TargetKind> kinds() => [TargetKind.Add, TargetKind.Edit, TargetKind.Move, TargetKind.Delete];
+
     public async List<Finding> check(Target target)
     {
-        if (target.kind == TargetKind.Read || target.kind == TargetKind.Message) {
-            return [];
-        }
-
         return [new Finding(
             target.path,
             1,

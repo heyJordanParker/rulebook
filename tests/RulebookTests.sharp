@@ -5,6 +5,9 @@ import Rulebook.Plugin;
 import Rulebook.Request;
 import Rulebook.Setting;
 import Rulebook.Rulebook;
+import Rulebook.Runs;
+import Rulebook.Scope;
+import Rulebook.Status;
 import Rulebook.Severity;
 import Rulebook.Target;
 import Rulebook.TargetKind;
@@ -24,7 +27,7 @@ public class RulebookTests
         const result = await RulebookTests.rulebook().evaluate(new Request("/p", [
             new Target(TargetKind.Message, "@command", "git reset --hard"),
             new Target(TargetKind.Edit, "/p/notes.md", "git reset --hard"),
-        ]));
+        ], Scope.Edit));
         Expect.that(result.findings.count() == 1);
         Expect.that(result.findings[0].path == "@command");
         Expect.that(result.findings[0].rule == "p/no-reset");
@@ -58,7 +61,7 @@ public class RulebookTests
         const result = await rulebook.evaluate(new Request("/p", [
             new Target(TargetKind.Edit, "/p/docs/a.sh", "# TODO"),
             new Target(TargetKind.Edit, "/p/b.sh", "# TODO"),
-        ]));
+        ], Scope.Edit));
         Expect.that(result.findings.map((f) => `${f.path} ${f.rule} ${f.severity.value}`) == [
             "docs/a.sh global/no-todo warning",
             "b.sh global/no-todo error",
@@ -74,16 +77,67 @@ public class RulebookTests
             new Config(plugins: [new Plugin("p", "rules")], rules: [new Setting("p/no-reset", Severity.Error, ["builder"])]).at("/p"),
         ]);
         const command = [new Target(TargetKind.Message, "@command", "git reset --hard")];
-        Expect.that((await rulebook.evaluate(new Request("/p", command, ["builder"]))).findings.count() == 1);
-        Expect.that((await rulebook.evaluate(new Request("/p", command, ["reviewer"]))).findings.count() == 0);
-        Expect.that((await rulebook.evaluate(new Request("/p", command))).findings.count() == 0);
+        Expect.that((await rulebook.evaluate(new Request("/p", command, Scope.Edit, ["builder"]))).findings.count() == 1);
+        Expect.that((await rulebook.evaluate(new Request("/p", command, Scope.Edit, ["reviewer"]))).findings.count() == 0);
+        Expect.that((await rulebook.evaluate(new Request("/p", command, Scope.Edit))).findings.count() == 0);
+    }
+
+    [Test]
+    public async void runsAManualRuleOnlyInAWholeCheck()
+    {
+        const files = new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]);
+        const rulebook = new Rulebook(files, new FakeProcess(), [
+            new Config(plugins: [new Plugin("p", "rules")], rules: [new Setting("p/no-reset", Severity.Error, runs: Runs.Manual)]).at("/p"),
+        ]);
+        const command = [new Target(TargetKind.Message, "@command", "git reset --hard")];
+        Expect.that((await rulebook.evaluate(new Request("/p", command, Scope.Edit))).findings.count() == 0);
+        Expect.that((await rulebook.evaluate(new Request("/p", command, Scope.All))).findings.count() == 1);
+    }
+
+    [Test]
+    public async void setsASessionsOverridesLast()
+    {
+        const command = [new Target(TargetKind.Message, "@command", "git reset --hard")];
+        const off = await RulebookTests.rulebook().evaluate(new Request("/p", command, Scope.Edit, overrides: [new Setting("p/no-reset", Severity.Off)]));
+        Expect.that(off.findings.count() == 0);
+        Expect.that(off.status() == Status.Ok);
+        const warned = await RulebookTests.rulebook().evaluate(new Request("/p", command, Scope.Edit, overrides: [new Setting("p/no-reset", Severity.Warning)]));
+        Expect.that(warned.findings.map((f) => f.severity.value) == ["warning"]);
+        const unknown = await RulebookTests.rulebook().evaluate(new Request("/p", command, Scope.Edit, overrides: [new Setting("p/nope", Severity.Off)]));
+        Expect.that(unknown.findings.count() == 1);
+        Expect.that(unknown.failures == ["p/nope: the session overrides a rule no plugin has."]);
+        Expect.that(unknown.status() == Status.Unavailable);
+    }
+
+    [Test]
+    public async void isUnavailableWhenAConfigNamesARuleNoPluginHas()
+    {
+        const rulebook = new Rulebook(new FakeFiles([:], ["/p"]), new FakeProcess(), [
+            new Config(rules: [new Setting("p/gone", Severity.Error)]).at("/p"),
+        ]);
+        const result = await rulebook.evaluate(new Request("/p", [new Target(TargetKind.Message, "@command", "ls")], Scope.Edit));
+        Expect.that(result.status() == Status.Unavailable);
+        Expect.that(result.failures == ["p/gone: the config sets a rule no plugin has."]);
+    }
+
+    [Test]
+    public async void checksAReadOnlyWithARuleOfKindRead()
+    {
+        const secrets = "message: Leave the keys alone.\nkind: read\nfiles: ['**/.env']\nregex: 'KEY='\n";
+        const todo = "message: Finish it.\nfiles: ['**/.env']\nregex: 'KEY='\n";
+        const files = new FakeFiles(["/p/rules/no-secrets.yml": secrets, "/p/rules/no-todo.yml": todo], ["/p", "/p/rules"]);
+        const rulebook = new Rulebook(files, new FakeProcess(), [new Config(plugins: [new Plugin("p", "rules")]).at("/p")]);
+        const read = await rulebook.evaluate(new Request("/p", [new Target(TargetKind.Read, "/p/.env", "KEY=1")], Scope.Edit));
+        Expect.that(read.findings.map((f) => f.rule) == ["p/no-secrets"]);
+        const edit = await rulebook.evaluate(new Request("/p", [new Target(TargetKind.Edit, "/p/.env", "KEY=1")], Scope.Edit));
+        Expect.that(edit.findings.map((f) => f.rule) == ["p/no-todo"]);
     }
 
     [Test]
     public async void refusesARuleFileWhoseExampleFails()
     {
         const rule = "message: x\ncommand: ['git reset']\ninvalid:\n  - 'git status'\nvalid:\n  - 'git reset'\n";
-        const result = await RulebookTests.rulebook().evaluate(new Request("/p", [new Target(TargetKind.Edit, "/p/rules/bad.yml", rule)]));
+        const result = await RulebookTests.rulebook().evaluate(new Request("/p", [new Target(TargetKind.Edit, "/p/rules/bad.yml", rule)], Scope.Edit));
         Expect.that(result.findings.map((f) => `${f.rule} ${f.message}`) == [
             "rulebook/rule-files the invalid example 'git status' passes the rule.",
             "rulebook/rule-files the valid example 'git reset' breaks the rule.",
@@ -100,7 +154,7 @@ public class RulebookTests
                 new Target(TargetKind.Edit, "/p/src/api/a.ts", "import 'bun:sqlite'"),
                 new Target(TargetKind.Edit, "/p/src/storage/db.ts", "import 'bun:sqlite'"),
                 new Target(TargetKind.Edit, "/p/a.ts", "import 'bun:sqlite'"),
-            ]));
+            ], Scope.Edit));
         Expect.that(result.findings.map((f) => f.path) == ["src/api/a.ts", "a.ts"]);
     }
 
@@ -126,7 +180,7 @@ public class RulebookTests
             new Target(TargetKind.Edit, "/p/a.ts", "const a = 1\n// @ts-expect-error\nconst b: number = 'x'\n"),
             new Target(TargetKind.Edit, "/p/b.py", "import os  # noqa\n"),
             new Target(TargetKind.Edit, "/p/c.ts", "// expect an error here\n"),
-        ]));
+        ], Scope.Edit));
         Expect.that(result.findings.map((f) => `${f.path}:${f.line} ${f.rule}`) == [
             "a.ts:2 rulebook/no-suppressions",
             "b.py:1 rulebook/no-suppressions",
@@ -145,9 +199,9 @@ public class RulebookTests
             new Target(TargetKind.Read, "/p/rules/no-reset.yml", "x"),
             new Target(TargetKind.Edit, "/p/src/a.ts", "x"),
         ];
-        const builder = await rulebook.evaluate(new Request("/p", targets, ["builder"]));
+        const builder = await rulebook.evaluate(new Request("/p", targets, Scope.Edit, ["builder"]));
         Expect.that(builder.findings.filter((f) => f.rule == "rulebook/guard").map((f) => f.path) == ["rulebook.config.sharp", "rules/no-todo.yml"]);
-        const maintainer = await rulebook.evaluate(new Request("/p", targets, ["orchestrator"]));
+        const maintainer = await rulebook.evaluate(new Request("/p", targets, Scope.Edit, ["orchestrator"]));
         Expect.that(maintainer.findings.filter((f) => f.rule == "rulebook/guard").count() == 0);
     }
 
@@ -166,7 +220,7 @@ public class RulebookTests
             new Target(TargetKind.Edit, "/p/notes.md", prompt),
             new Target(TargetKind.Edit, "/p/tools/AGENTS.md", "See @../docs/undo.md\n"),
             new Target(TargetKind.Edit, "/p/sub/AGENTS.md", "Read @../docs/undo.md before you undo.\n"),
-        ]));
+        ], Scope.Edit));
         Expect.that(result.findings.map((f) => `${f.path}:${f.line} ${f.rule} ${f.severity.value}`) == [
             "AGENTS.md:5 rulebook/contradictions warning",
             "docs/SKILL.md:5 rulebook/contradictions warning",
@@ -206,7 +260,7 @@ public class RulebookTests
         const result = await rulebook.evaluate(new Request("/p", [
             new Target(TargetKind.Edit, "/p/AGENTS.md", "Read @docs/undo.md and @docs/redo.md.\n\n```\n@docs/fenced.md\n```\n", root: "/p"),
             new Target(TargetKind.Edit, "/p/README.md", "@docs/redo.md\n"),
-        ]));
+        ], Scope.Edit));
         Expect.that(result.findings.map((f) => `${f.path}:${f.line} ${f.rule} ${f.message}`) == [
             "AGENTS.md:1 rulebook/imports @docs/redo.md imports a file that does not exist, so agents never read it.",
         ]);
