@@ -1,0 +1,11 @@
+namespace Rulebook;
+
+internal struct BunMessage
+{
+    public BunMessage(
+        public string? ruleId { get; },
+        public int severity { get; },
+        public string message { get; },
+        public int line { get; } = 1,
+    ) {}
+}

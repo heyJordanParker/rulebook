@@ -1,0 +1,36 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+
+internal class Bun : Linter
+{
+    private const List<string> SCRIPTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+
+    public Bun(
+        private LinterProgram program,
+    ) {}
+
+    public string name() => "bun";
+
+    public bool covers(string path, string text) => Bun.SCRIPTS.any((string extension) => path.endsWith(extension));
+
+    public async List<Finding>|string lint(string root, string path, string text)
+    {
+        const [code, output, errors] = await this.program.run(root, "env", [
+            "BUN_BE_BUN=1", "bun", "lint", "--no-script", "--no-type-aware", "--no-warn-ignored",
+            "--stdin", `--stdin-filename=${path}`, "--format", "json",
+        ], text);
+        const reports = Json.parse<List<BunReport>>(output).ok();
+        if (reports is null || code > 1) {
+            return `bun lint exited ${code}: ${errors.trim()}`;
+        }
+
+        return reports.flatMap((BunReport report) => report.messages.map((BunMessage message) => new Finding(
+            path,
+            message.line,
+            `bun/${message.ruleId ?? "syntax"}`,
+            message.severity == 2 ? Severity.Error : Severity.Warning,
+            message.message,
+        )));
+    }
+}
