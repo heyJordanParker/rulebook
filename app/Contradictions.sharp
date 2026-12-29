@@ -1,0 +1,54 @@
+namespace Rulebook;
+
+import Sharp.Text.Regex;
+
+internal class Contradictions : Check
+{
+    public Contradictions(
+        private List<string> prompts = [],
+        private List<Check> commandRules = [],
+    ) {}
+
+    public string id() => "rulebook/contradictions";
+
+    public string description() => "Tell agents to run only commands the rules allow.";
+
+    public Severity severity() => Severity.Off;
+
+    public bool covers(string path) => this.prompts.any((string glob) => Glob.regex(glob)?.matches(path) ?? false);
+
+    public async List<Finding> check(Target target)
+    {
+        List<Finding> findings = [];
+        const fence = Regex.parse("~^\\s*(```|\\x7e{3})\\s*(sh|bash|zsh|shell|console)?\\s*$~").ok();
+        let line = 0;
+        let inShell = false;
+        let inFence = false;
+        for (const text of target.after.split("\n")) {
+            line = line + 1;
+            const opening = fence?.match(text);
+            if (opening is not null) {
+                inShell = !inFence && (opening[2] ?? "").length() > 0;
+                inFence = !inFence;
+                continue;
+            }
+            const command = text.trim().removePrefix("$ ").trim();
+            if (!inShell || command.length() == 0 || command.startsWith("#")) {
+                continue;
+            }
+            for (const rule of this.commandRules) {
+                for (const finding of await rule.check(new Target(TargetKind.Message, "@command", command, root: target.root))) {
+                    findings.add(new Finding(
+                        target.path,
+                        line,
+                        this.id(),
+                        Severity.Warning,
+                        `This tells agents to run '${command}', which ${finding.rule} refuses: ${finding.message}`,
+                    ));
+                }
+            }
+        }
+
+        return findings;
+    }
+}

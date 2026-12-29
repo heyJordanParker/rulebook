@@ -150,6 +150,26 @@ public class RulebookTests
         Expect.that(maintainer.findings.filter((f) => f.rule == "rulebook/guard").count() == 0);
     }
 
+    [Test]
+    public async void warnsOnAPromptThatTellsAgentsToRunARefusedCommand()
+    {
+        const rulebook = new Rulebook(
+            new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),
+            new FakeProcess(),
+            [new Config(plugins: [new Plugin("p", "rules")], rules: [new Setting("rulebook/contradictions", Severity.Warning)]).at("/p")],
+        );
+        const prompt = "# Undo\n\n```sh\n$ git status\n$ git reset --hard\n```\n\ngit reset --hard\n";
+        const result = await rulebook.evaluate(new Request("/p", [
+            new Target(TargetKind.Edit, "/p/AGENTS.md", prompt),
+            new Target(TargetKind.Edit, "/p/docs/SKILL.md", prompt),
+            new Target(TargetKind.Edit, "/p/notes.md", prompt),
+        ]));
+        Expect.that(result.findings.map((f) => `${f.path}:${f.line} ${f.rule} ${f.severity.value}`) == [
+            "AGENTS.md:5 rulebook/contradictions warning",
+            "docs/SKILL.md:5 rulebook/contradictions warning",
+        ]);
+    }
+
     private static Rulebook rulebook()
         => new Rulebook(
             new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),

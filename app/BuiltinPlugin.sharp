@@ -15,5 +15,6 @@ internal static class BuiltinPlugin
         new LinterCheck(new Pint(new LinterProgram(process))),
         new NoSuppressions(),
         new Guard(ruleFolders),
+        new Contradictions(),
     ];
 }

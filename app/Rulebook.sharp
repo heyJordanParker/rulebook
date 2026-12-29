@@ -6,6 +6,9 @@ import Sharp.System.Process;
 
 public class Rulebook
 {
+    // The prompt files of the AGENTS.md and Agent Skills standards, which a config's files replaces.
+    private const List<string> PROMPTS = ["**/AGENTS.md", "**/SKILL.md"];
+
     private Map<string, [Map<string, Check>, List<string>]> plugins = [:];
 
     public Rulebook(
@@ -102,6 +105,18 @@ public class Rulebook
                 listed.add(rule);
             }
         }
+        List<string> prompts = Rulebook.PROMPTS;
+        for (const config of Rulebook.flattened(layers)) {
+            if (config.files.count() > 0) {
+                prompts = config.files;
+            }
+        }
+        const commandRules = listed
+            .filter((Rule rule) => rule.severity != Severity.Off && rule.check.covers("@command"))
+            .map((Rule rule) => rule.check);
+        listed = listed.map((Rule rule) => rule.check is Contradictions
+            ? new Rule(new Contradictions(prompts, commandRules), rule.severity, rule.roles)
+            : rule);
 
         return [listed, failures];
     }

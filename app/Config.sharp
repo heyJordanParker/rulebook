@@ -9,11 +9,12 @@ public struct Config
         public List<Check> checks { get; } = [],
         public string folder { get; } = "",
         public bool isGlobal { get; } = false,
+        public List<string> files { get; } = [],
     ) {}
 
-    public Config at(string folder) => new Config(this.plugins, this.rules, this.extends, this.checks, folder, this.isGlobal);
+    public Config at(string folder) => new Config(this.plugins, this.rules, this.extends, this.checks, folder, this.isGlobal, this.files);
 
-    public Config everywhere(string folder) => new Config(this.plugins, this.rules, this.extends, this.checks, folder, true);
+    public Config everywhere(string folder) => new Config(this.plugins, this.rules, this.extends, this.checks, folder, true, this.files);
 
     public bool appliesTo(string root, string path)
         => this.isGlobal || (path.startsWith("@") ? this.folder.equals(root) : path.startsWith(`${this.folder.removeSuffix("/")}/`));
