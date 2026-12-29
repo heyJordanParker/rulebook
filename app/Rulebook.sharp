@@ -60,7 +60,13 @@ public class Rulebook
         Map<string, Rule> rules = [:];
         List<string> order = [];
         List<string> failures = [];
-        for (const check of BuiltinPlugin.checks(this.process)) {
+        List<string> ruleFolders = [];
+        for (const config of this.configs) {
+            for (const plugin of config.plugins) {
+                ruleFolders.add(Rulebook.relative(root, plugin.folder.startsWith("/") ? plugin.folder : Path.join(config.folder, plugin.folder)));
+            }
+        }
+        for (const check of BuiltinPlugin.checks(this.process, ruleFolders)) {
             rules.set(check.id(), new Rule(check, Severity.Off, []));
             order.add(check.id());
         }

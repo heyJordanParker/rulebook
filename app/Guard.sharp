@@ -1,0 +1,33 @@
+namespace Rulebook;
+
+internal class Guard : Check
+{
+    public Guard(
+        private List<string> ruleFolders,
+    ) {}
+
+    public string id() => "rulebook/guard";
+
+    public string description() => "Leave the rulebook config and the rule folders to the agents that maintain them.";
+
+    public Severity severity() => Severity.Off;
+
+    public bool covers(string path)
+        => `/${path}`.endsWith("/rulebook.config.sharp")
+            || this.ruleFolders.any((string folder) => path.startsWith(`${folder.removeSuffix("/")}/`));
+
+    public async List<Finding> check(Target target)
+    {
+        if (target.kind == TargetKind.Read || target.kind == TargetKind.Message) {
+            return [];
+        }
+
+        return [new Finding(
+            target.path,
+            1,
+            this.id(),
+            Severity.Error,
+            "This file holds the project's rules, which your role may not change. Ask the agent that maintains them.",
+        )];
+    }
+}

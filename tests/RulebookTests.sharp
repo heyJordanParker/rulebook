@@ -132,6 +132,24 @@ public class RulebookTests
         ]);
     }
 
+    [Test]
+    public async void guardsTheRulesFromTheRolesItNames()
+    {
+        const rulebook = new Rulebook(new FakeFiles([:], ["/p", "/p/rules"]), new FakeProcess(), [
+            new Config(plugins: [new Plugin("p", "rules")], rules: [new Setting("rulebook/guard", Severity.Error, ["builder"])]).at("/p"),
+        ]);
+        const targets = [
+            new Target(TargetKind.Edit, "/p/rulebook.config.sharp", "x"),
+            new Target(TargetKind.Add, "/p/rules/no-todo.yml", "x"),
+            new Target(TargetKind.Read, "/p/rules/no-reset.yml", "x"),
+            new Target(TargetKind.Edit, "/p/src/a.ts", "x"),
+        ];
+        const builder = await rulebook.evaluate(new Request("/p", targets, ["builder"]));
+        Expect.that(builder.findings.filter((f) => f.rule == "rulebook/guard").map((f) => f.path) == ["rulebook.config.sharp", "rules/no-todo.yml"]);
+        const maintainer = await rulebook.evaluate(new Request("/p", targets, ["orchestrator"]));
+        Expect.that(maintainer.findings.filter((f) => f.rule == "rulebook/guard").count() == 0);
+    }
+
     private static Rulebook rulebook()
         => new Rulebook(
             new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),

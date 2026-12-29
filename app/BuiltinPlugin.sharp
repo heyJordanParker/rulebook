@@ -4,7 +4,7 @@ import Sharp.System.Process;
 
 internal static class BuiltinPlugin
 {
-    public static List<Check> checks(Process process) => [
+    public static List<Check> checks(Process process, List<string> ruleFolders = []) => [
         new LinterCheck(new Shellcheck(process)),
         new LinterCheck(new Ruff(new LinterProgram(process))),
         new LinterCheck(new Bun(new LinterProgram(process))),
@@ -14,5 +14,6 @@ internal static class BuiltinPlugin
         new LinterCheck(new Stylelint(new LinterProgram(process))),
         new LinterCheck(new Pint(new LinterProgram(process))),
         new NoSuppressions(),
+        new Guard(ruleFolders),
     ];
 }
