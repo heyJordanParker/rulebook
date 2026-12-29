@@ -10,6 +10,7 @@ import Sharp.Testing.FakeEnvironment;
 import Sharp.Testing.FakeFiles;
 import Sharp.Testing.FakeProcess;
 import Sharp.Testing.Test;
+import Sharp.System.ProcessResult;
 
 public class CheckCommandTests
 {
@@ -33,6 +34,30 @@ public class CheckCommandTests
         const console = new FakeConsole();
         Expect.that(CheckCommandTests.run(console, "git status") == ExitCode.success);
         Expect.that(console.written == []);
+    }
+
+    [Test]
+    public void checksTheWholeProjectAsGithubAnnotations()
+    {
+        const console = new FakeConsole();
+        const environment = new FakeEnvironment(["rulebook", "check", "--format", "github"], directory: "/p");
+        const files = new FakeFiles(
+            ["/p/rules/no-todo.yml": "message: Finish it.\nfiles: ['**/*.md']\nregex: 'TODO'\n", "/p/a.md": "ok\nTODO\n", "/p/b.md": "ok\n"],
+            ["/p", "/p/rules"],
+        );
+        const process = new FakeProcess([new ProcessResult(0, "a.md\nb.md\nrules/no-todo.yml\n", "")]);
+        const code = new Cli(environment, console, files, process, [new Config(plugins: [new Plugin("p", "rules")]).at("/p")]).run();
+        Expect.that(code == ExitCode.failure);
+        Expect.that(console.written == ["::error file=a.md,line=2,title=p/no-todo::Finish it.\n"]);
+    }
+
+    [Test]
+    public void refusesAFormatItDoesNotKnow()
+    {
+        const console = new FakeConsole();
+        const environment = new FakeEnvironment(["rulebook", "check", "--format=yaml"], directory: "/p");
+        const code = new Cli(environment, console, new FakeFiles([:], ["/p"]), new FakeProcess(), []).run();
+        Expect.that(code.code == 2);
     }
 
     private static ExitCode run(FakeConsole console, string command)

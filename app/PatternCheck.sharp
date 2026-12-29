@@ -19,7 +19,11 @@ internal class PatternCheck : Check
         private List<string> valid,
         private List<string> invalid,
         private Finish? finish = null,
+        private List<string> fileGlobs = [],
     ) {}
+
+    // The globs of files this rule reads, none for a rule of commands or messages.
+    public List<string> globs() => this.fileGlobs;
 
     public string id() => this.rule;
 

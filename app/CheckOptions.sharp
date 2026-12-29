@@ -1,9 +1,14 @@
 namespace Rulebook;
 
+import Sharp.System.Argument;
+
 internal struct CheckOptions
 {
     public CheckOptions(
+        [Argument]
+        public string path { get; } = "",
         public string command { get; } = "",
         public string stdinFilePath { get; } = "",
+        public string format { get; } = "text",
     ) {}
 }

@@ -1,0 +1,15 @@
+namespace Rulebook;
+
+internal class DeadGlobs : Check
+{
+    public string id() => "rulebook/dead-globs";
+
+    public string description() => "Give each rule files that exist.";
+
+    public Severity severity() => Severity.Off;
+
+    // It reads the whole project, so only Rulebook.checkProject runs it.
+    public bool covers(string path) => false;
+
+    public async List<Finding> check(Target target) => [];
+}

@@ -20,12 +20,21 @@ public class Cli
 
     public ExitCode run()
         => new CommandLine(this.environment, this.console)
-            .add("check", "Checks a command, or a text before it is written, against the project's rules.", this.check)
+            .add("check", "Checks the project, a file, a command, or a text before it is written, against the project's rules.", this.check)
             .run();
 
     private async ExitCode check(CheckOptions options)
     {
         const root = this.root();
+        const format = Format.tryFrom(options.format);
+        if (format is null) {
+            this.console.writeError(`rulebook check takes --format text, json, github, or sarif, not ${options.format}.\n`);
+
+            return new ExitCode(2);
+        }
+        if (options.command.length() == 0 && options.stdinFilePath.length() == 0) {
+            return await this.checkFiles(root, options.path, format);
+        }
         List<Target> targets = [];
         if (options.command.length() > 0) {
             targets.add(new Target(TargetKind.Message, "@command", options.command));
@@ -55,6 +64,26 @@ public class Cli
                 }
             }
         }
+
+        return errors.count() > 0 ? ExitCode.failure : result.failures.count() > 0 ? new ExitCode(2) : ExitCode.success;
+    }
+
+    private async ExitCode checkFiles(string root, string path, Format format)
+    {
+        const result = await new Rulebook(this.files, this.process, this.configs).checkProject(root, path.length() == 0 ? [] : [path]);
+        for (const failure of result.failures) {
+            this.console.writeError(`rulebook could not run ${failure}\n`);
+        }
+        Map<string, List<string>> texts = [:];
+        if (format == Format.Text) {
+            for (const file of result.findings.map((Finding finding) => finding.path).distinct()) {
+                texts.set(file, (await this.files.read(Path.join(root, file)) ?? "").split("\n"));
+            }
+        }
+        if (result.findings.count() > 0 || format != Format.Text) {
+            this.console.writeLine(Report.of(result, format, texts));
+        }
+        const errors = result.findings.filter((Finding finding) => finding.severity == Severity.Error);
 
         return errors.count() > 0 ? ExitCode.failure : result.failures.count() > 0 ? new ExitCode(2) : ExitCode.success;
     }

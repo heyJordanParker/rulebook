@@ -10,6 +10,7 @@ import Rulebook.Target;
 import Rulebook.TargetKind;
 import Sharp.Testing.Expect;
 import Sharp.Testing.FakeFiles;
+import Sharp.System.ProcessResult;
 import Sharp.Testing.FakeProcess;
 import Sharp.Testing.Test;
 
@@ -167,6 +168,27 @@ public class RulebookTests
         Expect.that(result.findings.map((f) => `${f.path}:${f.line} ${f.rule} ${f.severity.value}`) == [
             "AGENTS.md:5 rulebook/contradictions warning",
             "docs/SKILL.md:5 rulebook/contradictions warning",
+        ]);
+    }
+
+    [Test]
+    public async void warnsOnARuleWhoseFilesMatchNothing()
+    {
+        const files = new FakeFiles(
+            [
+                "/p/rules/no-todo.yml": "message: Finish it.\nfiles: ['**/*.sh']\nregex: 'TODO'\n",
+                "/p/rules/no-fixme.yml": "message: Fix it.\nfiles: ['**/*.md']\nregex: 'FIXME'\n",
+                "/p/notes.md": "FIXME\n",
+            ],
+            ["/p", "/p/rules"],
+        );
+        const rulebook = new Rulebook(files, new FakeProcess([new ProcessResult(0, "notes.md\nrules/no-todo.yml\nrules/no-fixme.yml\n", "")]), [
+            new Config(plugins: [new Plugin("p", "rules")], rules: [new Setting("rulebook/dead-globs", Severity.Warning)]).at("/p"),
+        ]);
+        const result = await rulebook.checkProject("/p");
+        Expect.that(result.findings.map((f) => `${f.path}:${f.line} ${f.rule} ${f.message}`) == [
+            "notes.md:1 p/no-fixme Fix it.",
+            "rulebook.config.sharp:1 rulebook/dead-globs p/no-todo checks no file, because no file matches **/*.sh.",
         ]);
     }
 

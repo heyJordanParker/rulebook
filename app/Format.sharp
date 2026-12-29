@@ -1,0 +1,9 @@
+namespace Rulebook;
+
+internal enum Format : string
+{
+    case Text = "text";
+    case Json = "json";
+    case Github = "github";
+    case Sarif = "sarif";
+}

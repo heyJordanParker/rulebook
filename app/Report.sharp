@@ -1,0 +1,65 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+
+// The findings of a whole-project check, in each format a reader of the check takes.
+internal static class Report
+{
+    public static string of(Result result, Format format, Map<string, List<string>> texts)
+        => match (format) {
+            Format.Json => Json.encode(result, indent: 2),
+            Format.Github => Report.github(result),
+            Format.Sarif => Report.sarif(result),
+            Format.Text => Report.text(result, texts),
+        };
+
+    private static string text(Result result, Map<string, List<string>> texts)
+    {
+        List<string> lines = [];
+        const paths = result.findings.map((Finding finding) => finding.path).distinct();
+        for (const path of paths) {
+            lines.add(path);
+            for (const finding of result.findings.filter((Finding finding) => finding.path == path).sortedBy((Finding finding) => finding.line)) {
+                lines.add(`  ${finding.line}  ${finding.severity.value}  ${finding.rule}  ${finding.message}`);
+                const quoted = (texts.get(path) ?? []).getOrNull(finding.line - 1) ?? "";
+                if (quoted.trim().length() > 0) {
+                    lines.add(`     > ${quoted.trim()}`);
+                }
+                if (finding.fix.length() > 0) {
+                    lines.add(`     fix: ${finding.fix}`);
+                }
+            }
+            lines.add("");
+        }
+        const errors = result.findings.filter((Finding finding) => finding.severity == Severity.Error).count();
+        const warnings = result.findings.count() - errors;
+        lines.add(`${errors} ${errors == 1 ? "error" : "errors"}, ${warnings} ${warnings == 1 ? "warning" : "warnings"} in ${paths.count()} ${paths.count() == 1 ? "file" : "files"}.`);
+
+        return lines.join("\n");
+    }
+
+    private static string github(Result result)
+        => result.findings
+            .map((Finding finding) => `::${finding.severity == Severity.Error ? "error" : "warning"} file=${finding.path},line=${finding.line},title=${finding.rule}::${finding.message}`)
+            .join("\n");
+
+    private static string sarif(Result result)
+        => Json.encode([
+            "version": "2.1.0",
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "runs": [[
+                "tool": ["driver": ["name": "rulebook", "informationUri": "https://github.com/heyJordanParker/rulebook"]],
+                "results": result.findings.map((Finding finding) => [
+                    "ruleId": finding.rule,
+                    "level": finding.severity == Severity.Error ? "error" : "warning",
+                    "message": ["text": finding.message],
+                    "locations": [[
+                        "physicalLocation": [
+                            "artifactLocation": ["uri": finding.path],
+                            "region": ["startLine": finding.line],
+                        ],
+                    ]],
+                ]),
+            ]],
+        ], indent: 2);
+}

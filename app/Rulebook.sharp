@@ -46,6 +46,44 @@ public class Rulebook
         return new Result(findings, failures);
     }
 
+    public async Result checkProject(string root, List<string> paths = [], List<string> roles = [])
+    {
+        const listed = paths.count() > 0 ? paths.map((string path) => path.startsWith("/") ? path : Path.join(root, path)) : await this.projectFiles(root);
+        List<Target> targets = [];
+        for (const path of listed) {
+            const text = await this.files.read(path);
+            if (text is not null) {
+                targets.add(new Target(TargetKind.Edit, path, text, text));
+            }
+        }
+        const result = await this.evaluate(new Request(root, targets, roles));
+        if (paths.count() > 0) {
+            return result;
+        }
+        List<Finding> findings = [...result.findings];
+        const relative = listed.map((string path) => Rulebook.relative(root, path));
+        const rules = (await this.rulesOf(root, Path.join(root, "rulebook.config.sharp")))[0];
+        const audit = rules.firstOrNull((Rule rule) => rule.check is DeadGlobs && rule.isOnFor(roles));
+        if (audit is not null) {
+            for (const rule of rules) {
+                const check = rule.check;
+                if (check is PatternCheck && rule.severity != Severity.Off && check.globs().count() > 0 && !relative.any((string path) => check.covers(path))) {
+                    findings.add(new Finding("rulebook.config.sharp", 1, "rulebook/dead-globs", audit.severity,
+                        `${check.id()} checks no file, because no file matches ${check.globs().join(", ")}.`));
+                }
+            }
+        }
+
+        return new Result(findings, result.failures);
+    }
+
+    private async List<string> projectFiles(string root)
+    {
+        const listing = await this.process.run("git", ["-C", root, "ls-files", "--cached", "--others", "--exclude-standard"]);
+
+        return listing.output.split("\n").filter((string line) => line.length() > 0).map((string line) => Path.join(root, line));
+    }
+
     public async List<RuleInfo> inspectRules(string root, string path, List<string> roles = [])
     {
         List<RuleInfo> rules = [];
