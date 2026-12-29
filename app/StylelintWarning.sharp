@@ -1,0 +1,11 @@
+namespace Rulebook;
+
+internal struct StylelintWarning
+{
+    public StylelintWarning(
+        public int line { get; },
+        public string rule { get; },
+        public string severity { get; },
+        public string text { get; },
+    ) {}
+}

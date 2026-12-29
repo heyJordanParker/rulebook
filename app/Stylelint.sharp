@@ -1,0 +1,36 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+
+internal class Stylelint : Linter
+{
+    public Stylelint(
+        private LinterProgram program,
+    ) {}
+
+    public string name() => "stylelint";
+
+    public bool covers(string path, string text) => path.endsWith(".css");
+
+    // The project's own Stylelint runs under Bun, so a project needs no Node.
+    public async List<Finding>|string lint(string root, string path, string text)
+    {
+        const [code, output, errors] = await this.program.run(root, "env", [
+            "BUN_BE_BUN=1", "bun", "x", "--bun", "--no-install", "stylelint",
+            "--stdin", "--stdin-filename", path, "--formatter", "json",
+        ], text);
+        const report = [output, errors].firstOrNull((string printed) => printed.trimStart().startsWith("["));
+        const results = report is null ? null : Json.parse<List<StylelintResult>>(report).ok();
+        if (results is null) {
+            return `stylelint exited ${code}: ${errors.trim()}`;
+        }
+
+        return results.flatMap((StylelintResult result) => result.warnings.map((StylelintWarning warning) => new Finding(
+            path,
+            warning.line,
+            `stylelint/${warning.rule}`,
+            warning.severity.startsWith("error") ? Severity.Error : Severity.Warning,
+            warning.text.replace(` (${warning.rule})`, ""),
+        )));
+    }
+}

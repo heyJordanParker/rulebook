@@ -11,5 +11,6 @@ internal static class BuiltinPlugin
         new LinterCheck(new Sharp(new LinterProgram(process))),
         new LinterCheck(new Mago(new LinterProgram(process))),
         new LinterCheck(new Selene(new LinterProgram(process))),
+        new LinterCheck(new Stylelint(new LinterProgram(process))),
     ];
 }
