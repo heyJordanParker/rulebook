@@ -1,0 +1,7 @@
+namespace Rulebook;
+
+public enum EventKind : string
+{
+    case Refused = "refused";
+    case Warned = "warned";
+}

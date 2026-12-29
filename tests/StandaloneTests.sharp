@@ -1,0 +1,43 @@
+namespace Tests;
+
+import Rulebook.Standalone;
+import Sharp.System.ExitCode;
+import Sharp.Testing.Expect;
+import Sharp.Testing.FakeConsole;
+import Sharp.Testing.FakeEnvironment;
+import Sharp.Testing.FakeFiles;
+import Sharp.Testing.FakeProcess;
+import Sharp.Testing.Test;
+
+public class StandaloneTests
+{
+    [Test]
+    public async void initWritesTheConfigOnce()
+    {
+        const files = new FakeFiles([:], ["/p"]);
+        const first = new FakeConsole();
+        Expect.that(StandaloneTests.run(first, files, ["init"]) == ExitCode.success);
+        Expect.that(first.written == ["rulebook.config.sharp: turns on the rules in rules/ for this project.\n"]);
+        Expect.that((await files.read("/p/rulebook.config.sharp") ?? "").contains("new Plugin(\"project\", \"rules\")"));
+        const second = new FakeConsole();
+        StandaloneTests.run(second, files, ["init"]);
+        Expect.that(second.written == ["rulebook is already set up here.\n"]);
+    }
+
+    [Test]
+    public void logListsThisProjectsCallsUnlessAll()
+    {
+        const files = new FakeFiles([
+            "/state/events.jsonl": "{\"at\":\"2026-12-29T10:00:00Z\",\"kind\":\"refused\",\"subject\":\"git reset --hard\",\"root\":\"/p\",\"rules\":[\"p/no-reset\"]}\n{\"at\":\"2026-12-29T11:00:00Z\",\"kind\":\"warned\",\"subject\":\"a.md\",\"root\":\"/q\",\"rules\":[\"q/no-todo\"]}\n{\"at\":\"2026-12-29T12:00:00Z\",\"kind\":\"asked\",\"subject\":\"x\",\"root\":\"/p\",\"rules\":[]}\n",
+        ], ["/p", "/state"]);
+        const mine = new FakeConsole();
+        StandaloneTests.run(mine, files, ["log"]);
+        Expect.that(mine.written == ["2026-12-29T10:00:00Z  refused  p/no-reset  git reset --hard\n"]);
+        const all = new FakeConsole();
+        StandaloneTests.run(all, files, ["log", "--all"]);
+        Expect.that(all.written.count() == 2);
+    }
+
+    private static ExitCode run(FakeConsole console, FakeFiles files, List<string> words)
+        => new Standalone(new FakeEnvironment(["rulebook", ...words], ["RULEBOOK_STATE_DIR": "/state"], "/p"), console, files, new FakeProcess()).run();
+}

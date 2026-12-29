@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+internal struct InitOptions
+{
+    public InitOptions(
+        public bool gitHook { get; } = false,
+    ) {}
+}

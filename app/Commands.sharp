@@ -22,6 +22,9 @@ public class Commands
 
     public async ExitCode main()
     {
+        if (Standalone.NAMES.contains(this.environment.arguments().getOrNull(1) ?? "")) {
+            return new Standalone(this.environment, this.console, this.files, this.process).run();
+        }
         const root = this.environment.variable("RULEBOOK_ROOT") ?? this.environment.currentDirectory();
         const layers = await this.layersOf(root);
         if (layers.count() == 0) {
@@ -150,6 +153,7 @@ public class Commands
             "import Sharp.System.Environment;",
             "import Sharp.System.ExitCode;",
             "import Sharp.System.Process;",
+            "import Sharp.Time.Clock;",
             ...imports,
             "",
             "public class Commands",
@@ -159,11 +163,12 @@ public class Commands
             "        private Console console,",
             "        private Files files,",
             "        private Process process,",
+            "        private Clock clock,",
             "    ) {}",
             "",
             "    public ExitCode main() => new Cli(this.environment, this.console, this.files, this.process, [",
             ...configs,
-            "        ]).run();",
+            "        ], this.clock).run();",
             "}",
             "",
         ].join("\n"));

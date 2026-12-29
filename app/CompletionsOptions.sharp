@@ -1,0 +1,11 @@
+namespace Rulebook;
+
+import Sharp.System.Argument;
+
+internal struct CompletionsOptions
+{
+    public CompletionsOptions(
+        [Argument]
+        public string shell { get; },
+    ) {}
+}

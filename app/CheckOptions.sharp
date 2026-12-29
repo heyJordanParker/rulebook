@@ -10,5 +10,6 @@ internal struct CheckOptions
         public string command { get; } = "",
         public string stdinFilePath { get; } = "",
         public string format { get; } = "text",
+        public bool staged { get; } = false,
     ) {}
 }

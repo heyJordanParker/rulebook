@@ -5,11 +5,13 @@ import Rulebook.Config;
 import Rulebook.Plugin;
 import Sharp.System.ExitCode;
 import Sharp.Testing.Expect;
+import Sharp.Testing.FakeClock;
 import Sharp.Testing.FakeConsole;
 import Sharp.Testing.FakeEnvironment;
 import Sharp.Testing.FakeFiles;
 import Sharp.Testing.FakeProcess;
 import Sharp.Testing.Test;
+import Sharp.Time.Instant;
 import Sharp.System.ProcessResult;
 
 public class CheckCommandTests
@@ -46,7 +48,7 @@ public class CheckCommandTests
             ["/p", "/p/rules"],
         );
         const process = new FakeProcess([new ProcessResult(0, "a.md\nb.md\nrules/no-todo.yml\n", "")]);
-        const code = new Cli(environment, console, files, process, [new Config(plugins: [new Plugin("p", "rules")]).at("/p")]).run();
+        const code = new Cli(environment, console, files, process, [new Config(plugins: [new Plugin("p", "rules")]).at("/p")], new FakeClock(Instant.ofEpochMilliseconds(0))).run();
         Expect.that(code == ExitCode.failure);
         Expect.that(console.written == ["::error file=a.md,line=2,title=p/no-todo::Finish it.\n"]);
     }
@@ -56,8 +58,17 @@ public class CheckCommandTests
     {
         const console = new FakeConsole();
         const environment = new FakeEnvironment(["rulebook", "check", "--format=yaml"], directory: "/p");
-        const code = new Cli(environment, console, new FakeFiles([:], ["/p"]), new FakeProcess(), []).run();
+        const code = new Cli(environment, console, new FakeFiles([:], ["/p"]), new FakeProcess(), [], new FakeClock(Instant.ofEpochMilliseconds(0))).run();
         Expect.that(code.code == 2);
+    }
+
+    [Test]
+    public async void recordsARefusalInTheStateFolder()
+    {
+        const environment = new FakeEnvironment(["rulebook", "check", "--command=git reset --hard"], ["RULEBOOK_STATE_DIR": "/state"], "/p");
+        const files = new FakeFiles(["/p/rules/no-reset.yml": CheckCommandTests.NO_RESET], ["/p", "/p/rules"]);
+        new Cli(environment, new FakeConsole(), files, new FakeProcess(), [new Config(plugins: [new Plugin("p", "rules")]).at("/p")], new FakeClock(Instant.ofEpochMilliseconds(0))).run();
+        Expect.that((await files.read("/state/events.jsonl") ?? "").contains("\"kind\":\"refused\",\"subject\":\"git reset --hard\",\"root\":\"/p\",\"rules\":[\"p/no-reset\"]"));
     }
 
     private static ExitCode run(FakeConsole console, string command)
@@ -65,6 +76,6 @@ public class CheckCommandTests
         const environment = new FakeEnvironment(["rulebook", "check", `--command=${command}`], directory: "/p");
         const files = new FakeFiles(["/p/rules/no-reset.yml": CheckCommandTests.NO_RESET], ["/p", "/p/rules"]);
 
-        return new Cli(environment, console, files, new FakeProcess(), [new Config(plugins: [new Plugin("p", "rules")]).at("/p")]).run();
+        return new Cli(environment, console, files, new FakeProcess(), [new Config(plugins: [new Plugin("p", "rules")]).at("/p")], new FakeClock(Instant.ofEpochMilliseconds(0))).run();
     }
 }

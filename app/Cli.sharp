@@ -7,6 +7,7 @@ import Sharp.System.Commands as CommandLine;
 import Sharp.System.Environment;
 import Sharp.System.ExitCode;
 import Sharp.System.Process;
+import Sharp.Time.Clock;
 
 public class Cli
 {
@@ -16,6 +17,7 @@ public class Cli
         private Files files,
         private Process process,
         private List<Config> configs,
+        private Clock clock,
     ) {}
 
     public ExitCode run()
@@ -31,6 +33,9 @@ public class Cli
             this.console.writeError(`rulebook check takes --format text, json, github, or sarif, not ${options.format}.\n`);
 
             return new ExitCode(2);
+        }
+        if (options.staged) {
+            return await this.checkStaged(root, format);
         }
         if (options.command.length() == 0 && options.stdinFilePath.length() == 0) {
             return await this.checkFiles(root, options.path, format);
@@ -50,6 +55,13 @@ public class Cli
         }
         const errors = result.findings.filter((Finding finding) => finding.severity == Severity.Error);
         if (result.findings.count() > 0) {
+            await new Events(this.environment, this.files).record(new Event(
+                this.clock.now().toString(),
+                errors.count() > 0 ? EventKind.Refused : EventKind.Warned,
+                options.command.length() > 0 ? options.command : options.stdinFilePath,
+                root,
+                result.findings.map((Finding finding) => finding.rule).distinct(),
+            ));
             const subject = options.command.length() > 0 ? "Command" : `Edit to ${options.stdinFilePath}`;
             this.console.writeLine(errors.count() == 0
                 ? `${subject} allowed with warnings:`
@@ -86,6 +98,38 @@ public class Cli
         const errors = result.findings.filter((Finding finding) => finding.severity == Severity.Error);
 
         return errors.count() > 0 ? ExitCode.failure : result.failures.count() > 0 ? new ExitCode(2) : ExitCode.success;
+    }
+
+    // A commit is refused only for an error on a line it wrote, so an old mistake never blocks it.
+    private async ExitCode checkStaged(string root, Format format)
+    {
+        const staged = await this.process.run("git", ["-C", root, "diff", "--cached", "--name-only", "--diff-filter=ACMR"]);
+        List<Target> targets = [];
+        Map<string, List<string>> texts = [:];
+        Map<string, List<string>> committed = [:];
+        for (const path of staged.output.split("\n").filter((string line) => line.length() > 0)) {
+            const after = await this.process.run("git", ["-C", root, "show", `:${path}`]);
+            const before = await this.process.run("git", ["-C", root, "show", `HEAD:${path}`]);
+            targets.add(new Target(before.successful ? TargetKind.Edit : TargetKind.Add, Path.join(root, path), after.output, before.successful ? before.output : ""));
+            texts.set(path, after.output.split("\n"));
+            committed.set(path, before.successful ? before.output.split("\n") : []);
+        }
+        const all = await new Rulebook(this.files, this.process, this.configs).evaluate(new Request(root, targets));
+        const written = all.findings.filter((Finding finding) =>
+            !(committed.get(finding.path) ?? []).contains((texts.get(finding.path) ?? []).getOrNull(finding.line - 1) ?? ""));
+        const result = new Result(written, all.failures);
+        for (const failure of result.failures) {
+            this.console.writeError(`rulebook could not run ${failure}\n`);
+        }
+        const errors = written.filter((Finding finding) => finding.severity == Severity.Error).count();
+        if (written.count() > 0) {
+            if (errors > 0 && format == Format.Text) {
+                this.console.writeLine("Commit refused. Fix every error, stage the fix, then commit again.");
+            }
+            this.console.writeLine(Report.of(result, format, texts));
+        }
+
+        return errors > 0 ? ExitCode.failure : result.failures.count() > 0 ? new ExitCode(2) : ExitCode.success;
     }
 
     // bin/rulebook writes stdin to this file, because Console.readLine drops each line's end.

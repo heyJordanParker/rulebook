@@ -1,0 +1,197 @@
+namespace Rulebook;
+
+import Sharp.IO.Console;
+import Sharp.IO.Files;
+import Sharp.IO.Path;
+import Sharp.System.Commands as CommandLine;
+import Sharp.System.Environment;
+import Sharp.System.ExitCode;
+import Sharp.System.Process;
+
+// The commands that run without a project's config: setting rulebook up, and reading what it refused.
+public class Standalone
+{
+    public const List<string> NAMES = ["init", "uninstall", "doctor", "status", "log", "completions"];
+
+    private const string CONFIG = "rulebook.config.sharp";
+
+    private const string MARK = "# Written by rulebook init.";
+
+    public Standalone(
+        private Environment environment,
+        private Console console,
+        private Files files,
+        private Process process,
+    ) {}
+
+    public ExitCode run()
+        => new CommandLine(this.environment, this.console)
+            .add("init", "Writes the project's config, and with --git-hook the commit hook.", this.init)
+            .add("uninstall", "Removes the commit hook rulebook init wrote. The config and the rules stay.", this.uninstall)
+            .add("doctor", "Checks each part rulebook needs, and names the command that fixes each broken one.", this.doctor)
+            .add("status", "Shows the project, and how often rules refused and warned.", this.status)
+            .add("log", "Lists each call a rule refused or warned on, the newest last.", this.log)
+            .add("completions", "Prints the completions of rulebook's commands for bash, zsh, or fish.", this.completions)
+            .run();
+
+    private async ExitCode init(InitOptions options)
+    {
+        const root = this.root();
+        const config = Path.join(root, Standalone.CONFIG);
+        const hook = Path.join(root, ".git/hooks/pre-commit");
+        const hasHook = (await this.files.read(hook) ?? "").contains(Standalone.MARK);
+        if (await this.files.exists(config) && (!options.gitHook || hasHook)) {
+            this.console.writeLine("rulebook is already set up here.");
+
+            return ExitCode.success;
+        }
+        if (!await this.files.exists(config)) {
+            await this.files.write(config, Standalone.configText());
+            await this.files.createDirectory(Path.join(root, "rules"));
+            this.console.writeLine(`${Standalone.CONFIG}: turns on the rules in rules/ for this project.`);
+        }
+        if (options.gitHook && !hasHook) {
+            if (await this.files.exists(hook)) {
+                this.console.writeError(`${hook} is another program's commit hook, so rulebook left it alone. Add 'rulebook check --staged' to it.\n`);
+
+                return ExitCode.failure;
+            }
+            await this.files.createDirectory(Path.directory(hook));
+            await this.files.write(hook, `#!/bin/sh\n${Standalone.MARK}\nexec rulebook check --staged\n`);
+            await this.process.run("chmod", ["+x", hook]);
+            this.console.writeLine(".git/hooks/pre-commit: refuses a commit that adds an error.");
+        }
+
+        return ExitCode.success;
+    }
+
+    private async ExitCode uninstall(NoOptions options)
+    {
+        const hook = Path.join(this.root(), ".git/hooks/pre-commit");
+        if ((await this.files.read(hook) ?? "").contains(Standalone.MARK)) {
+            await this.files.delete(hook);
+            this.console.writeLine(".git/hooks/pre-commit: deleted.");
+        } else {
+            this.console.writeLine("rulebook wrote nothing here to remove. Your config and rules stay.");
+        }
+
+        return ExitCode.success;
+    }
+
+    private async ExitCode doctor(NoOptions options)
+    {
+        const root = this.root();
+        List<[string, string?]> parts = [];
+        const sharp = await this.process.run("/bin/sh", ["-c", "command -v sharp"]);
+        parts.add(["PHP#'s sharp program", sharp.successful ? null : "Install PHP#, which puts sharp on your PATH."]);
+        const rulebook = await this.process.run("/bin/sh", ["-c", "command -v rulebook"]);
+        parts.add(["the rulebook program on your PATH", rulebook.successful ? null : "brew install heyJordanParker/rulebook/rulebook"]);
+        const hasConfig = await this.files.exists(Path.join(root, Standalone.CONFIG));
+        parts.add([`${Standalone.CONFIG} in ${root}`, hasConfig ? null : "rulebook init"]);
+        if (hasConfig && sharp.successful) {
+            const compiled = await this.process.run("/bin/sh", ["-c", "cd \"$1\" && rulebook check --command=true >/dev/null", "sh", root]);
+            parts.add(["the project's rules compile", compiled.exitCode == 2 ? "rulebook check --command=true, and fix each error it prints" : null]);
+        }
+        if (await this.files.isDirectory(Path.join(root, ".git"))) {
+            const hook = await this.files.read(Path.join(root, ".git/hooks/pre-commit")) ?? "";
+            parts.add(["the commit hook", hook.contains("rulebook check") ? null : "rulebook init --git-hook"]);
+        }
+        let broken = 0;
+        for (const [part, fix] of parts) {
+            broken = fix is null ? broken : broken + 1;
+            this.console.writeLine(`${fix is null ? "✓" : "✗"} ${part}`);
+            if (fix is not null) {
+                this.console.writeLine(`    ${fix}`);
+            }
+        }
+        this.console.writeLine(broken == 0 ? "Nothing to fix." : `${broken} ${broken == 1 ? "thing" : "things"} to fix.`);
+
+        return broken == 0 ? ExitCode.success : ExitCode.failure;
+    }
+
+    private async ExitCode status(NoOptions options)
+    {
+        const root = this.root();
+        const events = (await new Events(this.environment, this.files).read()).filter((Event happened) => happened.root == root);
+        this.console.writeLine(`rulebook ${await this.version()}`);
+        this.console.writeLine(`Project: ${root}${await this.files.exists(Path.join(root, Standalone.CONFIG)) ? "" : " (no config: run rulebook init)"}`);
+        for (const kind of EventKind.cases()) {
+            this.console.writeLine(`${kind.value}: ${events.filter((Event happened) => happened.kind == kind).count()}`);
+        }
+        Map<string, int> counts = [:];
+        for (const happened of events) {
+            for (const rule of happened.rules) {
+                counts.set(rule, (counts.get(rule) ?? 0) + 1);
+            }
+        }
+        const top = counts.keys().sortedBy((string rule) => -(counts.get(rule) ?? 0));
+        const shown = top.slice(0, top.count() < 5 ? top.count() : 5);
+        if (shown.count() > 0) {
+            this.console.writeLine("Rules that fired most:");
+            for (const rule of shown) {
+                this.console.writeLine(`  ${counts.get(rule) ?? 0}  ${rule}`);
+            }
+        }
+
+        return ExitCode.success;
+    }
+
+    private async ExitCode log(LogOptions options)
+    {
+        const root = this.root();
+        for (const happened of await new Events(this.environment, this.files).read()) {
+            if (options.all || happened.root == root) {
+                this.console.writeLine(`${happened.at}  ${happened.kind.value}  ${happened.rules.join(", ")}  ${happened.subject}${options.all ? `  (${happened.root})` : ""}`);
+            }
+        }
+
+        return ExitCode.success;
+    }
+
+    private ExitCode completions(CompletionsOptions options)
+    {
+        const commands = ["check", "try", "inspect", "baseline", ...Standalone.NAMES].join(" ");
+        const shell = CompletionShell.tryFrom(options.shell);
+        const script = shell is null ? null : match (shell) {
+            CompletionShell.Bash => `complete -W "${commands}" rulebook`,
+            CompletionShell.Zsh => `#compdef rulebook\n_arguments '1: :(${commands})'`,
+            CompletionShell.Fish => `complete -c rulebook -f -n __fish_use_subcommand -a "${commands}"`,
+        };
+        if (script is null) {
+            this.console.writeError(`rulebook completions takes bash, zsh, or fish, not ${options.shell}.\n`);
+
+            return ExitCode.failure;
+        }
+        this.console.writeLine(script);
+
+        return ExitCode.success;
+    }
+
+    private async string version()
+    {
+        for (const line of await this.files.readLines(Path.join(this.environment.currentDirectory(), "sharp.toml")) ?? []) {
+            if (line.startsWith("version = ")) {
+                return line.removePrefix("version = ").replace("\"", "");
+            }
+        }
+
+        return "unknown";
+    }
+
+    private string root() => this.environment.variable("RULEBOOK_ROOT") ?? this.environment.currentDirectory();
+
+    private static string configText() => [
+        "namespace Project;",
+        "",
+        "import Rulebook.Config;",
+        "import Rulebook.Plugin;",
+        "",
+        "public static class RulebookConfig",
+        "{",
+        "    public static Config config() => new Config(",
+        "        plugins: [new Plugin(\"project\", \"rules\")],",
+        "    );",
+        "}",
+        "",
+    ].join("\n");
+}

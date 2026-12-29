@@ -1,0 +1,13 @@
+namespace Rulebook;
+
+public struct Event
+{
+    public Event(
+        public string at { get; },
+        public EventKind kind { get; },
+        public string subject { get; },
+        public string root { get; },
+        public List<string> rules { get; } = [],
+        public string? session { get; } = null,
+    ) {}
+}

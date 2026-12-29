@@ -1,0 +1,6 @@
+namespace Rulebook;
+
+internal struct NoOptions
+{
+    public NoOptions() {}
+}

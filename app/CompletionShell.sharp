@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+internal enum CompletionShell : string
+{
+    case Bash = "bash";
+    case Zsh = "zsh";
+    case Fish = "fish";
+}

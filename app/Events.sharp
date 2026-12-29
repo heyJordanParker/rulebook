@@ -1,0 +1,46 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+import Sharp.IO.Files;
+import Sharp.IO.Path;
+import Sharp.System.Environment;
+
+// The calls a rule refused or warned on, one JSON line each in rulebook's state folder.
+public class Events
+{
+    public Events(
+        private Environment environment,
+        private Files files,
+    ) {}
+
+    public async void record(Event happened)
+    {
+        const folder = this.folder();
+        await this.files.createDirectory(folder);
+        await this.files.append(Path.join(folder, "events.jsonl"), `${Json.encode(happened)}\n`);
+    }
+
+    public async List<Event> read()
+    {
+        List<Event> events = [];
+        for (const line of await this.files.readLines(Path.join(this.folder(), "events.jsonl")) ?? []) {
+            const happened = Json.parse<Event>(line).ok();
+            if (happened is not null) {
+                events.add(happened);
+            }
+        }
+
+        return events;
+    }
+
+    private string folder()
+    {
+        const state = this.environment.variable("RULEBOOK_STATE_DIR");
+        if (state is not null && state.length() > 0) {
+            return state;
+        }
+        const xdg = this.environment.variable("XDG_STATE_HOME");
+
+        return Path.join(xdg is not null && xdg.length() > 0 ? xdg : Path.join(this.environment.variable("HOME") ?? "/tmp", ".local/state"), "rulebook");
+    }
+}
