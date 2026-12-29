@@ -130,7 +130,7 @@ public class Rulebook
                 ruleFolders.add(Rulebook.relative(root, plugin.folder.startsWith("/") ? plugin.folder : Path.join(config.folder, plugin.folder)));
             }
         }
-        for (const check of BuiltinPlugin.checks(this.process, ruleFolders)) {
+        for (const check of BuiltinPlugin.checks(this.process, this.files, ruleFolders)) {
             rules.set(check.id(), new Rule(check, Severity.Off, []));
             order.add(check.id());
         }
@@ -176,7 +176,7 @@ public class Rulebook
             .filter((Rule rule) => rule.severity != Severity.Off && rule.check.covers("@command"))
             .map((Rule rule) => rule.check);
         listed = listed.map((Rule rule) => rule.check is Contradictions
-            ? new Rule(new Contradictions(prompts, commandRules), rule.severity, rule.roles)
+            ? new Rule(new Contradictions(this.files, prompts, commandRules), rule.severity, rule.roles)
             : rule);
 
         return [listed, failures];

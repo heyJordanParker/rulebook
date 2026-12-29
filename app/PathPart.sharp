@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+internal enum PathPart : string
+{
+    case Parent = "..";
+    case Same = ".";
+    case Empty = "";
+}

@@ -1,10 +1,13 @@
 namespace Rulebook;
 
+import Sharp.IO.Files;
+import Sharp.IO.Path;
 import Sharp.Text.Regex;
 
 internal class Contradictions : Check
 {
     public Contradictions(
+        private Files files,
         private List<string> prompts = [],
         private List<Check> commandRules = [],
     ) {}
@@ -20,35 +23,75 @@ internal class Contradictions : Check
     public async List<Finding> check(Target target)
     {
         List<Finding> findings = [];
+        for (const refusal of await this.refused(target.root, target.path, target.after, [target.path])) {
+            const told = refusal.source == target.path ? "This tells" : `${refusal.source}, which this imports, tells`;
+            findings.add(new Finding(target.path, refusal.line, this.id(), Severity.Warning,
+                `${told} agents to run '${refusal.command}', which ${refusal.finding.rule} refuses: ${refusal.finding.message}`));
+        }
+
+        return findings;
+    }
+
+    // Each refused command in a prompt's shell fences and in the prompts it imports with @path, at the line of the prompt that holds or imports it.
+    private async List<Refusal> refused(string root, string path, string text, List<string> seen)
+    {
+        List<Refusal> found = [];
         const fence = Regex.parse("~^\\s*(```|\\x7e{3})\\s*(sh|bash|zsh|shell|console)?\\s*$~").ok();
+        const imports = Regex.parse("~(?:^|\\s)@([A-Za-z0-9_./\\x7e-]+\\.md)\\b~").ok();
         let line = 0;
         let inShell = false;
         let inFence = false;
-        for (const text of target.after.split("\n")) {
+        for (const written of text.split("\n")) {
             line = line + 1;
-            const opening = fence?.match(text);
+            const opening = fence?.match(written);
             if (opening is not null) {
                 inShell = !inFence && (opening[2] ?? "").length() > 0;
                 inFence = !inFence;
                 continue;
             }
-            const command = text.trim().removePrefix("$ ").trim();
+            if (!inFence) {
+                for (const imported of imports?.matchAll(written) ?? []) {
+                    const relative = Contradictions.normal(Path.join(Path.directory(path), imported[1] ?? ""));
+                    if (seen.contains(relative)) {
+                        continue;
+                    }
+                    const body = await this.files.read(Path.join(root, relative));
+                    if (body is not null) {
+                        for (const inner of await this.refused(root, relative, body, [...seen, relative])) {
+                            found.add(new Refusal(line, inner.command, inner.finding, inner.source));
+                        }
+                    }
+                }
+            }
+            const command = written.trim().removePrefix("$ ").trim();
             if (!inShell || command.length() == 0 || command.startsWith("#")) {
                 continue;
             }
             for (const rule of this.commandRules) {
-                for (const finding of await rule.check(new Target(TargetKind.Message, "@command", command, root: target.root))) {
-                    findings.add(new Finding(
-                        target.path,
-                        line,
-                        this.id(),
-                        Severity.Warning,
-                        `This tells agents to run '${command}', which ${finding.rule} refuses: ${finding.message}`,
-                    ));
+                for (const finding of await rule.check(new Target(TargetKind.Message, "@command", command, root: root))) {
+                    found.add(new Refusal(line, command, finding, path));
                 }
             }
         }
 
-        return findings;
+        return found;
+    }
+
+    // A path inside the project with its . and .. parts resolved, as an import names it from its prompt's folder.
+    private static string normal(string path)
+    {
+        List<string> parts = [];
+        for (const part of path.split("/")) {
+            const special = PathPart.tryFrom(part);
+            if (special == PathPart.Parent) {
+                if (parts.isNotEmpty()) {
+                    parts.removeLast();
+                }
+            } else if (special is null) {
+                parts.add(part);
+            }
+        }
+
+        return parts.join("/");
     }
 }

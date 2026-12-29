@@ -155,7 +155,7 @@ public class RulebookTests
     public async void warnsOnAPromptThatTellsAgentsToRunARefusedCommand()
     {
         const rulebook = new Rulebook(
-            new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),
+            new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET, "/p/docs/undo.md": "Undo:\n\n```bash\ngit reset --hard\n```\n"], ["/p", "/p/rules", "/p/docs"]),
             new FakeProcess(),
             [new Config(plugins: [new Plugin("p", "rules")], rules: [new Setting("rulebook/contradictions", Severity.Warning)]).at("/p")],
         );
@@ -164,11 +164,16 @@ public class RulebookTests
             new Target(TargetKind.Edit, "/p/AGENTS.md", prompt),
             new Target(TargetKind.Edit, "/p/docs/SKILL.md", prompt),
             new Target(TargetKind.Edit, "/p/notes.md", prompt),
+            new Target(TargetKind.Edit, "/p/tools/AGENTS.md", "See @../docs/undo.md\n"),
+            new Target(TargetKind.Edit, "/p/sub/AGENTS.md", "Read @../docs/undo.md before you undo.\n"),
         ]));
         Expect.that(result.findings.map((f) => `${f.path}:${f.line} ${f.rule} ${f.severity.value}`) == [
             "AGENTS.md:5 rulebook/contradictions warning",
             "docs/SKILL.md:5 rulebook/contradictions warning",
+            "tools/AGENTS.md:1 rulebook/contradictions warning",
+            "sub/AGENTS.md:1 rulebook/contradictions warning",
         ]);
+        Expect.that(result.findings[3].message == "docs/undo.md, which this imports, tells agents to run 'git reset --hard', which p/no-reset refuses: Run git revert.");
     }
 
     [Test]

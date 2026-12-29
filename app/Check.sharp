@@ -1,10 +1,12 @@
 namespace Rulebook;
 
+import Sharp.IO.Files;
+
 public interface Check
 {
     string id();
     string description();
     Severity severity();
     bool covers(string path);
-    async List<Finding> check(Target target) uses Process;
+    async List<Finding> check(Target target) uses Process, Files;
 }

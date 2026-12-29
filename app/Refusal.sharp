@@ -1,0 +1,12 @@
+namespace Rulebook;
+
+// A command a prompt tells agents to run, and the rule that refuses it.
+internal struct Refusal
+{
+    public Refusal(
+        public int line { get; },
+        public string command { get; },
+        public Finding finding { get; },
+        public string source { get; },
+    ) {}
+}
