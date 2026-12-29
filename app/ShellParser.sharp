@@ -1,0 +1,304 @@
+namespace Rulebook;
+
+import Sharp.IO.Path;
+import Sharp.Text.Regex;
+
+internal class ShellParser
+{
+    private List<string> characters = [];
+    private int index = 0;
+    private int line = 1;
+    private List<ShellCommand> commands = [];
+    private List<string> reads = [];
+    private List<string> writes = [];
+    private bool isFullyParsed = true;
+    private List<string> argv = [];
+    private int argvLine = 1;
+    private string word = "";
+    private bool hasWord = false;
+    private Mark? redirect = null;
+    private bool skipNext = false;
+    private List<string> heredocs = [];
+
+    public static Shell read(string text, int firstLine = 1) => new ShellParser().run(text, firstLine);
+
+    private Shell run(string text, int firstLine)
+    {
+        this.characters = text.characters();
+        this.line = firstLine;
+        while (this.index < this.characters.count()) {
+            this.step();
+        }
+        this.endCommand();
+
+        return new Shell(this.commands, this.reads, this.writes, this.isFullyParsed);
+    }
+
+    private void step()
+    {
+        const character = this.characters[this.index];
+        const mark = Mark.tryFrom(character);
+        const next = Mark.tryFrom(this.characters.getOrNull(this.index + 1) ?? "");
+        this.index++;
+        if (mark == Mark.Backslash && next == Mark.Newline) {
+            this.index++;
+            this.line++;
+        } else if (mark == Mark.Backslash) {
+            this.take(this.characters.getOrNull(this.index) ?? "");
+            this.index++;
+        } else if (mark == Mark.SingleQuote) {
+            this.single();
+        } else if (mark == Mark.DoubleQuote) {
+            this.double();
+        } else if (mark == Mark.Dollar && next == Mark.Open) {
+            this.index++;
+            this.substitution(Mark.Close);
+        } else if (mark == Mark.Backtick) {
+            this.substitution(Mark.Backtick);
+        } else if (mark == Mark.Hash && !this.hasWord) {
+            while (this.index < this.characters.count() && Mark.tryFrom(this.characters[this.index]) != Mark.Newline) {
+                this.index++;
+            }
+        } else if (mark == Mark.Space || mark == Mark.Tab) {
+            this.endWord();
+        } else if (mark == Mark.Newline) {
+            this.endCommand();
+            this.line++;
+            this.skipHeredocs();
+        } else if (mark == Mark.Semicolon || mark == Mark.Ampersand || mark == Mark.Pipe || mark == Mark.Open || mark == Mark.Close) {
+            this.endCommand();
+        } else if (mark == Mark.Less && next == Mark.Less) {
+            this.index++;
+            this.endWord();
+            this.heredoc();
+        } else if (mark == Mark.Less || mark == Mark.Greater) {
+            this.redirectTo(mark, next);
+        } else {
+            this.take(character);
+        }
+    }
+
+    private void take(string character)
+    {
+        this.word = this.word + character;
+        this.hasWord = true;
+    }
+
+    private void single()
+    {
+        this.hasWord = true;
+        while (this.index < this.characters.count() && Mark.tryFrom(this.characters[this.index]) != Mark.SingleQuote) {
+            this.countLine(this.characters[this.index]);
+            this.word = this.word + this.characters[this.index];
+            this.index++;
+        }
+        this.close();
+    }
+
+    private void double()
+    {
+        this.hasWord = true;
+        while (this.index < this.characters.count() && Mark.tryFrom(this.characters[this.index]) != Mark.DoubleQuote) {
+            const mark = Mark.tryFrom(this.characters[this.index]);
+            const next = Mark.tryFrom(this.characters.getOrNull(this.index + 1) ?? "");
+            this.countLine(this.characters[this.index]);
+            this.index++;
+            if (mark == Mark.Backslash && (next == Mark.DoubleQuote || next == Mark.Backslash || next == Mark.Dollar || next == Mark.Backtick)) {
+                this.word = this.word + this.characters[this.index];
+                this.index++;
+            } else if (mark == Mark.Dollar && next == Mark.Open) {
+                this.index++;
+                this.substitution(Mark.Close);
+            } else if (mark == Mark.Backtick) {
+                this.substitution(Mark.Backtick);
+            } else {
+                this.word = this.word + this.characters[this.index - 1];
+            }
+        }
+        this.close();
+    }
+
+    private void close()
+    {
+        if (this.index >= this.characters.count()) {
+            this.isFullyParsed = false;
+        }
+        this.index++;
+    }
+
+    private void substitution(Mark end)
+    {
+        const start = this.index;
+        const startLine = this.line;
+        int depth = 1;
+        while (this.index < this.characters.count() && depth > 0) {
+            const mark = Mark.tryFrom(this.characters[this.index]);
+            this.countLine(this.characters[this.index]);
+            if (end == Mark.Close && mark == Mark.Open) {
+                depth++;
+            } else if (mark == end) {
+                depth--;
+            }
+            this.index++;
+        }
+        if (depth > 0) {
+            this.isFullyParsed = false;
+        }
+        const inner = this.characters.slice(start, depth > 0 ? this.index : this.index - 1).join("");
+        const shell = ShellParser.read(inner, startLine);
+        this.absorb(shell);
+        this.take(`$(${inner})`);
+    }
+
+    private void redirectTo(Mark mark, Mark? next)
+    {
+        if (this.hasWord && this.word.isDigit()) {
+            this.word = "";
+            this.hasWord = false;
+        }
+        this.endWord();
+        if (mark == Mark.Greater && (next == Mark.Greater || next == Mark.Pipe)) {
+            this.index++;
+        }
+        if (Mark.tryFrom(this.characters.getOrNull(this.index) ?? "") == Mark.Ampersand) {
+            this.index++;
+            this.skipNext = true;
+        } else {
+            this.redirect = mark;
+        }
+    }
+
+    private void heredoc()
+    {
+        if (Mark.tryFrom(this.characters.getOrNull(this.index) ?? "") == Mark.Less) {
+            this.index++;
+
+            return;
+        }
+        while (Mark.tryFrom(this.characters.getOrNull(this.index) ?? "") == Mark.Space) {
+            this.index++;
+        }
+        let delimiter = "";
+        while (this.index < this.characters.count()) {
+            const mark = Mark.tryFrom(this.characters[this.index]);
+            if (mark == Mark.Space || mark == Mark.Tab || mark == Mark.Newline || mark == Mark.Semicolon || mark == Mark.Pipe || mark == Mark.Ampersand) {
+                break;
+            }
+            if (mark != Mark.SingleQuote && mark != Mark.DoubleQuote && mark != Mark.Backslash) {
+                delimiter = delimiter + this.characters[this.index];
+            }
+            this.index++;
+        }
+        this.heredocs.add(delimiter.removePrefix("-"));
+    }
+
+    private void skipHeredocs()
+    {
+        for (const delimiter of this.heredocs) {
+            let found = false;
+            while (this.index < this.characters.count() && !found) {
+                let text = "";
+                while (this.index < this.characters.count() && Mark.tryFrom(this.characters[this.index]) != Mark.Newline) {
+                    text = text + this.characters[this.index];
+                    this.index++;
+                }
+                this.index++;
+                this.line++;
+                found = text.trim().equals(delimiter);
+            }
+            if (!found) {
+                this.isFullyParsed = false;
+            }
+        }
+        this.heredocs = [];
+    }
+
+    private void absorb(Shell shell)
+    {
+        this.commands = [...this.commands, ...shell.commands];
+        this.reads = [...this.reads, ...shell.reads];
+        this.writes = [...this.writes, ...shell.writes];
+        this.isFullyParsed = this.isFullyParsed && shell.isFullyParsed;
+    }
+
+    private void countLine(string character)
+    {
+        if (Mark.tryFrom(character) == Mark.Newline) {
+            this.line++;
+        }
+    }
+
+    private void endWord()
+    {
+        if (!this.hasWord) {
+            return;
+        }
+        if (this.skipNext) {
+            this.skipNext = false;
+        } else if (this.redirect == Mark.Less) {
+            this.reads.add(this.word);
+        } else if (this.redirect == Mark.Greater) {
+            this.writes.add(this.word);
+        } else {
+            if (this.argv.count() == 0) {
+                this.argvLine = this.line;
+            }
+            this.argv.add(this.word);
+        }
+        this.redirect = null;
+        this.word = "";
+        this.hasWord = false;
+    }
+
+    private void endCommand()
+    {
+        this.endWord();
+        if (this.redirect is not null) {
+            this.isFullyParsed = false;
+            this.redirect = null;
+        }
+        const argv = ShellParser.unwrapped(this.argv);
+        if (argv.count() > 0) {
+            this.commands.add(new ShellCommand(argv, this.argvLine));
+            this.inner(argv);
+        }
+        this.argv = [];
+    }
+
+    private void inner(List<string> argv)
+    {
+        const runner = Runner.tryFrom(Path.fileName(argv[0]));
+        if (runner != Runner.Bash && runner != Runner.Sh && runner != Runner.Zsh) {
+            return;
+        }
+        for (let at = 1; at < argv.count() - 1; at++) {
+            if (argv[at].startsWith("-") && !argv[at].startsWith("--") && argv[at].contains("c")) {
+                const shell = ShellParser.read(argv[at + 1], this.argvLine);
+                this.absorb(shell);
+
+                return;
+            }
+        }
+    }
+
+    private static List<string> unwrapped(List<string> argv)
+    {
+        const assignment = Regex.parse("~^[A-Za-z_][A-Za-z0-9_]*=~").ok();
+        let start = 0;
+        while (start < argv.count()) {
+            const runner = Runner.tryFrom(Path.fileName(argv[start]));
+            if (assignment is not null && assignment.matches(argv[start])) {
+                start++;
+            } else if (runner is not null && runner != Runner.Bash && runner != Runner.Sh && runner != Runner.Zsh) {
+                start++;
+                while (start < argv.count() && argv[start].startsWith("-")) {
+                    start++;
+                }
+            } else {
+                break;
+            }
+        }
+
+        return argv.slice(start);
+    }
+}

@@ -1,0 +1,54 @@
+namespace Rulebook;
+
+import Sharp.Text.Regex;
+
+internal static class Glob
+{
+    public static Regex never() => Regex.parse("~(?!)~").ok() ?? Glob.never();
+
+    public static Regex? regex(string glob)
+    {
+        string source = glob.startsWith("@") ? "" : "(?!@)";
+        int braces = 0;
+        bool inClass = false;
+        const characters = glob.characters();
+        let index = 0;
+        while (index < characters.count()) {
+            const character = characters[index];
+            const mark = Mark.tryFrom(character);
+            const next = Mark.tryFrom(characters.getOrNull(index + 1) ?? "");
+            index++;
+            if (inClass) {
+                source = source + character;
+                inClass = mark != Mark.CloseBracket;
+            } else if (mark == Mark.Star && next == Mark.Star) {
+                index++;
+                if (Mark.tryFrom(characters.getOrNull(index) ?? "") == Mark.Slash) {
+                    index++;
+                    source = source + "(?:.*/)?";
+                } else {
+                    source = source + ".*";
+                }
+            } else if (mark == Mark.Star) {
+                source = source + "[^/]*";
+            } else if (mark == Mark.Question) {
+                source = source + "[^/]";
+            } else if (mark == Mark.OpenBracket) {
+                inClass = true;
+                source = source + "[";
+            } else if (mark == Mark.OpenBrace) {
+                braces++;
+                source = source + "(?:";
+            } else if (mark == Mark.CloseBrace && braces > 0) {
+                braces--;
+                source = source + ")";
+            } else if (mark == Mark.Comma && braces > 0) {
+                source = source + "|";
+            } else {
+                source = source + Regex.escape(character).replace("~", "\\~");
+            }
+        }
+
+        return Regex.parse(`~^${source}$~u`).ok();
+    }
+}

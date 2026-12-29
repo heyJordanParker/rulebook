@@ -1,0 +1,17 @@
+namespace Rulebook;
+
+internal enum RuleKey : string
+{
+    case Description = "description";
+    case Message = "message";
+    case Fix = "fix";
+    case Files = "files";
+    case Severity = "severity";
+    case Language = "language";
+    case Rule = "rule";
+    case Command = "command";
+    case Regex = "regex";
+    case Finish = "finish";
+    case Valid = "valid";
+    case Invalid = "invalid";
+}

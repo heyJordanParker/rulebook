@@ -1,0 +1,15 @@
+namespace Rulebook;
+
+internal enum Runner : string
+{
+    case Sudo = "sudo";
+    case Env = "env";
+    case Nohup = "nohup";
+    case Time = "time";
+    case Command = "command";
+    case Exec = "exec";
+    case Nice = "nice";
+    case Bash = "bash";
+    case Sh = "sh";
+    case Zsh = "zsh";
+}

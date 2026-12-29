@@ -1,0 +1,24 @@
+namespace Rulebook;
+
+internal struct RuleFile
+{
+    public RuleFile(
+        public Map<RuleKey, string> scalars { get; },
+        public Map<RuleKey, List<string>> lists { get; },
+        public Map<RuleKey, string> blocks { get; },
+        public List<string> unknown { get; },
+    ) {}
+
+    public string text(RuleKey key, string otherwise = "") => this.scalars.get(key) ?? otherwise;
+
+    public List<string> list(RuleKey key)
+    {
+        const listed = this.lists.get(key);
+        if (listed is not null) {
+            return listed;
+        }
+        const one = this.scalars.get(key);
+
+        return one is null ? [] : [one];
+    }
+}

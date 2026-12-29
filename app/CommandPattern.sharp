@@ -1,0 +1,69 @@
+namespace Rulebook;
+
+import Sharp.IO.Path;
+
+internal struct CommandPattern
+{
+    public CommandPattern(
+        public string program { get; },
+        public List<string> words { get; },
+        public List<string> flags { get; },
+        public bool isExcluded { get; },
+    ) {}
+
+    public static CommandPattern? of(string pattern)
+    {
+        const isExcluded = pattern.startsWith("!");
+        const commands = ShellParser.read(pattern.removePrefix("!")).commands;
+        if (commands.count() == 0) {
+            return null;
+        }
+        const argv = commands[0].argv;
+        const [words, flags] = CommandPattern.split(argv.slice(1));
+
+        return new CommandPattern(Path.fileName(argv[0]), words, flags, isExcluded);
+    }
+
+    public bool matches(List<string> argv)
+    {
+        if (argv.count() == 0 || !Path.fileName(argv[0]).equals(this.program)) {
+            return false;
+        }
+        const [words, flags] = CommandPattern.split(argv.slice(1));
+        int next = 0;
+        for (const word of words) {
+            if (next < this.words.count() && word.equals(this.words[next])) {
+                next++;
+            }
+        }
+
+        return next == this.words.count() && this.flags.all((string flag) => flags.contains(flag));
+    }
+
+    private static [List<string>, List<string>] split(List<string> args)
+    {
+        List<string> words = [];
+        List<string> flags = [];
+        bool isAfterEnd = false;
+        for (const arg of args) {
+            if (isAfterEnd || !arg.startsWith("-") || arg.length() == 1) {
+                words.add(arg);
+            } else if (arg.length() == 2 && arg.endsWith("-")) {
+                isAfterEnd = true;
+            } else if (arg.startsWith("--")) {
+                flags.add(arg);
+                const equals = arg.indexOf("=");
+                if (equals is not null) {
+                    flags.add(arg.substring(0, equals));
+                }
+            } else {
+                flags.add(arg);
+                for (const letter of arg.substring(1).characters()) {
+                    flags.add(`-${letter}`);
+                }
+            }
+        }
+
+        return [words, flags];
+    }
+}

@@ -1,0 +1,47 @@
+namespace Tests;
+
+import Rulebook.Shell;
+import Sharp.Testing.Expect;
+import Sharp.Testing.Test;
+
+public class ShellTests
+{
+    [Test]
+    public void splitsCommandsAtEveryOperator()
+    {
+        const shell = Shell.of("cd a && git status | head -5; ls\necho done");
+        Expect.that(shell.commands.map((c) => c.argv[0]) == ["cd", "git", "head", "ls", "echo"]);
+        Expect.that(shell.commands[4].line == 2);
+        Expect.that(shell.isFullyParsed);
+    }
+
+    [Test]
+    public void readsQuotesEscapesAndRedirects()
+    {
+        const shell = Shell.of("git commit -m \"a \\\"b\\\"\" 'c d' > out.txt 2>&1 < in.txt");
+        Expect.that(shell.commands[0].argv == ["git", "commit", "-m", "a \"b\"", "c d"]);
+        Expect.that(shell.writes == ["out.txt"]);
+        Expect.that(shell.reads == ["in.txt"]);
+    }
+
+    [Test]
+    public void unwrapsRunnersAndReadsInnerShells()
+    {
+        const shell = Shell.of("FOO=1 sudo -E env BAR=2 bash -c 'git reset --hard; ls'");
+        Expect.that(shell.commands.map((c) => c.argv[0]) == ["bash", "git", "ls"]);
+        Expect.that(shell.commands[1].argv == ["git", "reset", "--hard"]);
+    }
+
+    [Test]
+    public void readsSubstitutionsAndSkipsHeredocBodies()
+    {
+        const shell = Shell.of("git commit -m \"$(cat <<'EOF'\ngit reset --hard\nEOF\n)\"\nrm $(ls)");
+        Expect.that(shell.commands.map((c) => c.argv[0]) == ["cat", "git", "ls", "rm"]);
+    }
+
+    [Test]
+    public void marksAnUnclosedQuote()
+    {
+        Expect.that(!Shell.of("echo 'open").isFullyParsed);
+    }
+}

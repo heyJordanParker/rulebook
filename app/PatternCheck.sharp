@@ -6,11 +6,13 @@ internal class PatternCheck : Check
 {
     public PatternCheck(
         private string rule,
-        private Regex files,
-        private Regex pattern,
+        private List<Regex> files,
         private string message,
-        private Severity level = Severity.Error,
-        private string summary = "",
+        private string fix,
+        private string summary,
+        private Severity level,
+        private Regex? regex,
+        private List<CommandPattern> commands,
     ) {}
 
     public string id() => this.rule;
@@ -19,18 +21,38 @@ internal class PatternCheck : Check
 
     public Severity severity() => this.level;
 
-    public bool covers(string path) => this.files.matches(path);
+    public bool covers(string path) => this.files.any((Regex glob) => glob.matches(path));
 
-    public List<Finding> check(Target target)
+    public List<Finding> check(Target target) => this.lines(target).map((int line) =>
+        new Finding(target.path, line, this.rule, this.level, this.message, this.fix));
+
+    public bool flags(string example)
+        => this.lines(new Target(TargetKind.Message, this.commands.count() > 0 ? "@command" : "example", example)).count() > 0;
+
+    private List<int> lines(Target target)
     {
-        List<Finding> findings = [];
-        const lines = target.after.split("\n");
-        for (let index = 0; index < lines.count(); index++) {
-            if (this.pattern.matches(lines[index])) {
-                findings.add(new Finding(target.path, index + 1, this.rule, this.level, this.message));
+        const regex = this.regex;
+        if (regex is not null) {
+            List<int> lines = [];
+            const texts = target.after.lines();
+            for (let index = 0; index < texts.count(); index++) {
+                if (regex.matches(texts[index])) {
+                    lines.add(index + 1);
+                }
             }
+
+            return lines;
+        }
+        if (this.commands.count() > 0) {
+            return ShellParser.read(target.after).commands
+                .filter((ShellCommand command) => this.isRefused(command.argv))
+                .map((ShellCommand command) => command.line);
         }
 
-        return findings;
+        return [1];
     }
+
+    private bool isRefused(List<string> argv)
+        => this.commands.any((CommandPattern pattern) => !pattern.isExcluded && pattern.matches(argv))
+            && !this.commands.any((CommandPattern pattern) => pattern.isExcluded && pattern.matches(argv));
 }

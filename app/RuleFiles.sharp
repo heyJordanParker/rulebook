@@ -1,0 +1,90 @@
+namespace Rulebook;
+
+internal static class RuleFiles
+{
+    public static RuleFile read(string text)
+    {
+        Map<RuleKey, string> scalars = [:];
+        Map<RuleKey, List<string>> lists = [:];
+        Map<RuleKey, string> blocks = [:];
+        List<string> unknown = [];
+        const lines = text.lines();
+        let index = 0;
+        while (index < lines.count()) {
+            const line = lines[index];
+            index++;
+            const colon = line.indexOf(":");
+            if (colon is null || line.startsWith(" ") || line.startsWith("#") || line.startsWith("-")) {
+                continue;
+            }
+            const name = line.substring(0, colon).trim();
+            const key = RuleKey.tryFrom(name);
+            if (key is null) {
+                unknown.add(name);
+                continue;
+            }
+            const rest = line.substring(colon + 1).trim();
+            if (rest.startsWith("[")) {
+                lists.set(key, RuleFiles.flowList(rest));
+            } else if (rest.length() > 0) {
+                scalars.set(key, RuleFiles.scalar(rest));
+            } else {
+                List<string> nested = [];
+                while (index < lines.count() && (lines[index].startsWith(" ") || lines[index].trim().length() == 0)) {
+                    nested.add(lines[index]);
+                    index++;
+                }
+                const items = nested.filter((string item) => item.trim().length() > 0);
+                if (items.count() > 0 && items.all((string item) => item.trim().startsWith("- "))) {
+                    lists.set(key, items.map((string item) => RuleFiles.scalar(item.trim().substring(2).trim())));
+                } else {
+                    blocks.set(key, nested.join("\n"));
+                }
+            }
+        }
+
+        return new RuleFile(scalars, lists, blocks, unknown);
+    }
+
+    public static string scalar(string value)
+    {
+        if (value.length() >= 2 && value.startsWith("'") && value.endsWith("'")) {
+            return value.substring(1, value.length() - 1).replace("''", "'");
+        }
+        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+            return value.substring(1, value.length() - 1).replace("\\\"", "\"").replace("\\n", "\n").replace("\\\\", "\\");
+        }
+        const comment = value.indexOf(" #");
+
+        return comment is null ? value : value.substring(0, comment).trim();
+    }
+
+    private static List<string> flowList(string value)
+    {
+        List<string> items = [];
+        let item = "";
+        Mark? quote = null;
+        for (const character of value.trim().removePrefix("[").removeSuffix("]").characters()) {
+            const mark = Mark.tryFrom(character);
+            if (quote is not null) {
+                item = item + character;
+                if (mark == quote) {
+                    quote = null;
+                }
+            } else if (mark == Mark.SingleQuote || mark == Mark.DoubleQuote) {
+                quote = mark;
+                item = item + character;
+            } else if (mark == Mark.Comma) {
+                items.add(RuleFiles.scalar(item.trim()));
+                item = "";
+            } else {
+                item = item + character;
+            }
+        }
+        if (item.trim().length() > 0) {
+            items.add(RuleFiles.scalar(item.trim()));
+        }
+
+        return items;
+    }
+}

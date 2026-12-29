@@ -10,7 +10,7 @@ import Sharp.Testing.Test;
 
 public class CheckCommandTests
 {
-    private const string NO_RESET = "files: ^@command$\npattern: '\\bgit reset\\b'\nmessage: Don't run git reset.\n";
+    private const string NO_RESET = "message: Don't run git reset.\ncommand: ['git reset']\n";
 
     [Test]
     public void refusesACommandARuleFlags()

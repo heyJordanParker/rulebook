@@ -4,43 +4,50 @@ import Sharp.Text.Regex;
 
 internal static class PatternFiles
 {
-    public static PatternCheck? read(string id, string text)
+    public static PatternCheck|string read(string id, string text)
     {
-        let files = "";
-        let pattern = "";
-        let message = id;
-        let description = "";
-        Severity severity = Severity.Error;
-        for (const line of text.split("\n")) {
-            const colon = line.indexOf(":");
-            if (colon is null) {
-                continue;
-            }
-            const value = PatternFiles.unquote(line.substring(colon + 1).trim());
-            const key = PatternKey.tryFrom(line.substring(0, colon).trim());
-            if (key == PatternKey.Files) {
-                files = value;
-            } else if (key == PatternKey.Pattern) {
-                pattern = value;
-            } else if (key == PatternKey.Message) {
-                message = value;
-            } else if (key == PatternKey.Description) {
-                description = value;
-            } else if (key == PatternKey.Severity) {
-                severity = Severity.tryFrom(value) ?? Severity.Error;
+        const file = RuleFiles.read(text);
+        if (file.unknown.count() > 0) {
+            return `${id}: ${file.unknown.join(", ")} is no key of a pattern rule.`;
+        }
+        if (file.blocks.has(RuleKey.Rule)) {
+            return `${id}: an ast-grep rule needs ast-grep, which this build does not run yet.`;
+        }
+        const commands = file.list(RuleKey.Command).map((string pattern) => CommandPattern.of(pattern));
+        if (commands.any((CommandPattern? pattern) => pattern is null)) {
+            return `${id}: a command pattern names no program.`;
+        }
+        const listed = file.list(RuleKey.Files);
+        const globs = (listed.count() == 0 && commands.count() > 0 ? ["@command"] : listed).map((string glob) => Glob.regex(glob));
+        if (globs.count() == 0 || globs.any((Regex? glob) => glob is null)) {
+            return `${id}: files is a glob or a list of globs, such as ['**/*.md'].`;
+        }
+        const source = file.text(RuleKey.Regex);
+        const regex = source.length() == 0 ? null : Regex.parse(`~${source.replace("~", "\\~")}~u`).ok();
+        if (source.length() > 0 && regex is null) {
+            return `${id}: regex is not a regular expression.`;
+        }
+        const check = new PatternCheck(
+            id,
+            globs.map((Regex? glob) => glob ?? Glob.never()),
+            file.text(RuleKey.Message, id),
+            file.text(RuleKey.Fix),
+            file.text(RuleKey.Description),
+            Severity.tryFrom(file.text(RuleKey.Severity, "error")) ?? Severity.Error,
+            regex,
+            commands.map((CommandPattern? pattern) => pattern ?? new CommandPattern("", [], [], true)),
+        );
+        for (const example of file.list(RuleKey.Invalid)) {
+            if (!check.flags(example)) {
+                return `${id}: the invalid example '${example}' passes the rule.`;
             }
         }
-        const filesRegex = PatternFiles.regex(files);
-        const patternRegex = PatternFiles.regex(pattern);
-        if (filesRegex is null || patternRegex is null) {
-            return null;
+        for (const example of file.list(RuleKey.Valid)) {
+            if (check.flags(example)) {
+                return `${id}: the valid example '${example}' breaks the rule.`;
+            }
         }
 
-        return new PatternCheck(id, filesRegex, patternRegex, message, severity, description);
+        return check;
     }
-
-    private static Regex? regex(string pattern) => Regex.parse(`~${pattern.replace("~", "\\~")}~u`).ok();
-
-    private static string unquote(string value) =>
-        value.length() >= 2 && value.startsWith("'") && value.endsWith("'") ? value.substring(1, value.length() - 1) : value;
 }

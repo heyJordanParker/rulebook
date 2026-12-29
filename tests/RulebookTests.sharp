@@ -11,7 +11,7 @@ import Sharp.Testing.Test;
 
 public class RulebookTests
 {
-    private const string NO_RESET = "description: Don't run git reset.\nfiles: ^@command$\npattern: '\\bgit reset\\b'\nmessage: Run git revert.\n";
+    private const string NO_RESET = "description: Don't run git reset.\nmessage: Run git revert.\ncommand: ['git reset', '!git reset --soft']\nvalid:\n  - 'git reset --soft HEAD~1'\ninvalid:\n  - 'sudo git -C sub reset --hard'\n";
 
     [Test]
     public async void evaluatesEachTargetAgainstTheRulesThatCoverIt()

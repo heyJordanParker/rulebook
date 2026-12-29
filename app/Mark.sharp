@@ -1,0 +1,29 @@
+namespace Rulebook;
+
+internal enum Mark : string
+{
+    case SingleQuote = "'";
+    case DoubleQuote = "\"";
+    case Backslash = "\\";
+    case Comma = ",";
+    case Semicolon = ";";
+    case Ampersand = "&";
+    case Pipe = "|";
+    case Open = "(";
+    case Close = ")";
+    case Backtick = "`";
+    case Dollar = "$";
+    case Less = "<";
+    case Greater = ">";
+    case Hash = "#";
+    case Space = " ";
+    case Tab = "\t";
+    case Newline = "\n";
+    case Star = "*";
+    case Question = "?";
+    case OpenBrace = "{";
+    case CloseBrace = "}";
+    case OpenBracket = "[";
+    case CloseBracket = "]";
+    case Slash = "/";
+}

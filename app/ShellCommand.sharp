@@ -1,0 +1,9 @@
+namespace Rulebook;
+
+public struct ShellCommand
+{
+    public ShellCommand(
+        public List<string> argv { get; },
+        public int line { get; },
+    ) {}
+}

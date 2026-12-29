@@ -4,5 +4,6 @@ public struct Result
 {
     public Result(
         public List<Finding> findings { get; },
+        public List<string> failures { get; } = [],
     ) {}
 }

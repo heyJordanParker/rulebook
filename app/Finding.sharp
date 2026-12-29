@@ -8,5 +8,6 @@ public struct Finding
         public string rule { get; },
         public Severity severity { get; },
         public string message { get; },
+        public string fix { get; } = "",
     ) {}
 }

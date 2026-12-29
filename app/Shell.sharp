@@ -1,0 +1,13 @@
+namespace Rulebook;
+
+public struct Shell
+{
+    public Shell(
+        public List<ShellCommand> commands { get; },
+        public List<string> reads { get; },
+        public List<string> writes { get; },
+        public bool isFullyParsed { get; },
+    ) {}
+
+    public static Shell of(string text) => ShellParser.read(text);
+}
