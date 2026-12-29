@@ -1,0 +1,10 @@
+namespace Rulebook;
+
+internal struct Layer
+{
+    public Layer(
+        public string folder { get; },
+        public bool isGlobal { get; },
+        public List<string> files { get; },
+    ) {}
+}

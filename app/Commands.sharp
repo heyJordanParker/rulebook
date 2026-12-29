@@ -2,16 +2,215 @@ namespace Rulebook;
 
 import Sharp.IO.Console;
 import Sharp.IO.Files;
+import Sharp.IO.Path;
+import Sharp.Security.Hash;
 import Sharp.System.Environment;
 import Sharp.System.ExitCode;
+import Sharp.System.Process;
+import Sharp.Text.Regex;
 
 public class Commands
 {
+    private const string CONFIG = "rulebook.config.sharp";
+
     public Commands(
         private Environment environment,
         private Console console,
         private Files files,
+        private Process process,
     ) {}
 
-    public ExitCode main() => new Cli(this.environment, this.console, this.files, []).run();
+    public async ExitCode main()
+    {
+        const root = this.environment.variable("RULEBOOK_ROOT") ?? this.environment.currentDirectory();
+        const layers = await this.layersOf(root);
+        if (layers.count() == 0) {
+            this.console.writeError(`rulebook found no ${Commands.CONFIG} in ${root} or ~/.config/rulebook.\n`);
+
+            return new ExitCode(2);
+        }
+        const library = this.environment.currentDirectory();
+        const sources = await this.sourcesOf(library);
+        const cache = Path.join(this.home(), ".cache/rulebook", await this.hashOf(layers, sources));
+        if (!await this.files.exists(Path.join(cache, "run/.sharp/autoload.php"))) {
+            const built = await this.build(cache, layers, sources, root);
+            if (built is string) {
+                this.console.writeError(`rulebook could not compile its configs:\n${built}\n`);
+
+                return new ExitCode(2);
+            }
+        }
+
+        return await this.run(cache);
+    }
+
+    private async List<Layer> layersOf(string root)
+    {
+        List<Layer> layers = [];
+        const global = Path.join(this.home(), ".config/rulebook");
+        if (await this.files.exists(Path.join(global, Commands.CONFIG))) {
+            layers.add(new Layer(global, true, await this.layerFiles(global)));
+        }
+        List<string> folders = [root];
+        const path = this.argument("--stdin-file-path=");
+        if (path is not null && !path.startsWith("@")) {
+            let folder = Path.directory(Path.join(root, path));
+            List<string> nested = [];
+            while (folder.startsWith(`${root}/`)) {
+                nested.add(folder);
+                folder = Path.directory(folder);
+            }
+            folders = [...folders, ...nested.reversed()];
+        }
+        for (const folder of folders) {
+            if (await this.files.exists(Path.join(folder, Commands.CONFIG))) {
+                layers.add(new Layer(folder, false, await this.layerFiles(folder)));
+            }
+        }
+
+        return layers;
+    }
+
+    private async List<string> layerFiles(string folder)
+    {
+        List<string> files = [Path.join(folder, Commands.CONFIG)];
+        List<string> none = [];
+        for (const path of await this.files.walk(Path.join(folder, "rules")) ?? none) {
+            if (path.endsWith(".sharp")) {
+                files.add(path);
+            }
+        }
+
+        return files;
+    }
+
+    private async List<string> sourcesOf(string library)
+    {
+        List<string> sources = [Path.join(library, "sharp.toml")];
+        List<string> none = [];
+        for (const path of await this.files.walk(Path.join(library, "app")) ?? none) {
+            if (path.endsWith(".sharp")) {
+                sources.add(path);
+            }
+        }
+
+        return sources;
+    }
+
+    private async string hashOf(List<Layer> layers, List<string> sources)
+    {
+        let text = "";
+        for (const path of [...sources, ...layers.flatMap((Layer layer) => layer.files)]) {
+            text = `${text}${path}\n${await this.files.read(path) ?? ""}\n`;
+        }
+
+        return Hash.sha256(text.toBytes()).substring(0, 16);
+    }
+
+    private async string? build(string cache, List<Layer> layers, List<string> sources, string root)
+    {
+        const library = Path.directory(sources[0]);
+        for (const source of sources) {
+            await this.write(Path.join(cache, "library", source.substring(library.length() + 1)), await this.files.read(source) ?? "");
+        }
+        await this.write(Path.join(cache, "sharp.toml"), "[workspace]\nname = \"rulebook-run\"\nmembers = [\"run\"]\n");
+        await this.write(Path.join(cache, "run/sharp.toml"), [
+            "[workspace]",
+            "name = \"rulebook/run\"",
+            "version = \"0.1.0\"",
+            "namespace = \"RulebookRun\"",
+            "root = \"..\"",
+            "library = true",
+            "",
+            "[dependencies]",
+            `"heyjordanparker/rulebook" = { path = "${Path.join(cache, "library")}" }`,
+            "",
+        ].join("\n"));
+        List<string> configs = [];
+        List<string> imports = [];
+        const declaration = Regex.parse("~^namespace [A-Za-z0-9_.]+;~m").ok();
+        for (let index = 0; index < layers.count(); index++) {
+            const layer = layers[index];
+            for (const file of layer.files) {
+                const text = await this.files.read(file) ?? "";
+                const renamed = declaration is null ? text : declaration.replace(`namespace RulebookRun.Layer${index};`, text);
+                const name = file.endsWith(`/${Commands.CONFIG}`) ? "RulebookConfig.sharp" : Path.fileName(file);
+                await this.write(Path.join(cache, `run/app/Layer${index}`, name), renamed);
+            }
+            const place = layer.isGlobal ? "everywhere" : "at";
+            imports.add(`import RulebookRun.Layer${index}.RulebookConfig as Layer${index}Config;`);
+            configs.add(`            Layer${index}Config.config().${place}(${Commands.quoted(layer.folder)}),`);
+        }
+        await this.write(Path.join(cache, "run/app/Commands.sharp"), [
+            "namespace RulebookRun;",
+            "",
+            "import Rulebook.Cli;",
+            "import Sharp.IO.Console;",
+            "import Sharp.IO.Files;",
+            "import Sharp.System.Environment;",
+            "import Sharp.System.ExitCode;",
+            ...imports,
+            "",
+            "public class Commands",
+            "{",
+            "    public Commands(",
+            "        private Environment environment,",
+            "        private Console console,",
+            "        private Files files,",
+            "    ) {}",
+            "",
+            "    public ExitCode main() => new Cli(this.environment, this.console, this.files, [",
+            ...configs,
+            "        ]).run();",
+            "}",
+            "",
+        ].join("\n"));
+        const result = await this.process.run("/bin/sh", ["-c", "cd \"$1\" && sharp restore >/dev/null && cd run && sharp build", "sh", cache]);
+
+        return result.successful ? null : `${result.output}${result.errorOutput}`;
+    }
+
+    private async ExitCode run(string cache)
+    {
+        const child = this.process.start("/bin/sh", [
+            "-c",
+            "cd \"$1/run\" && shift && exec sharp run --no-build app/Commands.sharp \"$@\"",
+            "sh",
+            cache,
+            ...this.environment.arguments().slice(1),
+        ]);
+        if (this.argument("--stdin-file-path=") is not null) {
+            let line = this.console.readLine();
+            while (line is not null) {
+                await child.writeInput(`${line}\n`);
+                line = this.console.readLine();
+            }
+        }
+        const output = await child.readOutput();
+        const errors = await child.readError();
+        const code = await child.wait();
+        this.console.write(output);
+        if (errors.length() > 0) {
+            this.console.writeError(errors);
+        }
+
+        return new ExitCode(code);
+    }
+
+    private async void write(string path, string text)
+    {
+        await this.files.createDirectory(Path.directory(path));
+        await this.files.write(path, text);
+    }
+
+    private string? argument(string prefix)
+    {
+        const found = this.environment.arguments().firstOrNull((string argument) => argument.startsWith(prefix));
+
+        return found is null ? null : found.substring(prefix.length());
+    }
+
+    private string home() => this.environment.variable("HOME") ?? "/tmp";
+
+    private static string quoted(string text) => `"${text.replace("\\", "\\\\").replace("\"", "\\\"")}"`;
 }
