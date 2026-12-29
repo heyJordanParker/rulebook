@@ -6,5 +6,5 @@ public interface Check
     string description();
     Severity severity();
     bool covers(string path);
-    List<Finding> check(Target target);
+    async List<Finding> check(Target target) uses Process;
 }

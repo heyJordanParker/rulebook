@@ -6,9 +6,30 @@ internal static class Glob
 {
     public static Regex never() => Regex.parse("~(?!)~").ok() ?? Glob.never();
 
-    public static Regex? regex(string glob)
+    private static int closing(List<string> characters, int open)
     {
-        string source = glob.startsWith("@") ? "" : "(?!@)";
+        int depth = 0;
+        for (let at = open; at < characters.count(); at++) {
+            const mark = Mark.tryFrom(characters[at]);
+            if (mark == Mark.Open) {
+                depth++;
+            } else if (mark == Mark.Close) {
+                depth--;
+                if (depth == 0) {
+                    return at;
+                }
+            }
+        }
+
+        return characters.count();
+    }
+
+    public static Regex? regex(string glob)
+        => Regex.parse(`~^${glob.startsWith("@") ? "" : "(?!@)"}${Glob.source(glob)}$~u`).ok();
+
+    private static string source(string glob)
+    {
+        string source = "";
         int braces = 0;
         bool inClass = false;
         const characters = glob.characters();
@@ -21,6 +42,12 @@ internal static class Glob
             if (inClass) {
                 source = source + character;
                 inClass = mark != Mark.CloseBracket;
+            } else if (mark == Mark.Bang && next == Mark.Open && braces == 0) {
+                const close = Glob.closing(characters, index);
+                const inner = characters.slice(index + 1, close).join("").split("|")
+                    .map((string part) => Glob.source(part));
+                source = source + `(?!(?:${inner.join("|")})$).*?`;
+                index = close + 1;
             } else if (mark == Mark.Star && next == Mark.Star) {
                 index++;
                 if (Mark.tryFrom(characters.getOrNull(index) ?? "") == Mark.Slash) {
@@ -49,6 +76,6 @@ internal static class Glob
             }
         }
 
-        return Regex.parse(`~^${source}$~u`).ok();
+        return source;
     }
 }

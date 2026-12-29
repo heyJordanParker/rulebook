@@ -2,6 +2,7 @@ namespace Rulebook;
 
 import Sharp.IO.Files;
 import Sharp.IO.Path;
+import Sharp.System.Process;
 
 public class Rulebook
 {
@@ -9,6 +10,7 @@ public class Rulebook
 
     public Rulebook(
         private Files files,
+        private Process process,
         private List<Config> configs = [],
     ) {}
 
@@ -20,11 +22,14 @@ public class Rulebook
             const [rules, broken] = await this.rulesOf(request.root, target.path);
             failures = [...failures, ...broken.filter((string failure) => !failures.contains(failure))];
             const path = Rulebook.relative(request.root, target.path);
+            for (const finding of await this.ruleFileFindings(target, path)) {
+                findings.add(finding);
+            }
             for (const rule of rules) {
                 if (!rule.isOnFor(request.roles) || !rule.check.covers(path)) {
                     continue;
                 }
-                for (const finding of rule.check.check(new Target(target.kind, path, target.after, target.before))) {
+                for (const finding of await rule.check.check(new Target(target.kind, path, target.after, target.before))) {
                     findings.add(new Finding(finding.path, finding.line, finding.rule, rule.severity, finding.message, finding.fix));
                 }
             }
@@ -86,6 +91,18 @@ public class Rulebook
         return [listed, failures];
     }
 
+    private async List<Finding> ruleFileFindings(Target target, string path)
+    {
+        if (!target.path.endsWith(".yml") || !this.configs.any((Config config) => config.plugins.any((Plugin plugin) =>
+            target.path.startsWith(`${(plugin.folder.startsWith("/") ? plugin.folder : Path.join(config.folder, plugin.folder)).removeSuffix("/")}/`)))) {
+            return [];
+        }
+        const check = PatternFiles.read(Path.fileNameWithoutExtension(path), target.after, this.process);
+        const broken = check is PatternCheck ? await check.brokenExamples() : [check];
+
+        return broken.map((string problem) => new Finding(path, 1, "rulebook/rule-files", Severity.Error, problem));
+    }
+
     private static List<Config> flattened(List<Config> configs)
     {
         List<Config> flat = [];
@@ -113,7 +130,7 @@ public class Rulebook
             }
             const text = await this.files.read(path);
             const id = `${plugin.name}/${Rulebook.relative(root, path).removeSuffix(".yml")}`;
-            const check = text is null ? `${id}: the file could not be read.` : PatternFiles.read(id, text);
+            const check = text is null ? `${id}: the file could not be read.` : PatternFiles.read(id, text, this.process);
             if (check is PatternCheck) {
                 checks.set(id, check);
             } else {

@@ -10,6 +10,7 @@ import Rulebook.Target;
 import Rulebook.TargetKind;
 import Sharp.Testing.Expect;
 import Sharp.Testing.FakeFiles;
+import Sharp.Testing.FakeProcess;
 import Sharp.Testing.Test;
 
 public class RulebookTests
@@ -48,7 +49,7 @@ public class RulebookTests
             ["/p/rules/no-todo.yml": todo, "/home/rules/no-todo.yml": todo],
             ["/p", "/p/rules", "/p/docs", "/home", "/home/rules"],
         );
-        const rulebook = new Rulebook(files, [
+        const rulebook = new Rulebook(files, new FakeProcess(), [
             new Config(plugins: [new Plugin("p", "rules")]).at("/p"),
             new Config(plugins: [new Plugin("global", "rules")]).everywhere("/home"),
             new Config(rules: [new Setting("p/no-todo", Severity.Off), new Setting("global/no-todo", Severity.Warning)]).at("/p/docs"),
@@ -68,7 +69,7 @@ public class RulebookTests
     public async void turnsARuleOnOnlyForItsRoles()
     {
         const files = new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]);
-        const rulebook = new Rulebook(files, [
+        const rulebook = new Rulebook(files, new FakeProcess(), [
             new Config(plugins: [new Plugin("p", "rules")], rules: [new Setting("p/no-reset", Severity.Error, ["builder"])]).at("/p"),
         ]);
         const command = [new Target(TargetKind.Message, "@command", "git reset --hard")];
@@ -78,17 +79,34 @@ public class RulebookTests
     }
 
     [Test]
-    public async void reportsARuleWhoseExampleFails()
+    public async void refusesARuleFileWhoseExampleFails()
     {
-        const files = new FakeFiles(["/p/rules/bad.yml": "message: x\ncommand: ['git reset']\ninvalid:\n  - 'git status'\n"], ["/p", "/p/rules"]);
-        const result = await new Rulebook(files, [new Config(plugins: [new Plugin("p", "rules")]).at("/p")])
-            .evaluate(new Request("/p", [new Target(TargetKind.Message, "@command", "ls")]));
-        Expect.that(result.failures == ["p/bad: the invalid example 'git status' passes the rule."]);
+        const rule = "message: x\ncommand: ['git reset']\ninvalid:\n  - 'git status'\nvalid:\n  - 'git reset'\n";
+        const result = await RulebookTests.rulebook().evaluate(new Request("/p", [new Target(TargetKind.Edit, "/p/rules/bad.yml", rule)]));
+        Expect.that(result.findings.map((f) => `${f.rule} ${f.message}`) == [
+            "rulebook/rule-files the invalid example 'git status' passes the rule.",
+            "rulebook/rule-files the valid example 'git reset' breaks the rule.",
+        ]);
+    }
+
+    [Test]
+    public async void skipsAFileInANegatedGroup()
+    {
+        const rule = "message: Use storage.\nfiles: ['!(src/storage/**|db/migrate/**)*.ts']\nregex: 'bun:sqlite'\n";
+        const files = new FakeFiles(["/p/rules/storage.yml": rule], ["/p", "/p/rules"]);
+        const result = await new Rulebook(files, new FakeProcess(), [new Config(plugins: [new Plugin("p", "rules")]).at("/p")])
+            .evaluate(new Request("/p", [
+                new Target(TargetKind.Edit, "/p/src/api/a.ts", "import 'bun:sqlite'"),
+                new Target(TargetKind.Edit, "/p/src/storage/db.ts", "import 'bun:sqlite'"),
+                new Target(TargetKind.Edit, "/p/a.ts", "import 'bun:sqlite'"),
+            ]));
+        Expect.that(result.findings.map((f) => f.path) == ["src/api/a.ts", "a.ts"]);
     }
 
     private static Rulebook rulebook()
         => new Rulebook(
             new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),
+            new FakeProcess(),
             [new Config(plugins: [new Plugin("p", "rules")]).at("/p")],
         );
 }

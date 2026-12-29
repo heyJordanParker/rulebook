@@ -1,5 +1,6 @@
 namespace Rulebook;
 
+import Sharp.System.Process;
 import Sharp.Text.Regex;
 
 internal class PatternCheck : Check
@@ -13,6 +14,10 @@ internal class PatternCheck : Check
         private Severity level,
         private Regex? regex,
         private List<CommandPattern> commands,
+        private string ast,
+        private Process process,
+        private List<string> valid,
+        private List<string> invalid,
     ) {}
 
     public string id() => this.rule;
@@ -23,14 +28,34 @@ internal class PatternCheck : Check
 
     public bool covers(string path) => this.files.any((Regex glob) => glob.matches(path));
 
-    public List<Finding> check(Target target) => this.lines(target).map((int line) =>
+    public async List<Finding> check(Target target) => (await this.lines(target)).map((int line) =>
         new Finding(target.path, line, this.rule, this.level, this.message, this.fix));
 
-    public bool flags(string example)
-        => this.lines(new Target(TargetKind.Message, this.commands.count() > 0 ? "@command" : "example", example)).count() > 0;
-
-    private List<int> lines(Target target)
+    public async List<string> brokenExamples()
     {
+        List<string> broken = [];
+        for (const example of this.invalid) {
+            if (!await this.flags(example)) {
+                broken.add(`the invalid example '${example}' passes the rule.`);
+            }
+        }
+        for (const example of this.valid) {
+            if (await this.flags(example)) {
+                broken.add(`the valid example '${example}' breaks the rule.`);
+            }
+        }
+
+        return broken;
+    }
+
+    private async bool flags(string example)
+        => (await this.lines(new Target(TargetKind.Message, this.commands.count() > 0 ? "@command" : "example", example))).count() > 0;
+
+    private async List<int> lines(Target target)
+    {
+        if (this.ast.length() > 0) {
+            return await this.astLines(target.after);
+        }
         const regex = this.regex;
         if (regex is not null) {
             List<int> lines = [];
@@ -50,6 +75,25 @@ internal class PatternCheck : Check
         }
 
         return [1];
+    }
+
+    private async List<int> astLines(string text)
+    {
+        const child = this.process.start("ast-grep", ["scan", "--inline-rules", this.ast, "--stdin", "--report-style", "short"]);
+        await child.writeInput(text);
+        const output = await child.readOutput();
+        await child.wait();
+        const location = Regex.parse("~^STDIN:(\\d+):~").ok();
+        List<int> lines = [];
+        for (const line of output.lines()) {
+            const found = location is null ? null : location.match(line);
+            const number = found is null ? null : found.get(1);
+            if (number is not null) {
+                lines.add(Int.parse(number).ok() ?? 1);
+            }
+        }
+
+        return lines;
     }
 
     private bool isRefused(List<string> argv)

@@ -26,4 +26,5 @@ internal enum Mark : string
     case OpenBracket = "[";
     case CloseBracket = "]";
     case Slash = "/";
+    case Bang = "!";
 }

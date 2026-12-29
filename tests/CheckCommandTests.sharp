@@ -8,6 +8,7 @@ import Sharp.Testing.Expect;
 import Sharp.Testing.FakeConsole;
 import Sharp.Testing.FakeEnvironment;
 import Sharp.Testing.FakeFiles;
+import Sharp.Testing.FakeProcess;
 import Sharp.Testing.Test;
 
 public class CheckCommandTests
@@ -39,6 +40,6 @@ public class CheckCommandTests
         const environment = new FakeEnvironment(["rulebook", "check", `--command=${command}`], directory: "/p");
         const files = new FakeFiles(["/p/rules/no-reset.yml": CheckCommandTests.NO_RESET], ["/p", "/p/rules"]);
 
-        return new Cli(environment, console, files, [new Config(plugins: [new Plugin("p", "rules")]).at("/p")]).run();
+        return new Cli(environment, console, files, new FakeProcess(), [new Config(plugins: [new Plugin("p", "rules")]).at("/p")]).run();
     }
 }

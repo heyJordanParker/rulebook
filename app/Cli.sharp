@@ -6,6 +6,7 @@ import Sharp.IO.Path;
 import Sharp.System.Commands as CommandLine;
 import Sharp.System.Environment;
 import Sharp.System.ExitCode;
+import Sharp.System.Process;
 
 public class Cli
 {
@@ -13,6 +14,7 @@ public class Cli
         private Environment environment,
         private Console console,
         private Files files,
+        private Process process,
         private List<Config> configs,
     ) {}
 
@@ -33,7 +35,7 @@ public class Cli
             const before = path.startsWith("@") ? null : await this.files.read(path);
             targets.add(new Target(before is null ? TargetKind.Add : TargetKind.Edit, path, this.input(), before ?? ""));
         }
-        const result = await new Rulebook(this.files, this.configs).evaluate(new Request(root, targets));
+        const result = await new Rulebook(this.files, this.process, this.configs).evaluate(new Request(root, targets));
         for (const failure of result.failures) {
             this.console.writeError(`rulebook could not run ${failure}\n`);
         }
