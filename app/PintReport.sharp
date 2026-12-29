@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+internal struct PintReport
+{
+    public PintReport(
+        public List<PintFile> files { get; } = [],
+    ) {}
+}

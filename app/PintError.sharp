@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+internal struct PintError
+{
+    public PintError(
+        public string message { get; },
+    ) {}
+}

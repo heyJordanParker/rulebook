@@ -1,0 +1,73 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+
+internal class Pint : Linter
+{
+    // Pint reads files, so the pending text goes into a copy of its path in a temporary folder.
+    // The report prints first, then Pint's own line without the error text it adds after it.
+    private const string SCRIPT = "pint=$PWD/vendor/bin/pint; [ -x \"$pint\" ] || pint=pint; "
+        + "config=; [ -f pint.json ] && config=\"--config=$PWD/pint.json\"; "
+        + "pint=$(command -v \"$pint\") || exit 3; "
+        + "t=$(mktemp -d \"${TMPDIR:-/tmp}/rulebook-pint.XXXXXX\") || exit 3; "
+        + "mkdir -p \"$t/project/$(dirname \"$1\")\" && cat > \"$t/project/$1\" && "
+        + "(cd \"$t/project\" && \"$pint\" --test -v --format agent --output-to-file \"$t/report.json\" --output-format json $config --cache-file \"$t/cache\" > \"$t/out\" 2> \"$t/err\"); "
+        + "code=$?; cat \"$t/report.json\" 2>/dev/null; printf '\\n'; sed 's/}  *ERROR .*$/}/' \"$t/out\" | head -1; cat \"$t/err\" >&2; rm -rf \"$t\"; exit $code";
+
+    public Pint(
+        private LinterProgram program,
+    ) {}
+
+    public string name() => "pint";
+
+    public bool covers(string path, string text) => path.endsWith(".php");
+
+    public async List<Finding>|string lint(string root, string path, string text)
+    {
+        const [code, output, errors] = await this.program.run(root, "/bin/sh", ["-c", Pint.SCRIPT, "sh", path], text);
+        const lines = [...output.split("\n"), "", ""];
+        const report = lines[0];
+        const printed = lines[1];
+        const parsed = Json.parse<PintReport>(report).ok();
+        const out = Json.parse<PintOutput>(printed).ok();
+        if (parsed is null || out is null || code > 1) {
+            return `pint exited ${code}: ${errors.trim()}`;
+        }
+
+        return [
+            ...parsed.files.flatMap((PintFile file) => file.appliedFixers.map((string fixer) => new Finding(
+                path,
+                Pint.firstChangedLine(file.diff),
+                `pint/${fixer}`,
+                Severity.Error,
+                `The file breaks Pint's ${fixer}, and Pint's first change is on this line. Run pint on the file to fix it.`,
+            ))),
+            ...out.errors.map((PintError error) => new Finding(path, Pint.lineOf(error.message), "pint/error", Severity.Error, error.message)),
+        ];
+    }
+
+    private static int firstChangedLine(string diff)
+    {
+        const rows = diff.split("\n");
+        const hunk = rows.indexOfFirst((string row) => row.startsWith("@@ "));
+        if (hunk is null) {
+            return 1;
+        }
+        let line = Int.parse(rows[hunk].removePrefix("@@ -").split(",")[0].split(" ")[0]).ok() ?? 1;
+        for (const row of rows.slice(hunk + 1, rows.count())) {
+            if (row.startsWith("-") || row.startsWith("+")) {
+                break;
+            }
+            line = line + 1;
+        }
+
+        return line < 1 ? 1 : line;
+    }
+
+    private static int lineOf(string message)
+    {
+        const at = message.lastIndexOf("on line ");
+
+        return at is null ? 1 : Int.parse(message.substring(at + 8).removeSuffix(".")).ok() ?? 1;
+    }
+}

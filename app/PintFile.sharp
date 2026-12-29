@@ -1,0 +1,9 @@
+namespace Rulebook;
+
+internal struct PintFile
+{
+    public PintFile(
+        public List<string> appliedFixers { get; },
+        public string diff { get; },
+    ) {}
+}

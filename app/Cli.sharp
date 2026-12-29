@@ -33,7 +33,7 @@ public class Cli
         if (options.stdinFilePath.length() > 0) {
             const path = options.stdinFilePath.startsWith("@") ? options.stdinFilePath : Path.join(root, options.stdinFilePath);
             const before = path.startsWith("@") ? null : await this.files.read(path);
-            targets.add(new Target(before is null ? TargetKind.Add : TargetKind.Edit, path, this.input(), before ?? ""));
+            targets.add(new Target(before is null ? TargetKind.Add : TargetKind.Edit, path, await this.input(), before ?? ""));
         }
         const result = await new Rulebook(this.files, this.process, this.configs).evaluate(new Request(root, targets));
         for (const failure of result.failures) {
@@ -59,16 +59,12 @@ public class Cli
         return errors.count() > 0 ? ExitCode.failure : result.failures.count() > 0 ? new ExitCode(2) : ExitCode.success;
     }
 
-    private string input()
+    // bin/rulebook writes stdin to this file, because Console.readLine drops each line's end.
+    private async string input()
     {
-        List<string> lines = [];
-        let line = this.console.readLine();
-        while (line is not null) {
-            lines.add(line);
-            line = this.console.readLine();
-        }
+        const file = this.environment.variable("RULEBOOK_STDIN");
 
-        return lines.join("\n");
+        return file is null ? "" : await this.files.read(file) ?? "";
     }
 
     private string root() => this.environment.variable("RULEBOOK_ROOT") ?? this.environment.currentDirectory();

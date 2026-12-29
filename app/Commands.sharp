@@ -181,13 +181,6 @@ public class Commands
             cache,
             ...this.environment.arguments().slice(1),
         ]);
-        if (this.argument("--stdin-file-path=") is not null) {
-            let line = this.console.readLine();
-            while (line is not null) {
-                await child.writeInput(`${line}\n`);
-                line = this.console.readLine();
-            }
-        }
         const output = await child.readOutput();
         const errors = await child.readError();
         const code = await child.wait();

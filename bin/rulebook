@@ -1,3 +1,14 @@
 #!/bin/sh
+# PHP# reads a file whole and stdin only by line, so a text to check goes to a file first, its last newline included.
 root=$PWD
-cd "$(dirname "$0")/.." && RULEBOOK_ROOT=$root exec sharp run --no-build app/Commands.sharp "$@"
+for argument in "$@"; do
+  case $argument in
+    --stdin-file-path=*)
+      RULEBOOK_STDIN=$(mktemp "${TMPDIR:-/tmp}/rulebook-stdin.XXXXXX") || exit 2
+      export RULEBOOK_STDIN
+      trap 'rm -f "$RULEBOOK_STDIN"' EXIT
+      cat > "$RULEBOOK_STDIN"
+      ;;
+  esac
+done
+cd "$(dirname "$0")/.." && RULEBOOK_ROOT=$root sharp run --no-build app/Commands.sharp "$@"
