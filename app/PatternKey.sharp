@@ -1,0 +1,9 @@
+namespace Rulebook;
+
+internal enum PatternKey : string
+{
+    case Files = "files";
+    case Pattern = "pattern";
+    case Message = "message";
+    case Severity = "severity";
+}

@@ -1,0 +1,43 @@
+namespace Rulebook;
+
+import Sharp.Text.Regex;
+
+internal static class PatternFiles
+{
+    public static PatternCheck? read(string id, string text)
+    {
+        let files = "";
+        let pattern = "";
+        let message = id;
+        Severity severity = Severity.Error;
+        for (const line of text.split("\n")) {
+            const colon = line.indexOf(":");
+            if (colon is null) {
+                continue;
+            }
+            const value = PatternFiles.unquote(line.substring(colon + 1).trim());
+            const key = PatternKey.tryFrom(line.substring(0, colon).trim());
+            if (key == PatternKey.Files) {
+                files = value;
+            } else if (key == PatternKey.Pattern) {
+                pattern = value;
+            } else if (key == PatternKey.Message) {
+                message = value;
+            } else if (key == PatternKey.Severity) {
+                severity = Severity.tryFrom(value) ?? Severity.Error;
+            }
+        }
+        const filesRegex = PatternFiles.regex(files);
+        const patternRegex = PatternFiles.regex(pattern);
+        if (filesRegex is null || patternRegex is null) {
+            return null;
+        }
+
+        return new PatternCheck(id, filesRegex, patternRegex, message, severity);
+    }
+
+    private static Regex? regex(string pattern) => Regex.parse(`~${pattern.replace("~", "\\~")}~u`).ok();
+
+    private static string unquote(string value) =>
+        value.length() >= 2 && value.startsWith("'") && value.endsWith("'") ? value.substring(1, value.length() - 1) : value;
+}

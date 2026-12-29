@@ -1,0 +1,6 @@
+[workspace]
+name = "heyjordanparker/rulebook"
+version = "0.1.0"
+namespace = "Rulebook"
+
+[dependencies]

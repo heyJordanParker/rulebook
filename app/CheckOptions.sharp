@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+internal struct CheckOptions
+{
+    public CheckOptions(
+        public string command { get; } = "",
+    ) {}
+}

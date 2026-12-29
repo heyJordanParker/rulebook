@@ -1,0 +1,9 @@
+namespace Rulebook;
+
+internal struct Target
+{
+    public Target(
+        public string path { get; },
+        public string after { get; },
+    ) {}
+}

@@ -1,0 +1,7 @@
+namespace Rulebook;
+
+internal enum Severity : string
+{
+    case Error = "error";
+    case Warning = "warning";
+}

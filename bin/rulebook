@@ -1,0 +1,3 @@
+#!/bin/sh
+root=$PWD
+cd "$(dirname "$0")/.." && RULEBOOK_ROOT=$root exec sharp run --no-build app/Commands.sharp "$@"

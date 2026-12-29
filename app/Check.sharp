@@ -1,0 +1,6 @@
+namespace Rulebook;
+
+internal interface Check
+{
+    List<Finding> check(Target target);
+}

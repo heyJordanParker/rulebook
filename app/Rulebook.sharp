@@ -1,0 +1,22 @@
+namespace Rulebook;
+
+internal class Rulebook
+{
+    public Rulebook(
+        private List<Check> checks,
+    ) {}
+
+    public List<Finding> evaluate(List<Target> targets)
+    {
+        List<Finding> findings = [];
+        for (const target of targets) {
+            for (const check of this.checks) {
+                for (const finding of check.check(target)) {
+                    findings.add(finding);
+                }
+            }
+        }
+
+        return findings;
+    }
+}

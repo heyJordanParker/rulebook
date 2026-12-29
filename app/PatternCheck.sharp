@@ -1,0 +1,30 @@
+namespace Rulebook;
+
+import Sharp.Text.Regex;
+
+internal class PatternCheck : Check
+{
+    public PatternCheck(
+        private string rule,
+        private Regex files,
+        private Regex pattern,
+        private string message,
+        private Severity severity = Severity.Error,
+    ) {}
+
+    public List<Finding> check(Target target)
+    {
+        List<Finding> findings = [];
+        if (!this.files.matches(target.path)) {
+            return findings;
+        }
+        const lines = target.after.split("\n");
+        for (let index = 0; index < lines.count(); index++) {
+            if (this.pattern.matches(lines[index])) {
+                findings.add(new Finding(target.path, index + 1, this.rule, this.severity, this.message));
+            }
+        }
+
+        return findings;
+    }
+}

@@ -27,8 +27,8 @@ Verified failures on `0.22.0` (`6057fc4`):
 ## Solution
 
 Replace the Rust CLI, Bun server, hand-rolled profiler, LLM runners, harness-specific hook logic, and `cmod` mod with one **100% deterministic, offline, harness-agnostic, zero-credential PHP# package** (`rulebook/`):
-- **In-process PHP# library (`lib/`):** imported directly by Infinity (also a PHP# app) inside each worktree's sandboxed worker — zero subprocess spawn, zero IPC, zero shared daemon.
-- **Thin native PHP# CLI (`bin/rulebook`):** loads one pre-compiled rule library per checkout (PHP# Decision 109) for standalone adapters, Board post checks (`@board/...`), git pre-commit, pre-release gates, and CI.
+- **In-process PHP# library (`app/`):** imported directly by Infinity (also a PHP# app) inside each worktree's sandboxed worker — zero subprocess spawn, zero IPC, zero shared daemon.
+- **Thin native PHP# CLI (`app/Commands.sharp`):** compiles a checkout's config and `.sharp` rules once into PHP#'s cache keyed by hash (like `sharp run`) for standalone adapters, Board post checks (`@board/...`), git pre-commit, pre-release gates, and CI.
 - **Check composition (`Check`):** compiled check mechanisms (`PatternCheck`, `SharpRuleCheck`, `LinterCheck`) composed via PHP# DI (`module { singleton List<Check> }`), separated from folder-discovered policy rules.
 - **Linters as rules:** external project linters (`sharp`, `bun`, `mago`, `ruff`, `stylelint`, `selene`, `shellcheck`, `pint`) live as rules inside `BuiltinPlugin` (like ESLint + Prettier).
 - **Idle-computer timing & strict limits:** first-party PHP# `Sharp.Diagnostics` (`Activity`, `#th_lcg5wjx3idae`) measures `all cores`, `slowest core`, `waits`, and `time` (`slowest core + waits`) with optional strictly enforced `limit`s.
@@ -64,14 +64,15 @@ Configs merge in three layers (later layers override earlier ones per rule ID):
 
 ```text
 rulebook/
-├── lib/                             # pure in-process PHP# library (imported by Infinity)
+├── app/                             # PHP# library + CLI (PHP# compiles app/ and tests/)
 │   ├── Rulebook.sharp               # Rulebook(List<Check>) evaluator
+│   ├── Commands.sharp               # thin native PHP# CLI entry points
 │   ├── Checks/                      # Go analysis mechanisms composed via PHP# DI
-│   │   ├── PatternCheck.sharp       # .yml AST (incl. PHP#), command, regex & finish
-│   │   ├── SharpRuleCheck.sharp     # .sharp rule classes
+│   │   ├── PatternCheck.sharp       # .yml AST (via ast-grep when covered), Shell AST, regex & finish
+│   │   ├── SharpRuleCheck.sharp     # .sharp rule classes (compiled once per hash into PHP# cache)
 │   │   └── LinterCheck.sharp        # external linters registered as rules in BuiltinPlugin
 │   └── BuiltinPlugin/               # prompt rules, self-audit rules & built-in linter rules
-└── bin/rulebook                     # thin native PHP# CLI (loads pre-compiled rule library)
+└── tests/                           # PHP# test suite (`sharp test`)
 ```
 
 ### In-Process Library API
@@ -218,6 +219,7 @@ error: sharp/require-rustfmt was ended at its limit of 1.0s (1.0s of work, 0.0s 
 
 ## Revisions
 
+4. Aligned paths and mechanisms with PHP# 0.24.255 (`app/` + `app/Commands.sharp`, hash-keyed compilation of checkout `.sharp` rules into PHP# cache, `ast-grep` invoked only when a `.yml` AST rule covers the target file, and `Sharp.Diagnostics` wired once `#th_lcg5wjx3idae` lands).
 3. Added sliced Plan, Verification, and Done when backed by local machine audit (7 configs, 189 `.ts` rules, 22 `.yml` rules).
 2. Folded in approved additions (`kind: read`, `rulebook try`, `rulebook inspect [id]`, `--format github|sarif`, `.rulebook/baseline.json` with `--prune`, `Shell` AST on `@command` with OS sandbox for subprocess security, `finish.before` + conservative piped/masked test output verification, bounded refusal payloads). Made core harness-agnostic (`AGENTS.md` / `SKILL.md` + `@file` imports, zero Antigravity/Claude hardcoding), specified the 3-layer config cascade and opt-in model, and scoped `rulebook/guard` by `roles`.
 1. Initial unified design: native PHP# library + thin CLI, Go `analysis` + PHP# DI `Check` composition, ESLint config/plugins with linters-as-rules, pre-compiled rule library (Decision 109), `Sharp.Diagnostics` idle-computer timing & strict limits, `scope: edit | all`, zero daemon, zero `ask`/`approve`, zero LLMs.

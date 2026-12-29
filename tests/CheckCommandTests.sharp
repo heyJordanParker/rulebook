@@ -1,0 +1,42 @@
+namespace Tests;
+
+import Rulebook.Commands;
+import Sharp.System.ExitCode;
+import Sharp.Testing.Expect;
+import Sharp.Testing.FakeConsole;
+import Sharp.Testing.FakeEnvironment;
+import Sharp.Testing.FakeFiles;
+import Sharp.Testing.Test;
+
+public class CheckCommandTests
+{
+    private const string NO_RESET = "files: ^@command$\npattern: '\\bgit reset\\b'\nmessage: Don't run git reset.\n";
+
+    [Test]
+    public void refusesACommandARuleFlags()
+    {
+        const console = new FakeConsole();
+        const code = CheckCommandTests.run(console, "ls\ngit reset --hard");
+        Expect.that(code == ExitCode.failure);
+        Expect.that(console.written == [
+            "Command refused. Fix every error, then send it again.\n",
+            "  2  error  no-reset  Don't run git reset.\n",
+        ]);
+    }
+
+    [Test]
+    public void allowsACommandNoRuleFlags()
+    {
+        const console = new FakeConsole();
+        Expect.that(CheckCommandTests.run(console, "git status") == ExitCode.success);
+        Expect.that(console.written == []);
+    }
+
+    private static ExitCode run(FakeConsole console, string command)
+    {
+        const environment = new FakeEnvironment(["rulebook", "check", `--command=${command}`], directory: "/p");
+        const files = new FakeFiles(["/p/rules/no-reset.yml": CheckCommandTests.NO_RESET], ["/p", "/p/rules"]);
+
+        return new Commands(environment, console, files).main();
+    }
+}
