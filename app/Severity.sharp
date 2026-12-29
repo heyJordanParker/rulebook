@@ -4,4 +4,5 @@ public enum Severity : string
 {
     case Error = "error";
     case Warning = "warning";
+    case Off = "off";
 }

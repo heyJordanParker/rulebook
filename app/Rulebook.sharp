@@ -5,23 +5,27 @@ import Sharp.IO.Path;
 
 public class Rulebook
 {
+    private Map<string, [Map<string, Check>, List<string>]> plugins = [:];
+
     public Rulebook(
         private Files files,
-        private List<Check> checks = [],
+        private List<Config> configs = [],
     ) {}
 
     public async Result evaluate(Request request)
     {
-        const [checks, failures] = await this.checksOf(request.root);
         List<Finding> findings = [];
+        List<string> failures = [];
         for (const target of request.targets) {
+            const [rules, broken] = await this.rulesOf(request.root, target.path);
+            failures = [...failures, ...broken.filter((string failure) => !failures.contains(failure))];
             const path = Rulebook.relative(request.root, target.path);
-            for (const check of checks) {
-                if (!check.covers(path)) {
+            for (const rule of rules) {
+                if (!rule.isOnFor(request.roles) || !rule.check.covers(path)) {
                     continue;
                 }
-                for (const finding of check.check(new Target(target.kind, path, target.after, target.before))) {
-                    findings.add(finding);
+                for (const finding of rule.check.check(new Target(target.kind, path, target.after, target.before))) {
+                    findings.add(new Finding(finding.path, finding.line, finding.rule, rule.severity, finding.message, finding.fix));
                 }
             }
         }
@@ -29,39 +33,97 @@ public class Rulebook
         return new Result(findings, failures);
     }
 
-    public async List<RuleInfo> inspectRules(string root, string path)
+    public async List<RuleInfo> inspectRules(string root, string path, List<string> roles = [])
     {
         List<RuleInfo> rules = [];
-        for (const check of (await this.checksOf(root))[0]) {
-            if (check.covers(Rulebook.relative(root, path))) {
-                rules.add(new RuleInfo(check.id(), check.description(), check.severity()));
+        for (const rule of (await this.rulesOf(root, path))[0]) {
+            if (rule.isOnFor(roles) && rule.check.covers(Rulebook.relative(root, path))) {
+                rules.add(new RuleInfo(rule.check.id(), rule.check.description(), rule.severity));
             }
         }
 
         return rules;
     }
 
-    private async [List<Check>, List<string>] checksOf(string root)
+    private async [List<Rule>, List<string>] rulesOf(string root, string path)
     {
-        List<Check> checks = [...this.checks];
+        Map<string, Rule> rules = [:];
+        List<string> order = [];
         List<string> failures = [];
-        const folder = Path.join(root, "rules");
+        const layers = this.configs
+            .filter((Config config) => config.appliesTo(root, path))
+            .sortedBy((Config config) => config.isGlobal ? 0 : config.folder.length());
+        for (const config of Rulebook.flattened(layers)) {
+            for (const check of config.checks) {
+                rules.set(check.id(), new Rule(check, check.severity(), []));
+                order.add(check.id());
+            }
+            for (const plugin of config.plugins) {
+                const [checks, broken] = await this.pluginOf(plugin, config.folder);
+                failures = [...failures, ...broken];
+                for (const check of checks.values()) {
+                    rules.set(check.id(), new Rule(check, check.severity(), []));
+                    order.add(check.id());
+                }
+            }
+            for (const setting of config.rules) {
+                const known = rules.get(setting.rule);
+                if (known is null) {
+                    failures.add(`${setting.rule}: the config sets a rule no plugin has.`);
+                } else {
+                    rules.set(setting.rule, new Rule(known.check, setting.severity, setting.roles));
+                }
+            }
+        }
+        List<Rule> listed = [];
+        for (const id of order.distinct()) {
+            const rule = rules.get(id);
+            if (rule is not null) {
+                listed.add(rule);
+            }
+        }
+
+        return [listed, failures];
+    }
+
+    private static List<Config> flattened(List<Config> configs)
+    {
+        List<Config> flat = [];
+        for (const config of configs) {
+            flat = [...flat, ...Rulebook.flattened(config.extends.map((Config base) => config.isGlobal ? base.everywhere(config.folder) : base.at(config.folder))), config];
+        }
+
+        return flat;
+    }
+
+    private async [Map<string, Check>, List<string>] pluginOf(Plugin plugin, string folder)
+    {
+        const root = plugin.folder.startsWith("/") ? plugin.folder : Path.join(folder, plugin.folder);
+        const key = `${plugin.name}\n${root}`;
+        const known = this.plugins.get(key);
+        if (known is not null) {
+            return known;
+        }
+        Map<string, Check> checks = [:];
+        List<string> failures = [];
         List<string> none = [];
-        for (const path of await this.files.walk(folder) ?? none) {
+        for (const path of await this.files.walk(root) ?? none) {
             if (!path.endsWith(".yml")) {
                 continue;
             }
             const text = await this.files.read(path);
-            const id = Rulebook.relative(folder, path).removeSuffix(".yml");
+            const id = `${plugin.name}/${Rulebook.relative(root, path).removeSuffix(".yml")}`;
             const check = text is null ? `${id}: the file could not be read.` : PatternFiles.read(id, text);
             if (check is PatternCheck) {
-                checks.add(check);
+                checks.set(id, check);
             } else {
                 failures.add(check);
             }
         }
+        const loaded = [checks, failures];
+        this.plugins.set(key, loaded);
 
-        return [checks, failures];
+        return loaded;
     }
 
     private static string relative(string root, string path)

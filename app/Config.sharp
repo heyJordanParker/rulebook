@@ -1,0 +1,20 @@
+namespace Rulebook;
+
+public struct Config
+{
+    public Config(
+        public List<Plugin> plugins { get; } = [],
+        public List<Setting> rules { get; } = [],
+        public List<Config> extends { get; } = [],
+        public List<Check> checks { get; } = [],
+        public string folder { get; } = "",
+        public bool isGlobal { get; } = false,
+    ) {}
+
+    public Config at(string folder) => new Config(this.plugins, this.rules, this.extends, this.checks, folder, this.isGlobal);
+
+    public Config everywhere(string folder) => new Config(this.plugins, this.rules, this.extends, this.checks, folder, true);
+
+    public bool appliesTo(string root, string path)
+        => this.isGlobal || (path.startsWith("@") ? this.folder.equals(root) : path.startsWith(`${this.folder.removeSuffix("/")}/`));
+}

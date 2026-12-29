@@ -1,0 +1,13 @@
+namespace Rulebook;
+
+internal struct Rule
+{
+    public Rule(
+        public Check check { get; },
+        public Severity severity { get; },
+        public List<string> roles { get; },
+    ) {}
+
+    public bool isOnFor(List<string> roles)
+        => this.severity != Severity.Off && (this.roles.count() == 0 || this.roles.any((string role) => roles.contains(role)));
+}

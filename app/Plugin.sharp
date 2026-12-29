@@ -1,0 +1,9 @@
+namespace Rulebook;
+
+public struct Plugin
+{
+    public Plugin(
+        public string name { get; },
+        public string folder { get; },
+    ) {}
+}

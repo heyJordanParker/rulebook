@@ -1,6 +1,9 @@
 namespace Tests;
 
+import Rulebook.Config;
+import Rulebook.Plugin;
 import Rulebook.Request;
+import Rulebook.Setting;
 import Rulebook.Rulebook;
 import Rulebook.Severity;
 import Rulebook.Target;
@@ -22,7 +25,7 @@ public class RulebookTests
         ]));
         Expect.that(result.findings.count() == 1);
         Expect.that(result.findings[0].path == "@command");
-        Expect.that(result.findings[0].rule == "no-reset");
+        Expect.that(result.findings[0].rule == "p/no-reset");
         Expect.that(result.findings[0].message == "Run git revert.");
     }
 
@@ -31,12 +34,61 @@ public class RulebookTests
     {
         const rules = await RulebookTests.rulebook().inspectRules("/p", "@command");
         Expect.that(rules.count() == 1);
-        Expect.that(rules[0].id == "no-reset");
+        Expect.that(rules[0].id == "p/no-reset");
         Expect.that(rules[0].description == "Don't run git reset.");
         Expect.that(rules[0].severity == Severity.Error);
         Expect.that((await RulebookTests.rulebook().inspectRules("/p", "/p/notes.md")).count() == 0);
     }
 
+    [Test]
+    public async void laterLayersOverrideEarlierOnes()
+    {
+        const todo = "message: Finish it.\nfiles: ['**/*.sh']\nregex: 'TODO'\n";
+        const files = new FakeFiles(
+            ["/p/rules/no-todo.yml": todo, "/home/rules/no-todo.yml": todo],
+            ["/p", "/p/rules", "/p/docs", "/home", "/home/rules"],
+        );
+        const rulebook = new Rulebook(files, [
+            new Config(plugins: [new Plugin("p", "rules")]).at("/p"),
+            new Config(plugins: [new Plugin("global", "rules")]).everywhere("/home"),
+            new Config(rules: [new Setting("p/no-todo", Severity.Off), new Setting("global/no-todo", Severity.Warning)]).at("/p/docs"),
+        ]);
+        const result = await rulebook.evaluate(new Request("/p", [
+            new Target(TargetKind.Edit, "/p/docs/a.sh", "# TODO"),
+            new Target(TargetKind.Edit, "/p/b.sh", "# TODO"),
+        ]));
+        Expect.that(result.findings.map((f) => `${f.path} ${f.rule} ${f.severity.value}`) == [
+            "docs/a.sh global/no-todo warning",
+            "b.sh global/no-todo error",
+            "b.sh p/no-todo error",
+        ]);
+    }
+
+    [Test]
+    public async void turnsARuleOnOnlyForItsRoles()
+    {
+        const files = new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]);
+        const rulebook = new Rulebook(files, [
+            new Config(plugins: [new Plugin("p", "rules")], rules: [new Setting("p/no-reset", Severity.Error, ["builder"])]).at("/p"),
+        ]);
+        const command = [new Target(TargetKind.Message, "@command", "git reset --hard")];
+        Expect.that((await rulebook.evaluate(new Request("/p", command, ["builder"]))).findings.count() == 1);
+        Expect.that((await rulebook.evaluate(new Request("/p", command, ["reviewer"]))).findings.count() == 0);
+        Expect.that((await rulebook.evaluate(new Request("/p", command))).findings.count() == 0);
+    }
+
+    [Test]
+    public async void reportsARuleWhoseExampleFails()
+    {
+        const files = new FakeFiles(["/p/rules/bad.yml": "message: x\ncommand: ['git reset']\ninvalid:\n  - 'git status'\n"], ["/p", "/p/rules"]);
+        const result = await new Rulebook(files, [new Config(plugins: [new Plugin("p", "rules")]).at("/p")])
+            .evaluate(new Request("/p", [new Target(TargetKind.Message, "@command", "ls")]));
+        Expect.that(result.failures == ["p/bad: the invalid example 'git status' passes the rule."]);
+    }
+
     private static Rulebook rulebook()
-        => new Rulebook(new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]));
+        => new Rulebook(
+            new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),
+            [new Config(plugins: [new Plugin("p", "rules")]).at("/p")],
+        );
 }
