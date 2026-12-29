@@ -1,0 +1,11 @@
+namespace Rulebook;
+
+public enum TargetKind : string
+{
+    case Add = "add";
+    case Edit = "edit";
+    case Move = "move";
+    case Delete = "delete";
+    case Read = "read";
+    case Message = "message";
+}

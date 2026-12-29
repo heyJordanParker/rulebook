@@ -1,9 +1,11 @@
 namespace Rulebook;
 
-internal struct Target
+public struct Target
 {
     public Target(
+        public TargetKind kind { get; },
         public string path { get; },
         public string after { get; },
+        public string before { get; } = "",
     ) {}
 }

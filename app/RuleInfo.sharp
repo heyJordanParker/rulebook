@@ -1,0 +1,10 @@
+namespace Rulebook;
+
+public struct RuleInfo
+{
+    public RuleInfo(
+        public string id { get; },
+        public string description { get; },
+        public Severity severity { get; },
+    ) {}
+}

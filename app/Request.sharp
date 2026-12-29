@@ -1,0 +1,10 @@
+namespace Rulebook;
+
+public struct Request
+{
+    public Request(
+        public string root { get; },
+        public List<Target> targets { get; },
+        public List<string> roles { get; } = [],
+    ) {}
+}

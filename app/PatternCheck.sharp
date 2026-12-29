@@ -9,19 +9,25 @@ internal class PatternCheck : Check
         private Regex files,
         private Regex pattern,
         private string message,
-        private Severity severity = Severity.Error,
+        private Severity level = Severity.Error,
+        private string summary = "",
     ) {}
+
+    public string id() => this.rule;
+
+    public string description() => this.summary.length() == 0 ? this.message : this.summary;
+
+    public Severity severity() => this.level;
+
+    public bool covers(string path) => this.files.matches(path);
 
     public List<Finding> check(Target target)
     {
         List<Finding> findings = [];
-        if (!this.files.matches(target.path)) {
-            return findings;
-        }
         const lines = target.after.split("\n");
         for (let index = 0; index < lines.count(); index++) {
             if (this.pattern.matches(lines[index])) {
-                findings.add(new Finding(target.path, index + 1, this.rule, this.severity, this.message));
+                findings.add(new Finding(target.path, index + 1, this.rule, this.level, this.message));
             }
         }
 

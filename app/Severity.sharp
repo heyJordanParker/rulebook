@@ -1,6 +1,6 @@
 namespace Rulebook;
 
-internal enum Severity : string
+public enum Severity : string
 {
     case Error = "error";
     case Warning = "warning";

@@ -1,0 +1,42 @@
+namespace Tests;
+
+import Rulebook.Request;
+import Rulebook.Rulebook;
+import Rulebook.Severity;
+import Rulebook.Target;
+import Rulebook.TargetKind;
+import Sharp.Testing.Expect;
+import Sharp.Testing.FakeFiles;
+import Sharp.Testing.Test;
+
+public class RulebookTests
+{
+    private const string NO_RESET = "description: Don't run git reset.\nfiles: ^@command$\npattern: '\\bgit reset\\b'\nmessage: Run git revert.\n";
+
+    [Test]
+    public async void evaluatesEachTargetAgainstTheRulesThatCoverIt()
+    {
+        const result = await RulebookTests.rulebook().evaluate(new Request("/p", [
+            new Target(TargetKind.Message, "@command", "git reset --hard"),
+            new Target(TargetKind.Edit, "/p/notes.md", "git reset --hard"),
+        ]));
+        Expect.that(result.findings.count() == 1);
+        Expect.that(result.findings[0].path == "@command");
+        Expect.that(result.findings[0].rule == "no-reset");
+        Expect.that(result.findings[0].message == "Run git revert.");
+    }
+
+    [Test]
+    public async void listsTheRulesThatCoverAPath()
+    {
+        const rules = await RulebookTests.rulebook().inspectRules("/p", "@command");
+        Expect.that(rules.count() == 1);
+        Expect.that(rules[0].id == "no-reset");
+        Expect.that(rules[0].description == "Don't run git reset.");
+        Expect.that(rules[0].severity == Severity.Error);
+        Expect.that((await RulebookTests.rulebook().inspectRules("/p", "/p/notes.md")).count() == 0);
+    }
+
+    private static Rulebook rulebook()
+        => new Rulebook(new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]));
+}

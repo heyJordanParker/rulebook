@@ -9,6 +9,7 @@ internal static class PatternFiles
         let files = "";
         let pattern = "";
         let message = id;
+        let description = "";
         Severity severity = Severity.Error;
         for (const line of text.split("\n")) {
             const colon = line.indexOf(":");
@@ -23,6 +24,8 @@ internal static class PatternFiles
                 pattern = value;
             } else if (key == PatternKey.Message) {
                 message = value;
+            } else if (key == PatternKey.Description) {
+                description = value;
             } else if (key == PatternKey.Severity) {
                 severity = Severity.tryFrom(value) ?? Severity.Error;
             }
@@ -33,7 +36,7 @@ internal static class PatternFiles
             return null;
         }
 
-        return new PatternCheck(id, filesRegex, patternRegex, message, severity);
+        return new PatternCheck(id, filesRegex, patternRegex, message, severity, description);
     }
 
     private static Regex? regex(string pattern) => Regex.parse(`~${pattern.replace("~", "\\~")}~u`).ok();

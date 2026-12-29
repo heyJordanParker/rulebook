@@ -1,6 +1,10 @@
 namespace Rulebook;
 
-internal interface Check
+public interface Check
 {
+    string id();
+    string description();
+    Severity severity();
+    bool covers(string path);
     List<Finding> check(Target target);
 }

@@ -1,22 +1,60 @@
 namespace Rulebook;
 
-internal class Rulebook
+import Sharp.IO.Files;
+import Sharp.IO.Path;
+
+public class Rulebook
 {
     public Rulebook(
-        private List<Check> checks,
+        private Files files,
+        private List<Check> checks = [],
     ) {}
 
-    public List<Finding> evaluate(List<Target> targets)
+    public async Result evaluate(Request request)
     {
+        const checks = await this.checksOf(request.root);
         List<Finding> findings = [];
-        for (const target of targets) {
-            for (const check of this.checks) {
+        for (const target of request.targets) {
+            for (const check of checks) {
+                if (!check.covers(target.path)) {
+                    continue;
+                }
                 for (const finding of check.check(target)) {
                     findings.add(finding);
                 }
             }
         }
 
-        return findings;
+        return new Result(findings);
+    }
+
+    public async List<RuleInfo> inspectRules(string root, string path)
+    {
+        List<RuleInfo> rules = [];
+        for (const check of await this.checksOf(root)) {
+            if (check.covers(path)) {
+                rules.add(new RuleInfo(check.id(), check.description(), check.severity()));
+            }
+        }
+
+        return rules;
+    }
+
+    private async List<Check> checksOf(string root)
+    {
+        List<Check> checks = [...this.checks];
+        const folder = Path.join(root, "rules");
+        for (const name of await this.files.list(folder) ?? []) {
+            if (!name.endsWith(".yml")) {
+                continue;
+            }
+            const text = await this.files.read(Path.join(folder, name));
+            const check = text is null ? null : PatternFiles.read(Path.fileNameWithoutExtension(name), text);
+            if (check is not null) {
+                checks.add(check);
+            }
+        }
+
+        return checks;
     }
 }

@@ -1,6 +1,6 @@
 namespace Rulebook;
 
-internal struct Finding
+public struct Finding
 {
     public Finding(
         public string path { get; },

@@ -6,4 +6,5 @@ internal enum PatternKey : string
     case Pattern = "pattern";
     case Message = "message";
     case Severity = "severity";
+    case Description = "description";
 }

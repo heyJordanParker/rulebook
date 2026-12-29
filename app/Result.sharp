@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+public struct Result
+{
+    public Result(
+        public List<Finding> findings { get; },
+    ) {}
+}

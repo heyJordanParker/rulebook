@@ -2,7 +2,6 @@ namespace Rulebook;
 
 import Sharp.IO.Console;
 import Sharp.IO.Files;
-import Sharp.IO.Path;
 import Sharp.System.Commands as CommandLine;
 import Sharp.System.Environment;
 import Sharp.System.ExitCode;
@@ -22,13 +21,13 @@ public class Commands
 
     private async ExitCode check(CheckOptions options)
     {
-        const rulebook = new Rulebook(await this.patterns(Path.join(this.root(), "rules")));
-        const findings = rulebook.evaluate([new Target("@command", options.command)]);
-        if (findings.count() == 0) {
+        const request = new Request(this.root(), [new Target(TargetKind.Message, "@command", options.command)]);
+        const result = await new Rulebook(this.files).evaluate(request);
+        if (result.findings.count() == 0) {
             return ExitCode.success;
         }
         this.console.writeLine("Command refused. Fix every error, then send it again.");
-        for (const finding of findings) {
+        for (const finding of result.findings) {
             this.console.writeLine(`  ${finding.line}  ${finding.severity.value}  ${finding.rule}  ${finding.message}`);
         }
 
@@ -36,21 +35,4 @@ public class Commands
     }
 
     private string root() => this.environment.variable("RULEBOOK_ROOT") ?? this.environment.currentDirectory();
-
-    private async List<Check> patterns(string folder)
-    {
-        List<Check> checks = [];
-        for (const name of await this.files.list(folder) ?? []) {
-            if (!name.endsWith(".yml")) {
-                continue;
-            }
-            const text = await this.files.read(Path.join(folder, name));
-            const check = text is null ? null : PatternFiles.read(Path.fileNameWithoutExtension(name), text);
-            if (check is not null) {
-                checks.add(check);
-            }
-        }
-
-        return checks;
-    }
 }
