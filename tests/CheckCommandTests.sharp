@@ -98,6 +98,32 @@ public class CheckCommandTests
         Expect.that(console.written == ["::warning file=a.md,line=3,title=p/todo::Name who finishes it.\n"]);
     }
 
+    [Test]
+    public void skipsTheRulesItNames()
+    {
+        const files = new FakeFiles(["/p/rules/no-reset.yml": CheckCommandTests.NO_RESET], ["/p", "/p/rules"]);
+        const configs = [new Config(plugins: [new Plugin("p", "rules")]).at("/p")];
+        for (const skip of ["--skip=p/no-reset", "--skip=other,p"]) {
+            const console = new FakeConsole();
+            const environment = new FakeEnvironment(["rulebook", "check", "--command=git reset --hard", skip], directory: "/p");
+            Expect.that(new Cli(environment, console, files, new FakeProcess(), configs, new FakeClock(Instant.ofEpochMilliseconds(0))).run() == ExitCode.success);
+            Expect.that(console.written == []);
+        }
+    }
+
+    [Test]
+    public void aStrictCheckFailsOnAWarningTheBaselineLacks()
+    {
+        const rule = "message: Name who finishes it.\nseverity: warning\nfiles: ['**/*.md']\nregex: 'TODO'\n";
+        const files = new FakeFiles(["/p/rules/todo.yml": rule, "/p/a.md": "TODO\n"], ["/p", "/p/rules"]);
+        const listing = new ProcessResult(0, "a.md\nrules/todo.yml\n", "");
+        const configs = [new Config(plugins: [new Plugin("p", "rules")]).at("/p")];
+        const loose = new Cli(new FakeEnvironment(["rulebook", "check", "--format=github"], directory: "/p"), new FakeConsole(), files, new FakeProcess([listing]), configs, new FakeClock(Instant.ofEpochMilliseconds(0))).run();
+        const strict = new Cli(new FakeEnvironment(["rulebook", "check", "--format=github", "--strict"], directory: "/p"), new FakeConsole(), files, new FakeProcess([listing]), configs, new FakeClock(Instant.ofEpochMilliseconds(0))).run();
+        Expect.that(loose == ExitCode.success);
+        Expect.that(strict == ExitCode.failure);
+    }
+
     private static ExitCode run(FakeConsole console, string command)
     {
         const environment = new FakeEnvironment(["rulebook", "check", `--command=${command}`], directory: "/p");

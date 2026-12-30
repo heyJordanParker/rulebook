@@ -11,5 +11,7 @@ internal struct CheckOptions
         public string stdinFilePath { get; } = "",
         public string format { get; } = "text",
         public bool staged { get; } = false,
+        public string skip { get; } = "",
+        public bool strict { get; } = false,
     ) {}
 }
