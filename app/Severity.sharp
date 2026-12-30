@@ -5,4 +5,11 @@ public enum Severity : string
     case Error = "error";
     case Warning = "warning";
     case Off = "off";
+
+    // How much a rule of this severity stops: an error more than a warning, a warning more than off.
+    public int strength() => match (this) {
+        Severity.Error => 2,
+        Severity.Warning => 1,
+        Severity.Off => 0,
+    };
 }

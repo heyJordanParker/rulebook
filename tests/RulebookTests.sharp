@@ -363,6 +363,32 @@ public class RulebookTests
         Expect.that(outside.findings.count() == 0);
     }
 
+    [Test]
+    public async void aRuleWeakerThanAtTheBaseNeedsAReason()
+    {
+        const todo = "message: Finish it.\nfiles: ['**/*.md']\nregex: 'TODO'\n";
+        const files = new FakeFiles(["/p/rules/todo.yml": todo, "/p/rules/fixme.yml": todo, "/p/rules/hack.yml": todo], ["/p", "/p/rules"]);
+        const plugin = new Plugin("p", "rules");
+        const base = new Rulebook(files, new FakeProcess(), [new Config(plugins: [plugin]).at("/p")]);
+        const head = new Rulebook(files, new FakeProcess(), [new Config(plugins: [plugin], rules: [
+            new Setting("p/todo", Severity.Warning),
+            new Setting("p/fixme", Severity.Off, reason: "the parser flags it"),
+            new Setting("p/hack", Severity.Error, ["builder"], Runs.Manual),
+        ]).at("/p")]);
+        const found = await head.weakenings(base, "/p", "/p", [""]);
+        Expect.that(found.map((f) => `${f.severity.value} ${f.message}`).sortedBy((string message) => message) == [
+            "error p/hack no longer checks every agent. Give the change a reason in the config's Setting, or undo it.",
+            "error p/hack runs only in a whole check now. Give the change a reason in the config's Setting, or undo it.",
+            "error p/todo went from error to warning. Give the change a reason in the config's Setting, or undo it.",
+            "warning p/fixme went from error to off, because the parser flags it",
+        ]);
+        const deleted = new Rulebook(new FakeFiles([:], ["/p"]), new FakeProcess(), [new Config().at("/p")]);
+        Expect.that((await deleted.weakenings(base, "/p", "/p", [""])).map((f) => f.message).filter((string message) => message.startsWith("p/todo")) == [
+            "p/todo was deleted. Give the change a reason in the config's Setting, or undo it.",
+        ]);
+        Expect.that((await base.weakenings(head, "/p", "/p", [""])).count() == 0);
+    }
+
     private static Rulebook rulebook()
         => new Rulebook(
             new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),

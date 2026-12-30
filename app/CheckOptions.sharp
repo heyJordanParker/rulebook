@@ -13,5 +13,6 @@ internal struct CheckOptions
         public bool staged { get; } = false,
         public string skip { get; } = "",
         public bool strict { get; } = false,
+        public string ci { get; } = "",
     ) {}
 }

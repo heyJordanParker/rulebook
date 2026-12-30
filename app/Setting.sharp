@@ -7,5 +7,7 @@ public struct Setting
         public Severity severity { get; },
         public List<string> roles { get; } = [],
         public Runs runs { get; } = Runs.Always,
+        // Why a setting makes the rule weaker than it was, which a check against the base branch then accepts.
+        public string reason { get; } = "",
     ) {}
 }

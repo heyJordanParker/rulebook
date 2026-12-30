@@ -26,7 +26,14 @@ public class Commands
             return new Standalone(this.environment, this.console, this.files, this.process).run();
         }
         const root = this.environment.variable("RULEBOOK_ROOT") ?? this.environment.currentDirectory();
-        const layers = await this.layersOf(root);
+        const base = this.argument("--ci=");
+        const layers = base is null ? await this.layersOf(root) : await this.everyLayerOf(root);
+        const baseLayers = base is null ? null : await this.baseLayersOf(root, base);
+        if (baseLayers is string) {
+            this.console.writeError(`rulebook check --ci could not read ${base ?? ""}: ${baseLayers}\n`);
+
+            return new ExitCode(2);
+        }
         if (layers.count() == 0) {
             this.console.writeError(`rulebook found no ${Commands.CONFIG} in ${root} or ~/.config/rulebook.\n`);
 
@@ -34,9 +41,9 @@ public class Commands
         }
         const library = this.environment.currentDirectory();
         const sources = await this.sourcesOf(library);
-        const cache = Path.join(this.home(), ".cache/rulebook", await this.hashOf(layers, sources));
+        const cache = Path.join(this.home(), ".cache/rulebook", await this.hashOf([...layers, ...baseLayers?.layers ?? []], sources));
         if (!await this.files.exists(Path.join(cache, "run/.sharp/autoload.php"))) {
-            const built = await this.build(cache, layers, sources, root);
+            const built = await this.build(cache, layers, sources, root, baseLayers);
             if (built is string) {
                 this.console.writeError(`rulebook could not compile its configs:\n${built}\n`);
 
@@ -72,6 +79,49 @@ public class Commands
         }
 
         return layers;
+    }
+
+    // The global layer and each config of the project, wherever it stands, for a check of every folder.
+    private async List<Layer> everyLayerOf(string tree)
+    {
+        List<Layer> layers = [];
+        const global = Path.join(this.home(), ".config/rulebook");
+        if (await this.files.exists(Path.join(global, Commands.CONFIG))) {
+            layers.add(new Layer(global, true, await this.layerFiles(global)));
+        }
+        const listing = await this.process.run("git", ["-C", tree, "ls-files", "--cached", "--others", "--exclude-standard"]);
+        const folders = listing.output.split("\n")
+            .filter((string path) => `/${path}`.endsWith(`/${Commands.CONFIG}`))
+            .map((string path) => path.contains("/") ? Path.directory(path) : "")
+            .sortedBy((string folder) => folder.length());
+        for (const folder of folders) {
+            const at = folder.length() == 0 ? tree : Path.join(tree, folder);
+            layers.add(new Layer(at, false, await this.layerFiles(at)));
+        }
+
+        return layers;
+    }
+
+    // The project's configs at the commit a branch forked from base, in a copy of that commit, so their rule folders are read from it too.
+    private async BaseLayers|string baseLayersOf(string root, string base)
+    {
+        const fork = await this.process.run("git", ["-C", root, "merge-base", base, "HEAD"]);
+        if (!fork.successful) {
+            return fork.errorOutput.trim();
+        }
+        const commit = fork.output.trim();
+        const copy = Path.join(this.home(), ".cache/rulebook", `base-${commit}`);
+        if (!await this.files.exists(copy)) {
+            await this.files.createDirectory(copy);
+            const extracted = await this.process.run("/bin/sh", ["-c", "git -C \"$1\" archive \"$2\" | tar -x -C \"$3\"", "sh", root, commit, copy]);
+            if (!extracted.successful) {
+                return extracted.errorOutput.trim();
+            }
+            await this.process.run("git", ["-C", copy, "init", "-q"]);
+            await this.process.run("git", ["-C", copy, "add", "-A"]);
+        }
+
+        return new BaseLayers(copy, (await this.everyLayerOf(copy)).filter((Layer layer) => !layer.isGlobal));
     }
 
     private async List<string> layerFiles(string folder)
@@ -110,7 +160,7 @@ public class Commands
         return Hash.sha256(text.toBytes()).substring(0, 16);
     }
 
-    private async string? build(string cache, List<Layer> layers, List<string> sources, string root)
+    private async string? build(string cache, List<Layer> layers, List<string> sources, string root, BaseLayers? baseLayers)
     {
         const library = Path.directory(sources[0]);
         for (const source of sources) {
@@ -129,24 +179,14 @@ public class Commands
             `"heyjordanparker/rulebook" = { path = "${Path.join(cache, "library")}" }`,
             "",
         ].join("\n"));
-        List<string> configs = [];
-        List<string> imports = [];
-        const declaration = Regex.parse("~^namespace [A-Za-z0-9_.]+;~m").ok();
-        for (let index = 0; index < layers.count(); index++) {
-            const layer = layers[index];
-            for (const file of layer.files) {
-                const text = await this.files.read(file) ?? "";
-                const renamed = declaration is null ? text : declaration.replace(`namespace RulebookRun.Layer${index};`, text);
-                const name = file.endsWith(`/${Commands.CONFIG}`) ? "RulebookConfig.sharp" : Path.fileName(file);
-                await this.write(Path.join(cache, `run/app/Layer${index}`, name), renamed);
-            }
-            const place = layer.isGlobal ? "everywhere" : "at";
-            imports.add(`import RulebookRun.Layer${index}.RulebookConfig as Layer${index}Config;`);
-            configs.add(`            Layer${index}Config.config().${place}(${Commands.quoted(layer.folder)}),`);
-        }
+        const [configs, imports] = await this.writeLayers(cache, layers, 0);
+        List<string> none = [];
+        const [baseConfigs, baseImports] = await this.writeLayers(cache, baseLayers?.layers ?? [], layers.count());
+        const ci = baseLayers is not null;
         await this.write(Path.join(cache, "run/app/Commands.sharp"), [
             "namespace RulebookRun;",
             "",
+            "import Rulebook.BaseProject;",
             "import Rulebook.Cli;",
             "import Sharp.IO.Console;",
             "import Sharp.IO.Files;",
@@ -155,6 +195,7 @@ public class Commands
             "import Sharp.System.Process;",
             "import Sharp.Time.Clock;",
             ...imports,
+            ...baseImports,
             "",
             "public class Commands",
             "{",
@@ -168,13 +209,38 @@ public class Commands
             "",
             "    public ExitCode main() => new Cli(this.environment, this.console, this.files, this.process, [",
             ...configs,
-            "        ], this.clock).run();",
+            ci ? "        ], this.clock, new BaseProject(" + Commands.quoted(baseLayers?.root ?? "") + ", [" : "        ], this.clock).run();",
+            ...ci ? baseConfigs : none,
+            ...ci ? ["        ])).run();"] : none,
             "}",
             "",
         ].join("\n"));
         const result = await this.process.run("/bin/sh", ["-c", "cd \"$1\" && sharp restore >/dev/null && cd run && sharp build", "sh", cache]);
 
         return result.successful ? null : `${result.output}${result.errorOutput}`;
+    }
+
+    // Writes each layer's config and rules into its own namespace, and gives the lines that place its config and import it.
+    private async [List<string>, List<string>] writeLayers(string cache, List<Layer> layers, int first)
+    {
+        List<string> configs = [];
+        List<string> imports = [];
+        const declaration = Regex.parse("~^namespace [A-Za-z0-9_.]+;~m").ok();
+        for (let at = 0; at < layers.count(); at++) {
+            const layer = layers[at];
+            const index = first + at;
+            for (const file of layer.files) {
+                const text = await this.files.read(file) ?? "";
+                const renamed = declaration is null ? text : declaration.replace(`namespace RulebookRun.Layer${index};`, text);
+                const name = file.endsWith(`/${Commands.CONFIG}`) ? "RulebookConfig.sharp" : Path.fileName(file);
+                await this.write(Path.join(cache, `run/app/Layer${index}`, name), renamed);
+            }
+            const place = layer.isGlobal ? "everywhere" : "at";
+            imports.add(`import RulebookRun.Layer${index}.RulebookConfig as Layer${index}Config;`);
+            configs.add(`            Layer${index}Config.config().${place}(${Commands.quoted(layer.folder)}),`);
+        }
+
+        return [configs, imports];
     }
 
     private async ExitCode run(string cache)

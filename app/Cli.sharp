@@ -19,6 +19,7 @@ public class Cli
         private Process process,
         private List<Config> configs,
         private Clock clock,
+        private BaseProject? base = null,
     ) {}
 
     public ExitCode run()
@@ -41,6 +42,22 @@ public class Cli
         const skip = options.skip.split(",").map((string name) => name.trim()).filter((string name) => name.length() > 0);
         if (options.staged) {
             return await this.checkStaged(root, format, skip);
+        }
+        if (options.ci.length() > 0) {
+            const base = this.base;
+            if (base is null) {
+                this.console.writeError("rulebook check --ci=<base> reads the base's configs, which only bin/rulebook builds in.\n");
+
+                return new ExitCode(2);
+            }
+            const folders = [...base.configs, ...this.configs]
+                .filter((Config config) => !config.isGlobal)
+                .map((Config config) => Rulebook.relativeFolder(config.folder.startsWith(base.root) ? base.root : root, config.folder))
+                .distinct();
+            const home = this.environment.variable("HOME") ?? "";
+            const weaker = await this.rulebook().weakenings(new Rulebook(this.files, this.process, base.configs, home), base.root, root, folders);
+
+            return await this.checkFiles(root, "", format, skip, options.strict, weaker);
         }
         if (options.command.length() == 0 && options.stdinFilePath.length() == 0) {
             return await this.checkFiles(root, options.path, format, skip, options.strict);
@@ -76,7 +93,7 @@ public class Cli
         return errors.count() > 0 ? ExitCode.failure : result.failures.count() > 0 ? new ExitCode(2) : ExitCode.success;
     }
 
-    private async ExitCode checkFiles(string root, string path, Format format, List<string> skip, bool strict)
+    private async ExitCode checkFiles(string root, string path, Format format, List<string> skip, bool strict, List<Finding> weaker = [])
     {
         const checked = await this.rulebook().checkProject(root, path.length() == 0 ? [] : [path], skip: skip);
         List<Known> left = await this.knownOf(root);
@@ -90,7 +107,7 @@ public class Cli
                 left[index] = new Known(known.file, known.rule, known.message, known.count - 1);
             }
         }
-        const result = new Result(fresh, checked.failures);
+        const result = new Result([...weaker, ...fresh], checked.failures);
         for (const failure of result.failures) {
             this.console.writeError(`rulebook could not run ${failure}\n`);
         }

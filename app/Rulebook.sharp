@@ -262,6 +262,74 @@ public class Rulebook
         return loaded;
     }
 
+    // Each rule of the base's config folders that is weaker here, as an error, or a warning when the setting gives its reason.
+    // folders are the config folders inside the project, "" for its root, and baseRoot is where the base's copy of the project stands.
+    public async List<Finding> weakenings(Rulebook base, string baseRoot, string root, List<string> folders)
+    {
+        List<Finding> findings = [];
+        for (const folder of folders) {
+            const path = folder.length() == 0 ? "rulebook.config.sharp" : `${folder}/rulebook.config.sharp`;
+            const config = Path.join(root, path);
+            const head = (await this.rulesOf(root, config))[0];
+            for (const was of (await base.rulesOf(baseRoot, Path.join(baseRoot, path)))[0]) {
+                if (was.severity == Severity.Off) {
+                    continue;
+                }
+                const id = was.check.id();
+                const now = head.firstOrNull((Rule rule) => rule.check.id() == id);
+                List<string> changes = [];
+                if (now is null) {
+                    changes.add(`${id} was deleted`);
+                } else {
+                    if (now.severity.strength() < was.severity.strength()) {
+                        changes.add(`${id} went from ${was.severity.value} to ${now.severity.value}`);
+                    }
+                    if (was.runs == Runs.Always && now.runs == Runs.Manual) {
+                        changes.add(`${id} runs only in a whole check now`);
+                    }
+                    const nowCheck = now.check;
+                    const wasCheck = was.check;
+                    if (wasCheck is PatternCheck && nowCheck is PatternCheck) {
+                        const dropped = wasCheck.globs().filter((string glob) => !nowCheck.globs().contains(glob));
+                        if (dropped.count() > 0) {
+                            changes.add(`${id} no longer covers ${dropped.join(", ")}`);
+                        }
+                    }
+                    const freed = now.roles.count() == 0 ? [] : was.roles.count() == 0 ? ["every agent"] : was.roles.filter((string role) => !now.roles.contains(role));
+                    if (freed.count() > 0) {
+                        changes.add(`${id} no longer checks ${freed.join(", ")}`);
+                    }
+                }
+                const reason = this.reasonOf(root, config, id);
+                for (const change of changes) {
+                    findings.add(reason.length() == 0
+                        ? new Finding(path, 1, "rulebook/no-weakening", Severity.Error, `${change}. Give the change a reason in the config's Setting, or undo it.`)
+                        : new Finding(path, 1, "rulebook/no-weakening", Severity.Warning, `${change}, because ${reason}`));
+                }
+            }
+        }
+
+        return findings;
+    }
+
+    // The reason the nearest config's setting of a rule gives, or "" when none gives one.
+    private string reasonOf(string root, string path, string id)
+    {
+        const layers = this.configs
+            .filter((Config config) => config.appliesTo(root, path))
+            .sortedBy((Config config) => config.isGlobal ? 0 : config.folder.length());
+        string reason = "";
+        for (const config of Rulebook.flattened(layers)) {
+            for (const setting of config.rules) {
+                if (setting.rule == id) {
+                    reason = setting.reason;
+                }
+            }
+        }
+
+        return reason;
+    }
+
     // The severity the nearest config gives an error on a line the edit did not write.
     private Severity existingErrorsOf(string root, string path)
     {
@@ -300,6 +368,10 @@ public class Rulebook
     // Whether a check's --skip names the rule, or the plugin or folder of rules it is in.
     private static bool skipped(string id, List<string> skip)
         => skip.any((string name) => id == name || id.startsWith(`${name.removeSuffix("/")}/`));
+
+    // A folder inside the project, as "" for its root.
+    public static string relativeFolder(string root, string folder)
+        => folder.removeSuffix("/") == root.removeSuffix("/") ? "" : Rulebook.relative(root, folder);
 
     private static string relative(string root, string path)
         => path.startsWith(`${root.removeSuffix("/")}/`) ? path.substring(root.removeSuffix("/").length() + 1) : path;

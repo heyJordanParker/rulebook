@@ -1,0 +1,10 @@
+namespace Rulebook;
+
+// The project as it stood where a branch forked from its base: a copy of it, and the configs in that copy.
+public struct BaseProject
+{
+    public BaseProject(
+        public string root { get; },
+        public List<Config> configs { get; },
+    ) {}
+}

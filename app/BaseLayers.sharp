@@ -1,0 +1,10 @@
+namespace Rulebook;
+
+// The copy of the project at its base commit, and the config layers in it.
+internal struct BaseLayers
+{
+    public BaseLayers(
+        public string root { get; },
+        public List<Layer> layers { get; },
+    ) {}
+}
