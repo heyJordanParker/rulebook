@@ -3,6 +3,8 @@ namespace Tests;
 import Rulebook.Config;
 import Rulebook.Plugin;
 import Rulebook.Request;
+import Rulebook.Result;
+import Sharp.Async;
 import Rulebook.Setting;
 import Rulebook.Rulebook;
 import Rulebook.Runs;
@@ -334,6 +336,31 @@ public class RulebookTests
         const prompt = "Never push to main.\nRun `never-mind` when \"always\" shows.\n# Always\n";
         const result = await rulebook.evaluate(new Request("/p", [new Target(TargetKind.Edit, "/p/AGENTS.md", prompt)], Scope.All));
         Expect.that(result.findings.map((f) => `${f.line} ${f.rule}`) == ["1 rulebook/unchecked-claims"]);
+    }
+
+    [Test]
+    public async void worktreesCheckedAtOnceKeepTheirOwnRules()
+    {
+        const reset = "message: Don't run git reset.\ncommand: ['git reset']\n";
+        const stash = "message: Don't run git stash.\ncommand: ['git stash']\n";
+        const files = new FakeFiles(
+            ["/a/rules/no-git.yml": reset, "/b/rules/no-git.yml": stash],
+            ["/a", "/a/rules", "/b", "/b/rules"],
+        );
+        const rulebook = new Rulebook(files, new FakeProcess(), [
+            new Config(plugins: [new Plugin("p", "rules")], rules: [new Setting("p/no-git", Severity.Error, ["builder"])]).at("/a"),
+            new Config(plugins: [new Plugin("p", "rules")], rules: [new Setting("p/no-git", Severity.Warning, ["reviewer"])]).at("/b"),
+        ]);
+        const command = (string text) => [new Target(TargetKind.Message, "@command", text)];
+        List<Result> results = await Async.parallel(...[0, 1, 2, 3, 4, 5].map((int at) => at % 2 == 0
+            ? rulebook.evaluate(new Request("/a", command("git reset && git stash"), Scope.Edit, ["builder"]))
+            : rulebook.evaluate(new Request("/b", command("git reset && git stash"), Scope.Edit, ["reviewer"]))));
+        for (let at = 0; at < results.count(); at = at + 1) {
+            const expected = at % 2 == 0 ? ["error Don't run git reset."] : ["warning Don't run git stash."];
+            Expect.that(results[at].findings.map((f) => `${f.severity.value} ${f.message}`) == expected);
+        }
+        const outside = await rulebook.evaluate(new Request("/b", command("git stash"), Scope.Edit, ["builder"]));
+        Expect.that(outside.findings.count() == 0);
     }
 
     private static Rulebook rulebook()
