@@ -1,0 +1,14 @@
+namespace Rulebook;
+
+// Git's options that take the next word as their value.
+internal enum GitOption : string
+{
+    case Folder = "-C";
+    case Config = "-c";
+    case GitDir = "--git-dir";
+    case WorkTree = "--work-tree";
+    case Namespace = "--namespace";
+    case ConfigEnv = "--config-env";
+    case SuperPrefix = "--super-prefix";
+    case AttrSource = "--attr-source";
+}

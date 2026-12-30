@@ -44,4 +44,11 @@ public class ShellTests
     {
         Expect.that(!Shell.of("echo 'open").isFullyParsed);
     }
+
+    [Test]
+    public void dropsGitsOwnOptionsAndKeepsItsSettings()
+    {
+        Expect.that(Shell.of("git -C x --no-pager reset --hard").commands[0].argv == ["git", "reset", "--hard"]);
+        Expect.that(Shell.of("git -c a=b stash").commands[0].argv == ["git", "-c", "a=b", "stash"]);
+    }
 }

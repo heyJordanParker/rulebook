@@ -257,7 +257,7 @@ internal class ShellParser
             this.isFullyParsed = false;
             this.redirect = null;
         }
-        const argv = ShellParser.unwrapped(this.argv);
+        const argv = ShellParser.withoutGitOptions(ShellParser.unwrapped(this.argv));
         if (argv.count() > 0) {
             this.commands.add(new ShellCommand(argv, this.argvLine));
             this.inner(argv);
@@ -300,5 +300,29 @@ internal class ShellParser
         }
 
         return argv.slice(start);
+    }
+
+    // Git's own options before its subcommand go, as cmod's parseShell drops them, and `-c` settings stay.
+    private static List<string> withoutGitOptions(List<string> argv)
+    {
+        if (argv.count() == 0 || Program.tryFrom(Path.fileName(argv[0])) != Program.Git) {
+            return argv;
+        }
+        List<string> settings = [];
+        let index = 1;
+        while (index < argv.count() && argv[index].startsWith("-")) {
+            const option = GitOption.tryFrom(argv[index]);
+            const value = index + 1 < argv.count() ? argv[index + 1] : "";
+            if (option == GitOption.Config || option == GitOption.ConfigEnv) {
+                settings.add(argv[index]);
+                settings.add(value);
+            }
+            if (argv[index].startsWith("--config-env=")) {
+                settings.add(argv[index]);
+            }
+            index += option is not null ? 2 : 1;
+        }
+
+        return [argv[0], ...settings, ...argv.slice(index)];
     }
 }

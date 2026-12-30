@@ -1,0 +1,7 @@
+namespace Rulebook;
+
+// The programs whose own options the shell parser reads.
+internal enum Program : string
+{
+    case Git = "git";
+}
