@@ -75,6 +75,11 @@ public class Cli
                     this.console.writeLine(`This write breaks ${finding.path}, line ${finding.line}:`);
                 }
                 this.console.writeLine(`  ${finding.line}  ${finding.severity.value}  ${finding.rule}  ${finding.message}`);
+                const written = targets.firstOrNull((Target target) => target.path == finding.path);
+                const quoted = written is null ? "" : written.after.split("\n").getOrNull(finding.line - 1) ?? "";
+                if (quoted.trim().length() > 0) {
+                    this.console.writeLine(`     > ${quoted.trim()}`);
+                }
                 if (finding.fix.length() > 0) {
                     this.console.writeLine(`     fix: ${finding.fix}`);
                 }

@@ -27,6 +27,7 @@ public class CheckCommandTests
         Expect.that(console.written == [
             "Command refused. Fix every error, then send it again.\n",
             "  2  error  p/no-reset  Don't run git reset.\n",
+            "     > git reset --hard\n",
         ]);
     }
 
