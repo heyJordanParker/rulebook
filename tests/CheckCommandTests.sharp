@@ -1,5 +1,6 @@
 namespace Tests;
 
+import Rulebook.BaseProject;
 import Rulebook.Cli;
 import Rulebook.Config;
 import Rulebook.Plugin;
@@ -144,6 +145,30 @@ public class CheckCommandTests
         Expect.that(text.startsWith("Edit to @reply refused. Fix every error, then write the whole reply again."));
         Expect.that(text.split("p/no-todo").count() - 1 == 5);
         Expect.that(text.trimEnd().endsWith("+2 more"));
+    }
+
+    [Test]
+    public async void aBaselineThatGrewNeedsAReasonInAStrictCiCheck()
+    {
+        const rule = "message: Name who finishes it.\nseverity: warning\nfiles: ['**/*.md']\nregex: 'TODO'\n";
+        const known = "[{\"file\": \"a.md\", \"rule\": \"p/todo\", \"message\": \"Name who finishes it.\", \"count\": 1}]";
+        const files = new FakeFiles(
+            ["/p/rules/todo.yml": rule, "/p/a.md": "TODO\nTODO\n", "/b/rules/todo.yml": rule, "/b/.rulebook/baseline.json": known],
+            ["/p", "/p/rules", "/b", "/b/rules"],
+        );
+        const listing = new ProcessResult(0, "a.md\nrules/todo.yml\n", "");
+        const configs = [new Config(plugins: [new Plugin("p", "rules")]).at("/p")];
+        const base = new BaseProject("/b", [new Config(plugins: [new Plugin("p", "rules")]).at("/b")]);
+        const clock = new FakeClock(Instant.ofEpochMilliseconds(0));
+        new Cli(new FakeEnvironment(["rulebook", "baseline"], directory: "/p"), new FakeConsole(), files, new FakeProcess([listing]), configs, clock).run();
+        const ci = ["rulebook", "check", "--ci=main", "--strict", "--format=github"];
+        const console = new FakeConsole();
+        Expect.that(new Cli(new FakeEnvironment(ci, directory: "/p"), console, files, new FakeProcess([listing]), configs, clock, base).run() == ExitCode.failure);
+        Expect.that(console.written.join("").contains("::error file=.rulebook/baseline.json,line=1,title=rulebook/no-weakening::The baseline hides 1 more p/todo warning in a.md."));
+        new Cli(new FakeEnvironment(["rulebook", "baseline", "--reason=the docs keep one more TODO"], directory: "/p"), new FakeConsole(), files, new FakeProcess([listing]), configs, clock).run();
+        const explained = new FakeConsole();
+        Expect.that(new Cli(new FakeEnvironment(ci, directory: "/p"), explained, files, new FakeProcess([listing]), configs, clock, base).run() == ExitCode.success);
+        Expect.that(explained.written.join("").contains("::warning file=.rulebook/baseline.json,line=1,title=rulebook/no-weakening::The baseline hides 1 more p/todo warning in a.md, because the docs keep one more TODO"));
     }
 
     private static ExitCode run(FakeConsole console, string command)

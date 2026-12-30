@@ -8,7 +8,11 @@ public struct Known
         public string rule { get; },
         public string message { get; },
         public int count { get; },
+        // Why the baseline took this warning in, or grew its count, which a strict check against the base branch then accepts.
+        public string reason { get; } = "",
     ) {}
+
+    public bool isSame(Known other) => other.file == this.file && other.rule == this.rule && other.message == this.message;
 
     public bool isOf(Finding finding) => finding.path == this.file && finding.rule == this.rule && finding.message == this.message;
 }

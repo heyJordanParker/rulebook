@@ -4,5 +4,6 @@ internal struct BaselineOptions
 {
     public BaselineOptions(
         public bool prune { get; } = false,
+        public string reason { get; } = "",
     ) {}
 }

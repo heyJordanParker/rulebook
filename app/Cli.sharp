@@ -55,7 +55,10 @@ public class Cli
                 .map((Config config) => Rulebook.relativeFolder(config.folder.startsWith(base.root) ? base.root : root, config.folder))
                 .distinct();
             const home = this.environment.variable("HOME") ?? "";
-            const weaker = await this.rulebook().weakenings(new Rulebook(this.files, this.process, base.configs, home), base.root, root, folders);
+            const weaker = [
+                ...await this.rulebook().weakenings(new Rulebook(this.files, this.process, base.configs, home), base.root, root, folders),
+                ...options.strict ? Cli.grown(await this.knownOf(base.root), await this.knownOf(root)) : [],
+            ];
 
             return await this.checkFiles(root, "", format, skip, options.strict, weaker);
         }
@@ -121,7 +124,8 @@ public class Cli
             this.console.writeLine(Report.of(result, format, texts));
         }
         // A strict check fails on every warning too, since the baseline already took out the known ones.
-        const failing = result.findings.filter((Finding finding) => finding.severity == Severity.Error || strict);
+        // A weakening with its reason stays a warning even then, as its reason is what accepts it.
+        const failing = [...weaker.filter((Finding finding) => finding.severity == Severity.Error), ...fresh.filter((Finding finding) => finding.severity == Severity.Error || strict)];
 
         return failing.count() > 0 ? ExitCode.failure : result.failures.count() > 0 ? new ExitCode(2) : ExitCode.success;
     }
@@ -208,14 +212,21 @@ public class Cli
                 current[index] = new Known(known.file, known.rule, known.message, known.count + 1);
             }
         }
-        List<Known> kept = current;
+        const recorded = await this.knownOf(root);
+        List<Known> kept = [];
         if (options.prune) {
-            kept = [];
-            for (const old of await this.knownOf(root)) {
-                const now = current.firstOrNull((Known known) => known.file == old.file && known.rule == old.rule && known.message == old.message);
+            for (const old of recorded) {
+                const now = current.firstOrNull((Known known) => known.isSame(old));
                 if (now is not null) {
-                    kept.add(new Known(old.file, old.rule, old.message, now.count < old.count ? now.count : old.count));
+                    kept.add(new Known(old.file, old.rule, old.message, now.count < old.count ? now.count : old.count, old.reason));
                 }
+            }
+        } else {
+            // An entry keeps its reason while its count stays, and takes --reason once it is new, grew, or has none.
+            for (const now of current) {
+                const old = recorded.firstOrNull((Known known) => known.isSame(now));
+                const reason = old is not null && now.count <= old.count && (old.reason.length() > 0 || options.reason.length() == 0) ? old.reason : options.reason;
+                kept.add(new Known(now.file, now.rule, now.message, now.count, reason));
             }
         }
         await this.files.createDirectory(Path.join(root, ".rulebook"));
@@ -227,6 +238,24 @@ public class Cli
         this.console.writeLine(`.rulebook/baseline.json: ${total} ${total == 1 ? "warning" : "warnings"} a check no longer shows.`);
 
         return ExitCode.success;
+    }
+
+    // Each baseline entry that is new or hides more warnings than at the base, as an error, or a warning when it gives its reason.
+    private static List<Finding> grown(List<Known> base, List<Known> head)
+    {
+        List<Finding> findings = [];
+        for (const now of head) {
+            const more = now.count - (base.firstOrNull((Known known) => known.isSame(now))?.count ?? 0);
+            if (more <= 0) {
+                continue;
+            }
+            const change = `The baseline hides ${more} more ${now.rule} ${more == 1 ? "warning" : "warnings"} in ${now.file}`;
+            findings.add(now.reason.length() == 0
+                ? new Finding(".rulebook/baseline.json", 1, "rulebook/no-weakening", Severity.Error, `${change}. Fix them, or record them with rulebook baseline --reason.`)
+                : new Finding(".rulebook/baseline.json", 1, "rulebook/no-weakening", Severity.Warning, `${change}, because ${now.reason}`));
+        }
+
+        return findings;
     }
 
     private async List<Known> knownOf(string root)
