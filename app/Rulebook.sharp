@@ -294,6 +294,11 @@ public class Rulebook
                         if (dropped.count() > 0) {
                             changes.add(`${id} no longer covers ${dropped.join(", ")}`);
                         }
+                        for (const example of wasCheck.invalidExamples()) {
+                            if (!await nowCheck.flagsExample(example)) {
+                                changes.add(`${id} no longer flags the invalid example '${example}' it flagged at the base`);
+                            }
+                        }
                     }
                     const freed = now.roles.count() == 0 ? [] : was.roles.count() == 0 ? ["every agent"] : was.roles.filter((string role) => !now.roles.contains(role));
                     if (freed.count() > 0) {

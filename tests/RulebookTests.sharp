@@ -389,6 +389,20 @@ public class RulebookTests
         Expect.that((await base.weakenings(head, "/p", "/p", [""])).count() == 0);
     }
 
+    [Test]
+    public async void aRuleThatStopsFlaggingItsInvalidExampleIsWeaker()
+    {
+        const was = "message: Finish it.\nfiles: ['**/*.md']\nregex: 'TODO|FIXME'\ninvalid:\n  - 'TODO'\n  - 'FIXME'\n";
+        const now = "message: Finish it.\nfiles: ['**/*.md']\nregex: 'TODO'\ninvalid:\n  - 'TODO'\n";
+        const files = new FakeFiles(["/b/rules/todo.yml": was, "/p/rules/todo.yml": now], ["/b", "/b/rules", "/p", "/p/rules"]);
+        const plugin = new Plugin("p", "rules");
+        const base = new Rulebook(files, new FakeProcess(), [new Config(plugins: [plugin]).at("/b")]);
+        const head = new Rulebook(files, new FakeProcess(), [new Config(plugins: [plugin]).at("/p")]);
+        Expect.that((await head.weakenings(base, "/b", "/p", [""])).map((f) => f.message) == [
+            "p/todo no longer flags the invalid example 'FIXME' it flagged at the base. Give the change a reason in the config's Setting, or undo it.",
+        ]);
+    }
+
     private static Rulebook rulebook()
         => new Rulebook(
             new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),

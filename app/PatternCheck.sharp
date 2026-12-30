@@ -39,6 +39,10 @@ internal class PatternCheck : Check
     public async List<Finding> check(Target target) => (await this.lines(target)).map((int line) =>
         new Finding(target.path, line, this.rule, this.level, this.message, this.fix));
 
+    public List<string> invalidExamples() => this.invalid;
+
+    public async bool flagsExample(string example) => await this.flags(example);
+
     public async List<string> brokenExamples()
     {
         List<string> broken = [];
