@@ -1,0 +1,12 @@
+namespace Rulebook;
+
+// The texts a rule checks that are no file: a shell command, an agent's final reply, and the end of its turn.
+public enum Message : string
+{
+    case Command = "@command";
+    case Reply = "@reply";
+    case Finish = "@finish";
+
+    // Whether a refusal of this message stops a turn, which allows a longer refusal than a tool call.
+    public bool endsTurn() => this == Message.Reply || this == Message.Finish;
+}

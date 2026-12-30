@@ -67,24 +67,10 @@ public class Cli
                 root,
                 result.findings.map((Finding finding) => finding.rule).distinct(),
             ));
+            const target = targets[0];
             const subject = options.command.length() > 0 ? "Command" : `Edit to ${options.stdinFilePath}`;
-            this.console.writeLine(errors.count() == 0
-                ? `${subject} allowed with warnings:`
-                : `${subject} refused. Fix every error, then ${options.command.length() > 0 ? "send it" : "edit"} again.`);
-            for (const finding of result.findings) {
-                if (options.command.length() == 0 && finding.path != options.stdinFilePath) {
-                    this.console.writeLine(`This write breaks ${finding.path}, line ${finding.line}:`);
-                }
-                this.console.writeLine(`  ${finding.line}  ${finding.severity.value}  ${finding.rule}  ${finding.message}`);
-                const written = targets.firstOrNull((Target target) => target.path == finding.path);
-                const quoted = written is null ? "" : written.after.split("\n").getOrNull(finding.line - 1) ?? "";
-                if (quoted.trim().length() > 0) {
-                    this.console.writeLine(`     > ${quoted.trim()}`);
-                }
-                if (finding.fix.length() > 0) {
-                    this.console.writeLine(`     fix: ${finding.fix}`);
-                }
-            }
+            const again = options.command.length() > 0 ? "send it" : Message.tryFrom(options.stdinFilePath) == Message.Reply ? "write the whole reply" : "edit";
+            this.console.writeLine(Denial.of(result, new Target(target.kind, options.command.length() > 0 ? "@command" : options.stdinFilePath, target.after), subject, again));
         }
 
         return errors.count() > 0 ? ExitCode.failure : result.failures.count() > 0 ? new ExitCode(2) : ExitCode.success;

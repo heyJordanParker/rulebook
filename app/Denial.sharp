@@ -1,0 +1,59 @@
+namespace Rulebook;
+
+// What an agent reads when its call is refused or warned on, short enough that it never floods the agent's context.
+public static class Denial
+{
+    // A tool call's denial, in bytes.
+    public const int CALL = 600;
+
+    // A refused reply or turn end, in bytes and in findings.
+    public const int TURN = 1500;
+    public const int TURN_FINDINGS = 5;
+
+    // The text for the findings of one target, or "" when it has none. subject names the call, as "Command" or "Edit to a.ts".
+    public static string of(Result result, Target target, string subject, string again)
+    {
+        if (result.findings.count() == 0) {
+            return "";
+        }
+        const errors = result.findings.filter((Finding finding) => finding.severity == Severity.Error).count();
+        const turn = Message.tryFrom(target.path)?.endsTurn() ?? false;
+        const limit = turn ? Denial.TURN : Denial.CALL;
+        const head = errors == 0 ? `${subject} allowed with warnings:` : `${subject} refused. Fix every error, then ${again} again.`;
+        List<string> blocks = result.findings.map((Finding finding) => Denial.block(finding, target));
+        string text = `${head}\n${blocks[0]}`;
+        let shown = 1;
+        while (shown < blocks.count() && (!turn || shown < Denial.TURN_FINDINGS)) {
+            const more = blocks.count() - shown - 1;
+            const tail = more > 0 ? `\n+${more} more` : "";
+            if (`${text}\n${blocks[shown]}${tail}`.toBytes().length() > limit) {
+                break;
+            }
+            text = `${text}\n${blocks[shown]}`;
+            shown = shown + 1;
+        }
+        if (shown < blocks.count()) {
+            text = `${text}\n+${blocks.count() - shown} more`;
+        }
+
+        return text;
+    }
+
+    private static string block(Finding finding, Target target)
+    {
+        List<string> lines = [];
+        if (!target.path.startsWith("@") && finding.path != target.path) {
+            lines.add(`This write breaks ${finding.path}, line ${finding.line}:`);
+        }
+        lines.add(`  ${finding.line}  ${finding.severity.value}  ${finding.rule}  ${finding.message}`);
+        const quoted = finding.path == target.path ? target.after.split("\n").getOrNull(finding.line - 1) ?? "" : "";
+        if (quoted.trim().length() > 0) {
+            lines.add(`     > ${quoted.trim()}`);
+        }
+        if (finding.fix.length() > 0) {
+            lines.add(`     fix: ${finding.fix}`);
+        }
+
+        return lines.join("\n");
+    }
+}

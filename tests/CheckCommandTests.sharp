@@ -24,11 +24,7 @@ public class CheckCommandTests
         const console = new FakeConsole();
         const code = CheckCommandTests.run(console, "ls\ngit reset --hard");
         Expect.that(code == ExitCode.failure);
-        Expect.that(console.written == [
-            "Command refused. Fix every error, then send it again.\n",
-            "  2  error  p/no-reset  Don't run git reset.\n",
-            "     > git reset --hard\n",
-        ]);
+        Expect.that(console.written.join("") == "Command refused. Fix every error, then send it again.\n  2  error  p/no-reset  Don't run git reset.\n     > git reset --hard\n");
     }
 
     [Test]
@@ -122,6 +118,32 @@ public class CheckCommandTests
         const strict = new Cli(new FakeEnvironment(["rulebook", "check", "--format=github", "--strict"], directory: "/p"), new FakeConsole(), files, new FakeProcess([listing]), configs, new FakeClock(Instant.ofEpochMilliseconds(0))).run();
         Expect.that(loose == ExitCode.success);
         Expect.that(strict == ExitCode.failure);
+    }
+
+    [Test]
+    public void aRefusalStaysUnder600Bytes()
+    {
+        const console = new FakeConsole();
+        const lines = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map((int at) => `git reset --hard HEAD~${at}`);
+        Expect.that(CheckCommandTests.run(console, lines.join("\n")) == ExitCode.failure);
+        const text = console.written.join("");
+        Expect.that(text.toBytes().length() <= 601);
+        Expect.that(text.contains("  1  error  p/no-reset  Don't run git reset."));
+        Expect.that(text.trimEnd().endsWith(" more"));
+    }
+
+    [Test]
+    public void aRefusedReplyShowsAtMostFiveFindings()
+    {
+        const console = new FakeConsole();
+        const environment = new FakeEnvironment(["rulebook", "check", "--stdin-file-path=@reply"], ["RULEBOOK_STDIN": "/in"], "/p");
+        const todo = "message: Finish it.\nfiles: ['@reply']\nregex: 'TODO'\n";
+        const files = new FakeFiles(["/p/rules/no-todo.yml": todo, "/in": "TODO\nTODO\nTODO\nTODO\nTODO\nTODO\nTODO\n"], ["/p", "/p/rules"]);
+        new Cli(environment, console, files, new FakeProcess(), [new Config(plugins: [new Plugin("p", "rules")]).at("/p")], new FakeClock(Instant.ofEpochMilliseconds(0))).run();
+        const text = console.written.join("");
+        Expect.that(text.startsWith("Edit to @reply refused. Fix every error, then write the whole reply again."));
+        Expect.that(text.split("p/no-todo").count() - 1 == 5);
+        Expect.that(text.trimEnd().endsWith("+2 more"));
     }
 
     private static ExitCode run(FakeConsole console, string command)
