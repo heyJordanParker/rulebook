@@ -266,6 +266,22 @@ public class RulebookTests
         ]);
     }
 
+    [Test]
+    public async void anEditWarnsOnTheErrorsItDidNotWrite()
+    {
+        const todo = "message: Finish it.\nfiles: ['**/*.md']\nregex: 'TODO'\n";
+        const files = new FakeFiles(["/p/rules/no-todo.yml": todo], ["/p", "/p/rules"]);
+        const edit = [new Target(TargetKind.Edit, "/p/a.md", "TODO old\nok\nTODO new\n", "TODO old\nok\n")];
+        const plugin = new Config(plugins: [new Plugin("p", "rules")]).at("/p");
+        const found = (await new Rulebook(files, new FakeProcess(), [plugin]).evaluate(new Request("/p", edit, Scope.Edit))).findings;
+        Expect.that(found.map((finding) => `${finding.line} ${finding.severity.value}`) == ["1 warning", "3 error"]);
+        const strict = [plugin, new Config(existingErrors: Severity.Error).at("/p")];
+        const kept = (await new Rulebook(files, new FakeProcess(), strict).evaluate(new Request("/p", edit, Scope.Edit))).findings;
+        Expect.that(kept.map((finding) => finding.severity.value) == ["error", "error"]);
+        const whole = (await new Rulebook(files, new FakeProcess(), [plugin]).evaluate(new Request("/p", edit, Scope.All))).findings;
+        Expect.that(whole.map((finding) => finding.severity.value) == ["error", "error"]);
+    }
+
     private static Rulebook rulebook()
         => new Rulebook(
             new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),

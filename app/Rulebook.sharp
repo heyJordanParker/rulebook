@@ -26,6 +26,9 @@ public class Rulebook
             const [rules, unknown] = Rulebook.overridden(listed, request.overrides);
             failures = [...failures, ...[...broken, ...unknown].filter((string failure) => !failures.contains(failure))];
             const path = Rulebook.relative(request.root, target.path);
+            const existing = request.scope == Scope.Edit && target.kind == TargetKind.Edit && target.before.length() > 0
+                ? [this.existingErrorsOf(request.root, target.path), Rulebook.writtenLines(target.before, target.after)]
+                : null;
             for (const finding of await this.ruleFileFindings(target, path)) {
                 findings.add(finding);
             }
@@ -36,7 +39,9 @@ public class Rulebook
                 try {
                     for (const finding of await rule.check.check(new Target(target.kind, path, target.after, target.before, request.trace, request.root))) {
                         const own = finding.rule.equals(rule.check.id()) || rule.severity == Severity.Warning;
-                        findings.add(new Finding(finding.path, finding.line, finding.rule, own ? rule.severity : finding.severity, finding.message, finding.fix));
+                        const severity = own ? rule.severity : finding.severity;
+                        const old = existing is not null && finding.path == path && severity == Severity.Error && !existing[1].contains(finding.line);
+                        findings.add(new Finding(finding.path, finding.line, finding.rule, old ? existing[0] : severity, finding.message, finding.fix));
                     }
                 } catch (LinterFailure failure) {
                     failures.add(failure.getMessage());
@@ -253,6 +258,41 @@ public class Rulebook
         this.plugins.set(key, loaded);
 
         return loaded;
+    }
+
+    // The severity the nearest config gives an error on a line the edit did not write.
+    private Severity existingErrorsOf(string root, string path)
+    {
+        const layers = this.configs
+            .filter((Config config) => config.appliesTo(root, path))
+            .sortedBy((Config config) => config.isGlobal ? 0 : config.folder.length());
+        Severity severity = Severity.Warning;
+        for (const config of Rulebook.flattened(layers)) {
+            severity = config.existingErrors ?? severity;
+        }
+
+        return severity;
+    }
+
+    // The numbers of the lines an edit wrote: each line of the text after it that the text before it lacks.
+    private static List<int> writtenLines(string before, string after)
+    {
+        Map<string, int> left = [:];
+        for (const line of before.split("\n")) {
+            left.set(line, (left.get(line) ?? 0) + 1);
+        }
+        List<int> written = [];
+        const lines = after.split("\n");
+        for (let index = 0; index < lines.count(); index = index + 1) {
+            const kept = left.get(lines[index]) ?? 0;
+            if (kept > 0) {
+                left.set(lines[index], kept - 1);
+            } else {
+                written.add(index + 1);
+            }
+        }
+
+        return written;
     }
 
     // Whether a check's --skip names the rule, or the plugin or folder of rules it is in.
