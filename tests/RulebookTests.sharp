@@ -282,6 +282,60 @@ public class RulebookTests
         Expect.that(whole.map((finding) => finding.severity.value) == ["error", "error"]);
     }
 
+    [Test]
+    public async void recommendedWarnsOnAPromptThatNamesWhatIsNotThere()
+    {
+        const files = new FakeFiles([
+            "/p/docs/guide.md": "Guide.\n",
+            "/p/bun.lock": "",
+            "/p/package.json": "{\"name\": \"p\", \"scripts\": {\"test\": \"bun test\"}}",
+            "/home/notes.md": "Notes.\n",
+        ], ["/p", "/p/docs", "/home"]);
+        const rulebook = new Rulebook(files, new FakeProcess(), [new Config(extends: [Config.recommended()]).at("/p")], "/home");
+        const paragraph = "The parser reads each file once and keeps its tree for the rules that follow it.";
+        const prompt = [
+            "See [the guide](docs/guide.md), [notes](~/notes.md), [gone](docs/gone.md), and [web](https://x.y).",
+            "",
+            "Read `docs/missing.md` first, then `docs/guide.md`.",
+            "",
+            "Install with `npm install`, then run `bun run test` and `bun run build`.",
+            "",
+            paragraph,
+            "",
+            paragraph,
+            "",
+        ].join("\n");
+        const result = await rulebook.evaluate(new Request("/p", [new Target(TargetKind.Edit, "/p/AGENTS.md", prompt)], Scope.All));
+        Expect.that(result.findings.map((f) => `${f.line} ${f.rule} ${f.severity.value}`) == [
+            "1 rulebook/broken-links warning",
+            "3 rulebook/stale-references warning",
+            "5 rulebook/stale-references warning",
+            "5 rulebook/toolchain-contradictions warning",
+            "9 rulebook/duplicate-instructions warning",
+        ]);
+    }
+
+    [Test]
+    public async void duplicateInstructionsFindsAParagraphACLAUDEmdAboveHolds()
+    {
+        const paragraph = "The parser reads each file once and keeps its tree for the rules that follow it.";
+        const files = new FakeFiles(["/p/CLAUDE.md": `# p\n\n${paragraph}\n`], ["/p", "/p/app"]);
+        const rulebook = new Rulebook(files, new FakeProcess(), [new Config(extends: [Config.recommended()]).at("/p")]);
+        const result = await rulebook.evaluate(new Request("/p", [new Target(TargetKind.Edit, "/p/app/AGENTS.md", `Intro.\n\n${paragraph}\n`)], Scope.All));
+        Expect.that(result.findings.map((f) => `${f.line} ${f.message}`) == ["3 This paragraph repeats CLAUDE.md:3, which every agent here already reads. Keep one of them."]);
+    }
+
+    [Test]
+    public async void uncheckedClaimsFlagsAnAbsoluteOutsideQuotes()
+    {
+        const rulebook = new Rulebook(new FakeFiles([:], ["/p"]), new FakeProcess(), [
+            new Config(extends: [Config.recommended()], rules: [new Setting("rulebook/unchecked-claims", Severity.Warning)]).at("/p"),
+        ]);
+        const prompt = "Never push to main.\nRun `never-mind` when \"always\" shows.\n# Always\n";
+        const result = await rulebook.evaluate(new Request("/p", [new Target(TargetKind.Edit, "/p/AGENTS.md", prompt)], Scope.All));
+        Expect.that(result.findings.map((f) => `${f.line} ${f.rule}`) == ["1 rulebook/unchecked-claims"]);
+    }
+
     private static Rulebook rulebook()
         => new Rulebook(
             new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),

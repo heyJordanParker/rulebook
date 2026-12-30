@@ -1,0 +1,39 @@
+namespace Rulebook;
+
+import Sharp.Text.Regex;
+
+internal class UncheckedClaims : PromptRule
+{
+    public UncheckedClaims(
+        private List<string> prompts = [],
+    ) {}
+
+    public string id() => "rulebook/unchecked-claims";
+
+    public string description() => "Back each absolute instruction with a rule.";
+
+    public Severity severity() => Severity.Off;
+
+    public PromptRule withPrompts(List<string> prompts, List<Check> commandRules) => new UncheckedClaims(prompts);
+
+    public bool covers(string path) => this.prompts.any((string glob) => Glob.regex(glob)?.matches(path) ?? false);
+
+    public List<TargetKind> kinds() => TargetKind.written();
+
+    public async List<Finding> check(Target target)
+    {
+        const absolute = Regex.parse("~\\b(?:never|always|must|do not|don't|required)\\b~i").ok();
+        const quoted = Regex.parse("~`[^`]*`|\"[^\"]*\"|\u{201C}[^\u{201D}]*\u{201D}~u").ok();
+        const aside = Regex.parse("~^\\s*(?:#|<!--|\\||>)~").ok();
+        List<Finding> findings = [];
+        for (const prose of ProseLine.of(target.after)) {
+            const said = quoted?.replace("", prose.text) ?? prose.text;
+            if ((absolute?.matches(said) ?? false) && !(aside?.matches(prose.text) ?? false)) {
+                findings.add(new Finding(target.path, prose.line, this.id(), Severity.Error,
+                    "This line states an absolute that only the agent reading it enforces. Write a rulebook rule that checks it, or say it as advice."));
+            }
+        }
+
+        return findings;
+    }
+}

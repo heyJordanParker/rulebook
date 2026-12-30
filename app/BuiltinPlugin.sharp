@@ -5,7 +5,7 @@ import Sharp.System.Process;
 
 internal static class BuiltinPlugin
 {
-    public static List<Check> checks(Process process, Files files, List<string> ruleFolders = []) => [
+    public static List<Check> checks(Process process, Files files, List<string> ruleFolders = [], string home = "") => [
         new LinterCheck(new Shellcheck(process)),
         new LinterCheck(new Ruff(new LinterProgram(process))),
         new LinterCheck(new Bun(new LinterProgram(process))),
@@ -18,6 +18,11 @@ internal static class BuiltinPlugin
         new Guard(ruleFolders),
         new Contradictions(files),
         new Imports(files),
+        new BrokenLinks(files, home),
+        new StaleReferences(files),
+        new ToolchainContradictions(files),
+        new DuplicateInstructions(files),
+        new UncheckedClaims(),
         new DeadGlobs(),
     ];
 }

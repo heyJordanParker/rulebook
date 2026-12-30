@@ -1,0 +1,10 @@
+namespace Rulebook;
+
+// A file every agent harness loads from each folder above the one it works in.
+internal enum InstructionFile : string
+{
+    case Claude = "CLAUDE.md";
+    case ClaudeLocal = "CLAUDE.local.md";
+    case Agents = "AGENTS.md";
+    case Gemini = "GEMINI.md";
+}

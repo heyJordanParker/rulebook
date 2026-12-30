@@ -1,0 +1,56 @@
+namespace Rulebook;
+
+import Sharp.IO.Files;
+import Sharp.IO.Path;
+import Sharp.Text.Regex;
+
+internal class ToolchainContradictions : PromptRule
+{
+    public ToolchainContradictions(
+        private Files files,
+        private List<string> prompts = [],
+    ) {}
+
+    public string id() => "rulebook/toolchain-contradictions";
+
+    public string description() => "Name the package manager this project's lockfile names.";
+
+    public Severity severity() => Severity.Off;
+
+    public PromptRule withPrompts(List<string> prompts, List<Check> commandRules) => new ToolchainContradictions(this.files, prompts);
+
+    public bool covers(string path) => this.prompts.any((string glob) => Glob.regex(glob)?.matches(path) ?? false);
+
+    public List<TargetKind> kinds() => TargetKind.written();
+
+    public async List<Finding> check(Target target)
+    {
+        List<PackageTool> locked = [];
+        for (const tool of PackageTool.cases()) {
+            for (const lockfile of tool.lockfiles()) {
+                if (!locked.contains(tool) && await this.files.exists(Path.join(target.root, lockfile))) {
+                    locked.add(tool);
+                }
+            }
+        }
+        const span = Regex.parse("~`([^`\\n]+)`~").ok();
+        List<Finding> findings = [];
+        for (const prose of ProseLine.of(target.after)) {
+            for (const found of span?.matchAll(prose.text) ?? []) {
+                const program = Shell.of(found.get(1) ?? "").commands.getOrNull(0)?.argv.getOrNull(0) ?? "";
+                const tool = PackageTool.ofProgram(program);
+                if (tool is null) {
+                    continue;
+                }
+                // Only a project whose lockfiles name one tool of its kind contradicts another.
+                const owners = locked.filter((PackageTool owner) => tool.rivals().contains(owner));
+                if (owners.count() == 1 && owners[0] != tool) {
+                    findings.add(new Finding(target.path, prose.line, this.id(), Severity.Error,
+                        `This line runs ${program}, and this project's lockfile belongs to ${owners[0].value}. Run ${owners[0].value} instead.`));
+                }
+            }
+        }
+
+        return findings;
+    }
+}

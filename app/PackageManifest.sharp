@@ -1,0 +1,9 @@
+namespace Rulebook;
+
+// The part of a package.json a prompt's `npm run` names: its scripts.
+internal struct PackageManifest
+{
+    public PackageManifest(
+        public Map<string, string> scripts { get; } = [:],
+    ) {}
+}

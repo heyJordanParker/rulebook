@@ -1,0 +1,148 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+import Sharp.IO.Files;
+import Sharp.IO.Path;
+import Sharp.Text.Regex;
+
+internal class StaleReferences : PromptRule
+{
+    // Folders of built or installed files, whose names a prompt may give before they exist.
+    private const List<string> BUILT = ["node_modules", "dist", "build", "target", "out", "coverage", "vendor", ".git"];
+
+    public StaleReferences(
+        private Files files,
+        private List<string> prompts = [],
+    ) {}
+
+    public string id() => "rulebook/stale-references";
+
+    public string description() => "Name only files, scripts, and make targets that exist.";
+
+    public Severity severity() => Severity.Off;
+
+    public PromptRule withPrompts(List<string> prompts, List<Check> commandRules) => new StaleReferences(this.files, prompts);
+
+    public bool covers(string path) => this.prompts.any((string glob) => Glob.regex(glob)?.matches(path) ?? false);
+
+    public List<TargetKind> kinds() => TargetKind.written();
+
+    public async List<Finding> check(Target target)
+    {
+        // A skill, an agent, or a command describes any project it runs in, so its names need not exist in this one.
+        if (target.path.startsWith("@") || target.path.split("/").any((string part) => DescribingFolder.tryFrom(part) is not null)) {
+            return [];
+        }
+        const illustration = Regex.parse("~\\b(?:e\\.g\\.|for example|such as|like|create|creates|new|add|if present|removed|deleted|renamed|upstream|placeholder)\\b~i").ok();
+        const span = Regex.parse("~`([^`\\n]+)`~").ok();
+        const targets = await this.makeTargets(target.root);
+        List<Finding> findings = [];
+        for (const prose of ProseLine.of(target.after)) {
+            if (illustration?.matches(prose.text) ?? false) {
+                continue;
+            }
+            const spans = (span?.matchAll(prose.text) ?? []).map((Map<int|string, string> found) => (found.get(1) ?? "").trim());
+            const bases = [...ProseLine.bases(target.path), ...await this.namedFolders(target, spans)];
+            for (const named of spans) {
+                const missing = await this.missingPath(target.root, bases, named) ?? await this.missingScript(target.root, bases, named) ?? StaleReferences.missingTarget(named, targets);
+                if (missing is not null) {
+                    findings.add(new Finding(target.path, prose.line, this.id(), Severity.Error, missing));
+                }
+            }
+        }
+
+        return findings;
+    }
+
+    // The folders a line names, so a file it names after them is read from there too.
+    private async List<string> namedFolders(Target target, List<string> spans)
+    {
+        const plain = Regex.parse("~^[\\w.@\\x7e/-]+$~").ok();
+        List<string> folders = [];
+        for (const named of spans) {
+            if (!(plain?.matches(named) ?? false) || named.startsWith("/") || named.startsWith("\x7e")) {
+                continue;
+            }
+            for (const base of ProseLine.bases(target.path)) {
+                const path = base.length() == 0 ? named : `${base}/${named}`;
+                if (await this.files.exists(Path.join(target.root, path))) {
+                    folders.add(await this.files.isDirectory(Path.join(target.root, path)) ? path : Path.directory(path));
+                    break;
+                }
+            }
+        }
+
+        return folders;
+    }
+
+    private async string? missingPath(string root, List<string> bases, string named)
+    {
+        const plain = Regex.parse("~^[\\w.@\\x7e/-]+$~").ok();
+        const extension = Regex.parse("~\\.[A-Za-z0-9]+$~").ok();
+        if (!(plain?.matches(named) ?? false) || !named.contains("/") || named.startsWith("/") || named.startsWith("\x7e") || named.contains("://") || named.contains("...")) {
+            return null;
+        }
+        if (!(extension?.matches(named) ?? false) && !named.endsWith("/")) {
+            return null;
+        }
+        const parts = named.removeSuffix("/").split("/");
+        if (parts.any((string part) => StaleReferences.BUILT.contains(part))) {
+            return null;
+        }
+        let anchored = false;
+        for (const base of bases) {
+            if (await this.files.exists(Path.join(root, base, named))) {
+                return null;
+            }
+            anchored = anchored || await this.files.isDirectory(Path.join(root, base, parts[0]));
+        }
+
+        return anchored ? `\`${named}\` does not exist. Fix the name, or remove the reference.` : null;
+    }
+
+    private async string? missingScript(string root, List<string> bases, string named)
+    {
+        const run = Regex.parse("~^(?:npm|pnpm|yarn|bun) run ([\\w:.-]+)$~").ok();
+        const script = run?.match(named)?.get(1);
+        if (script is null) {
+            return null;
+        }
+        let manifests = 0;
+        for (const base of bases) {
+            const text = await this.files.read(Path.join(root, base, "package.json"));
+            if (text is null) {
+                continue;
+            }
+            manifests = manifests + 1;
+            if (Json.parse<PackageManifest>(text).ok()?.scripts.has(script) ?? false) {
+                return null;
+            }
+        }
+
+        return manifests == 0 ? null : `\`${named}\` runs the script ${script}, which package.json does not hold.`;
+    }
+
+    // The Makefile's targets, or null when it has none or reads them from elsewhere.
+    private async List<string>? makeTargets(string root)
+    {
+        const text = await this.files.read(Path.join(root, "Makefile"));
+        const included = Regex.parse("~^\\s*-?include\\b|^[^\\s#:]*%[^:]*:~m").ok();
+        if (text is null || (included?.matches(text) ?? true)) {
+            return null;
+        }
+        const rule = Regex.parse("~^([A-Za-z0-9_.-]+)\\s*:(?!=)~m").ok();
+
+        return (rule?.matchAll(text) ?? []).map((Map<int|string, string> found) => found.get(1) ?? "");
+    }
+
+    private static string? missingTarget(string named, List<string>? targets)
+    {
+        const make = Regex.parse("~^make ([A-Za-z0-9_.-]+)$~").ok();
+        const name = make?.match(named)?.get(1);
+        if (name is null || targets is null || targets.contains(name)) {
+            return null;
+        }
+
+        return `\`${named}\` runs the make target ${name}, which the Makefile does not hold.`;
+    }
+}

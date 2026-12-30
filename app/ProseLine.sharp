@@ -1,0 +1,53 @@
+namespace Rulebook;
+
+import Sharp.IO.Path;
+import Sharp.Text.Regex;
+
+// A line of a prompt that is prose, outside every code fence, with its number.
+internal struct ProseLine
+{
+    public ProseLine(
+        public string text { get; },
+        public int line { get; },
+    ) {}
+
+    // Every line outside the prompt's code fences. A fence closes only with the mark it opened with, at least as long.
+    public static List<ProseLine> of(string text)
+    {
+        const opening = Regex.parse("~^\\s{0,3}(`{3,}|\\x7e{3,})~").ok();
+        List<ProseLine> lines = [];
+        string fence = "";
+        let number = 0;
+        for (const written of text.split("\n")) {
+            number = number + 1;
+            const mark = opening?.match(written)?.get(1) ?? "";
+            if (fence.length() > 0) {
+                if (mark.length() >= fence.length() && mark.substring(0, 1) == fence.substring(0, 1)) {
+                    fence = "";
+                }
+                continue;
+            }
+            if (mark.length() > 0) {
+                fence = mark;
+                continue;
+            }
+            lines.add(new ProseLine(written, number));
+        }
+
+        return lines;
+    }
+
+    // The folders a prompt's names are read from: its own folder, then each folder above it up to the project's root, as paths inside the project.
+    public static List<string> bases(string path)
+    {
+        List<string> bases = [];
+        string folder = path.contains("/") ? Path.directory(path) : "";
+        while (true) {
+            bases.add(folder);
+            if (folder.length() == 0) {
+                return bases;
+            }
+            folder = folder.contains("/") ? Path.directory(folder) : "";
+        }
+    }
+}

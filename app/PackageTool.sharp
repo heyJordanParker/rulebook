@@ -1,0 +1,38 @@
+namespace Rulebook;
+
+// A program that installs a project's packages, with the lockfiles that say a project uses it and the programs it also runs as.
+internal enum PackageTool : string
+{
+    case Npm = "npm";
+    case Pnpm = "pnpm";
+    case Yarn = "yarn";
+    case Bun = "bun";
+    case Uv = "uv";
+    case Poetry = "poetry";
+    case Pipenv = "pipenv";
+
+    public List<string> lockfiles() => match (this) {
+        PackageTool.Npm => ["package-lock.json", "npm-shrinkwrap.json"],
+        PackageTool.Pnpm => ["pnpm-lock.yaml"],
+        PackageTool.Yarn => ["yarn.lock"],
+        PackageTool.Bun => ["bun.lock", "bun.lockb"],
+        PackageTool.Uv => ["uv.lock"],
+        PackageTool.Poetry => ["poetry.lock"],
+        PackageTool.Pipenv => ["Pipfile.lock"],
+    };
+
+    // The tools a project picks one of: JavaScript's, or Python's.
+    public List<PackageTool> rivals()
+    {
+        const javascript = [PackageTool.Npm, PackageTool.Pnpm, PackageTool.Yarn, PackageTool.Bun];
+
+        return javascript.contains(this) ? javascript : [PackageTool.Uv, PackageTool.Poetry, PackageTool.Pipenv];
+    }
+
+    // The tool a program a prompt runs belongs to, as npx to npm.
+    public static PackageTool? ofProgram(string program) => match (PackageRunner.tryFrom(program)) {
+        PackageRunner.Npx => PackageTool.Npm,
+        PackageRunner.Bunx => PackageTool.Bun,
+        null => PackageTool.tryFrom(program),
+    };
+}

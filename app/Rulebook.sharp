@@ -15,6 +15,8 @@ public class Rulebook
         private Files files,
         private Process process,
         private List<Config> configs = [],
+        // The home folder a prompt's ~/ link names.
+        private string home = "",
     ) {}
 
     public async Result evaluate(Request request)
@@ -135,7 +137,7 @@ public class Rulebook
                 ruleFolders.add(Rulebook.relative(root, plugin.folder.startsWith("/") ? plugin.folder : Path.join(config.folder, plugin.folder)));
             }
         }
-        for (const check of BuiltinPlugin.checks(this.process, this.files, ruleFolders)) {
+        for (const check of BuiltinPlugin.checks(this.process, this.files, ruleFolders, this.home)) {
             rules.set(check.id(), new Rule(check, Severity.Off, []));
             order.add(check.id());
         }

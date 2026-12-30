@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+// A program that runs a package's binary for a package tool.
+internal enum PackageRunner : string
+{
+    case Npx = "npx";
+    case Bunx = "bunx";
+}

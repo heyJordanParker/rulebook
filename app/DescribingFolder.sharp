@@ -1,0 +1,9 @@
+namespace Rulebook;
+
+// A folder of prompts that describe any project they run in: a skill, an agent, or a command.
+internal enum DescribingFolder : string
+{
+    case Skills = "skills";
+    case Agents = "agents";
+    case Commands = "commands";
+}

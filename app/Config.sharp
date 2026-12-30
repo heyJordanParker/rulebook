@@ -19,6 +19,10 @@ public struct Config
         rules: [
             new Setting("rulebook/imports", Severity.Error),
             new Setting("rulebook/contradictions", Severity.Warning),
+            new Setting("rulebook/broken-links", Severity.Warning),
+            new Setting("rulebook/stale-references", Severity.Warning),
+            new Setting("rulebook/toolchain-contradictions", Severity.Warning),
+            new Setting("rulebook/duplicate-instructions", Severity.Warning),
         ],
         files: ["**/AGENTS.md", "**/SKILL.md"],
     );

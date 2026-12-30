@@ -1,0 +1,50 @@
+namespace Rulebook;
+
+import Sharp.IO.Files;
+import Sharp.IO.Path;
+import Sharp.Text.Regex;
+
+internal class BrokenLinks : PromptRule
+{
+    public BrokenLinks(
+        private Files files,
+        private string home,
+        private List<string> prompts = [],
+    ) {}
+
+    public string id() => "rulebook/broken-links";
+
+    public string description() => "Link only files that exist.";
+
+    public Severity severity() => Severity.Off;
+
+    public PromptRule withPrompts(List<string> prompts, List<Check> commandRules) => new BrokenLinks(this.files, this.home, prompts);
+
+    public bool covers(string path) => this.prompts.any((string glob) => Glob.regex(glob)?.matches(path) ?? false);
+
+    public List<TargetKind> kinds() => TargetKind.written();
+
+    public async List<Finding> check(Target target)
+    {
+        const link = Regex.parse("~\\[[^\\]]*\\]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)~").ok();
+        const scheme = Regex.parse("~^[a-z][a-z0-9+.-]*:~i").ok();
+        const template = Regex.parse("~[<>{}$*]~").ok();
+        List<Finding> findings = [];
+        for (const prose of ProseLine.of(target.after)) {
+            for (const found of link?.matchAll(prose.text) ?? []) {
+                const named = ((found.get(1) ?? "").split("#")[0].split("?")[0]).replace("%20", " ");
+                if (named.length() == 0 || named.startsWith("/") || (scheme?.matches(named) ?? false) || (template?.matches(named) ?? false)) {
+                    continue;
+                }
+                const path = named.startsWith("~/")
+                    ? Path.join(this.home, named.substring(2))
+                    : Path.join(target.root, ImportPath.normal(Path.join(Path.directory(target.path), named)));
+                if (!await this.files.exists(path)) {
+                    findings.add(new Finding(target.path, prose.line, this.id(), Severity.Error, `The link names ${named}, which does not exist. Fix the path or remove the link.`));
+                }
+            }
+        }
+
+        return findings;
+    }
+}

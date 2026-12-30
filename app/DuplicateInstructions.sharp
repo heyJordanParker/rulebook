@@ -1,0 +1,97 @@
+namespace Rulebook;
+
+import Sharp.IO.Files;
+import Sharp.IO.Path;
+
+internal class DuplicateInstructions : PromptRule
+{
+    // A paragraph shorter than this says too little for a repeat of it to cost a reader.
+    private const int CHARACTERS = 60;
+    private const int WORDS = 10;
+
+    public DuplicateInstructions(
+        private Files files,
+        private List<string> prompts = [],
+    ) {}
+
+    public string id() => "rulebook/duplicate-instructions";
+
+    public string description() => "Don't repeat a paragraph in a Prompt, or from a CLAUDE.md, AGENTS.md, or GEMINI.md above it.";
+
+    public Severity severity() => Severity.Off;
+
+    public PromptRule withPrompts(List<string> prompts, List<Check> commandRules) => new DuplicateInstructions(this.files, prompts);
+
+    public bool covers(string path) => this.prompts.any((string glob) => Glob.regex(glob)?.matches(path) ?? false);
+
+    public List<TargetKind> kinds() => TargetKind.written();
+
+    public async List<Finding> check(Target target)
+    {
+        const own = DuplicateInstructions.paragraphs(target.after);
+        List<Finding> findings = [];
+        Map<string, int> seen = [:];
+        for (const paragraph of own) {
+            const first = seen.get(paragraph.text);
+            if (first is null) {
+                seen.set(paragraph.text, paragraph.line);
+            } else {
+                findings.add(new Finding(target.path, paragraph.line, this.id(), Severity.Error, `This paragraph repeats line ${first}. Keep one of them.`));
+            }
+        }
+        if (target.path.startsWith("@")) {
+            return findings;
+        }
+        for (const base of ProseLine.bases(target.path)) {
+            for (const file of InstructionFile.cases()) {
+                const other = base.length() == 0 ? file.value : `${base}/${file.value}`;
+                const text = other == target.path ? null : await this.files.read(Path.join(target.root, other));
+                if (text is null) {
+                    continue;
+                }
+                Map<string, int> theirs = [:];
+                for (const paragraph of DuplicateInstructions.paragraphs(text)) {
+                    theirs.set(paragraph.text, paragraph.line);
+                }
+                for (const paragraph of own) {
+                    const at = theirs.get(paragraph.text);
+                    if (at is not null) {
+                        findings.add(new Finding(target.path, paragraph.line, this.id(), Severity.Error,
+                            `This paragraph repeats ${other}:${at}, which every agent here already reads. Keep one of them.`));
+                    }
+                }
+            }
+        }
+
+        return findings;
+    }
+
+    // Each paragraph of prose long enough to count, with its words joined by one space, at the line it starts.
+    private static List<ProseLine> paragraphs(string text)
+    {
+        List<ProseLine> paragraphs = [];
+        List<string> current = [];
+        let start = 0;
+        let previous = -1;
+        for (const prose of [...ProseLine.of(text), new ProseLine("", -2)]) {
+            const heading = prose.text.trimStart().startsWith("#");
+            if (prose.text.trim().length() == 0 || heading || prose.line != previous + 1) {
+                const words = current.join(" ").split(" ").map((string word) => word.trim()).filter((string word) => word.length() > 0);
+                const joined = words.join(" ");
+                if (joined.length() >= DuplicateInstructions.CHARACTERS && words.count() >= DuplicateInstructions.WORDS) {
+                    paragraphs.add(new ProseLine(joined, start));
+                }
+                current = [];
+            }
+            if (prose.text.trim().length() > 0 && !heading) {
+                if (current.count() == 0) {
+                    start = prose.line;
+                }
+                current.add(prose.text);
+            }
+            previous = prose.line;
+        }
+
+        return paragraphs;
+    }
+}
