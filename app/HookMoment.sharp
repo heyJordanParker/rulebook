@@ -1,0 +1,16 @@
+namespace Rulebook;
+
+// One hook call, read from a harness's payload: the targets a call is about to write, the steps a finished call took, or a turn's end.
+internal struct HookMoment
+{
+    internal HookMoment(
+        internal HookPhase phase { get; },
+        internal string cwd { get; } = "",
+        internal string session { get; } = "",
+        internal List<string> roles { get; } = [],
+        internal List<Target> targets { get; } = [],
+        internal List<TraceStep> steps { get; } = [],
+        // Whether the harness already ended this turn once after a refusal, so a second refusal would loop.
+        internal bool again { get; } = false,
+    ) {}
+}

@@ -1,0 +1,9 @@
+namespace Rulebook;
+
+// The keys of a harness's hooks file that rulebook reads and writes.
+internal enum HooksKey : string
+{
+    case Version = "version";
+    case Hooks = "hooks";
+    case Rulebook = "rulebook";
+}

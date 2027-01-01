@@ -27,6 +27,7 @@ public class Cli
             .add("check", "Checks the project, a file, a command, or a text before it is written, against the project's rules.", this.check)
             .add("try", "Shows what the rules would do to a command, a write, a read, or a message, without running or recording it.", this.attempt)
             .add("inspect", "Lists the rules on in this project as JSON, or prints one rule whole with its recent hits.", this.inspect)
+            .add("hook", "Checks one call of an agent harness, from the JSON its hook sends on stdin, and answers in that harness's own form.", this.hook)
             .add("baseline", "Records the project's warnings in .rulebook/baseline.json, so a check shows only new ones. --prune drops the fixed ones.", this.baseline)
             .run();
 
@@ -165,6 +166,83 @@ public class Cli
         const before = await this.files.read(path);
 
         return new Target(before is null ? TargetKind.Add : TargetKind.Edit, path, await this.input(), before ?? "");
+    }
+
+    private async ExitCode hook(HookOptions options)
+    {
+        const harness = Harness.tryFrom(options.harness);
+        if (harness is null) {
+            this.console.writeError(`rulebook hook takes --harness ${Harness.cases().map((Harness known) => known.value).join(", ")}, not ${options.harness}.\n`);
+
+            return new ExitCode(2);
+        }
+        const reply = await this.hookReply(harness, options.@event);
+        if (reply.stdout.length() > 0) {
+            this.console.writeLine(reply.stdout);
+        }
+        if (reply.stderr.length() > 0) {
+            this.console.writeError(reply.stderr);
+        }
+
+        return new ExitCode(reply.code);
+    }
+
+    // A call rulebook could not read or check is refused, so no failure passes for a clean check.
+    private async HookReply hookReply(Harness harness, string @event)
+    {
+        if (Toggle.tryFrom(this.environment.variable("RULEBOOK") ?? "") == Toggle.Off) {
+            return HookReply.quiet(harness);
+        }
+        const root = this.root();
+        const payload = HookFields.read(await this.input());
+        if (payload is null) {
+            return HookEvent.named(@event)?.phase() == HookPhase.Before ? HookReply.before(harness, "rulebook could not check this: the hook's input is not a JSON object.", null) : HookReply.quiet(harness);
+        }
+        const moment = await HookReader.read(harness, HookEvent.named(@event), payload, root, this.files);
+        const traces = new Traces(this.environment, this.files);
+        if (moment.phase == HookPhase.After) {
+            if (moment.session.length() > 0) {
+                await traces.add(moment.session, moment.steps.map((TraceStep step) => new TraceStep(step.kind, step.kind == TraceKind.Edit ? Rulebook.relative(root, step.subject) : step.subject, step.exitCode, step.output)));
+            }
+
+            return HookReply.quiet(harness);
+        }
+        if (moment.phase == HookPhase.Other || moment.targets.count() == 0) {
+            return moment.phase == HookPhase.Before ? HookReply.before(harness, null, null) : HookReply.quiet(harness);
+        }
+        const trace = moment.session.length() > 0 ? await traces.of(moment.session) : [];
+        const result = await this.rulebook().evaluate(new Request(root, moment.targets, Scope.Edit, moment.roles, trace: trace));
+        List<string> texts = [];
+        for (let index = 0; index < moment.targets.count(); index++) {
+            const target = moment.targets[index];
+            const path = Rulebook.relative(root, target.path);
+            const own = result.findings.filter((Finding finding) => finding.path == path || index == 0 && !moment.targets.any((Target other) => Rulebook.relative(root, other.path) == finding.path));
+            const message = Message.tryFrom(target.path);
+            const subject = message == Message.Command ? "Command" : message == Message.Reply ? "Reply" : message == Message.Finish ? "Finish" : `Edit to ${path}`;
+            const again = message == Message.Reply ? "write the whole reply" : message is not null ? "send it" : "edit";
+            const text = Denial.of(new Result(own), new Target(target.kind, path, target.after), subject, again);
+            if (text.length() > 0) {
+                texts.add(text);
+            }
+        }
+        const errors = result.findings.filter((Finding finding) => finding.severity == Severity.Error).count();
+        if (result.findings.count() > 0) {
+            await new Events(this.environment, this.files).record(new Event(
+                this.clock.now().toString(),
+                errors > 0 ? EventKind.Refused : EventKind.Warned,
+                moment.targets.map((Target target) => Message.tryFrom(target.path) == Message.Command ? target.after : Rulebook.relative(root, target.path)).join(", "),
+                root,
+                result.findings.map((Finding finding) => finding.rule).distinct(),
+                moment.session.length() > 0 ? moment.session : null,
+            ));
+        }
+        const unavailable = result.status() == Status.Unavailable
+            ? `rulebook could not check this, so it holds the call until it can: ${result.failures.join("; ")}`
+            : null;
+        const refuse = errors > 0 || unavailable is not null ? [...errors > 0 ? texts : [], ...unavailable is string held ? [held] : []].join("\n") : null;
+        const note = refuse is null && texts.count() > 0 ? texts.join("\n") : null;
+
+        return moment.phase == HookPhase.Stop ? HookReply.stop(harness, refuse, moment.again) : HookReply.before(harness, refuse, note);
     }
 
     private async ExitCode inspect(InspectOptions options)

@@ -1,0 +1,40 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+import Sharp.IO.Files;
+import Sharp.IO.Path;
+import Sharp.System.Environment;
+
+// Each session's finished edits and runs, one JSON line each in rulebook's state folder, so a standalone hook checks a turn's end against them.
+internal class Traces
+{
+    internal Traces(
+        private Environment environment,
+        private Files files,
+    ) {}
+
+    internal async void add(string session, List<TraceStep> steps)
+    {
+        if (steps.count() == 0) {
+            return;
+        }
+        const folder = Path.join(Events.folder(this.environment), "traces");
+        await this.files.createDirectory(folder);
+        await this.files.append(this.file(session), steps.map((TraceStep step) => `${Json.encode(step)}\n`).join(""));
+    }
+
+    internal async List<TraceStep> of(string session)
+    {
+        List<TraceStep> steps = [];
+        for (const line of await this.files.readLines(this.file(session)) ?? []) {
+            const step = Json.parse<TraceStep>(line).ok();
+            if (step is not null) {
+                steps.add(step);
+            }
+        }
+
+        return steps;
+    }
+
+    private string file(string session) => Path.join(Events.folder(this.environment), "traces", `${session.replace("/", "_")}.jsonl`);
+}

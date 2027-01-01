@@ -1,0 +1,380 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+import Sharp.Encoding.JsonValue;
+import Sharp.IO.Files;
+import Sharp.IO.Path;
+import Sharp.System.Process;
+
+// Each harness's hooks file, with the entries that run rulebook hook merged beside the ones a person wrote.
+internal class HookFiles
+{
+    private const int TOOL_SECONDS = 600;
+    private const int STOP_SECONDS = 600;
+    private const int RECORD_SECONDS = 30;
+    private const string GENERATED = "// Written by rulebook sync. rulebook uninstall removes it.";
+    private const string BLOCK_START = "# >>> rulebook >>>";
+    private const string BLOCK_END = "# <<< rulebook <<<";
+
+    internal HookFiles(
+        private Files files,
+        private Process process,
+    ) {}
+
+    // The harnesses the project shows signs of, Claude Code's included.
+    internal async List<Harness> detected(string root)
+    {
+        List<Harness> found = [];
+        for (const harness of Harness.cases()) {
+            for (const signal of harness.signals()) {
+                const path = Path.join(root, signal);
+                if ((await this.files.exists(path) || await this.files.isDirectory(path)) && !found.contains(harness)) {
+                    found.add(harness);
+                }
+            }
+        }
+
+        return found;
+    }
+
+    // Writes the harness's hooks, and gives whether the file changed. A shared hook runs the rulebook on PATH and does nothing where none is installed.
+    internal async bool write(string root, Harness harness, string program, bool shared)
+    {
+        const relative = harness.hooksFile(shared);
+        const file = Path.join(root, relative);
+        const created = !await this.files.exists(file);
+        const command = (string @event) => shared
+            ? `if command -v rulebook >/dev/null 2>&1; then rulebook hook ${@event} --harness ${harness.value}; fi`
+            : `'${program.replace("'", "'\\''")}' hook ${@event} --harness ${harness.value}`;
+        const text = harness == Harness.Amp || harness == Harness.Opencode
+            ? HookFiles.plugin(harness, shared ? "rulebook" : program, shared)
+            : await this.merged(file, harness, command);
+        if (text is null || await this.files.read(file) == text) {
+            return false;
+        }
+        await this.files.createDirectory(Path.directory(file));
+        await this.files.write(file, text);
+        if (shared) {
+            await this.excluded(root, relative, false);
+        } else if (created) {
+            await this.excluded(root, relative, true);
+        }
+
+        return true;
+    }
+
+    // Removes rulebook's entries from the harness's hooks, and gives whether it found any.
+    internal async bool remove(string root, Harness harness, bool shared)
+    {
+        const relative = harness.hooksFile(shared);
+        const file = Path.join(root, relative);
+        const text = await this.files.read(file);
+        if (text is null) {
+            return false;
+        }
+        if (harness == Harness.Amp || harness == Harness.Opencode) {
+            if (!text.startsWith(HookFiles.GENERATED)) {
+                return false;
+            }
+            await this.files.delete(file);
+            await this.excluded(root, relative, false);
+
+            return true;
+        }
+        const document = HookFiles.document(text);
+        if (document is null || !HookFiles.isOurs(document)) {
+            return false;
+        }
+        const kept = HookFiles.stripped(document);
+        if (kept.keys().all((string key) => HooksKey.tryFrom(key) == HooksKey.Version || (kept.get(key) as Map<string, Any?>)?.count() == 0)) {
+            await this.files.delete(file);
+        } else {
+            await this.files.write(file, HookFiles.encoded(kept));
+        }
+        await this.excluded(root, relative, false);
+
+        return true;
+    }
+
+    internal async bool installed(string root, Harness harness)
+    {
+        for (const shared of [false, true]) {
+            const text = await this.files.read(Path.join(root, harness.hooksFile(shared))) ?? "";
+            if (text.startsWith(HookFiles.GENERATED) || HookFiles.document(text) is Map<string, Any?> document && HookFiles.isOurs(document)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async string? merged(string file, Harness harness, Function<string(string)> command)
+    {
+        const existing = await this.files.read(file);
+        const document = existing is null || existing.trim().length() == 0 ? [:] : HookFiles.document(existing);
+        if (document is null) {
+            return null;
+        }
+        const group = harness == Harness.Antigravity ? HooksKey.Rulebook : HooksKey.Hooks;
+        const versioned = harness == Harness.Cursor || harness == Harness.Copilot;
+
+        return HookFiles.encoded(HookFiles.added(HookFiles.stripped(document), group, versioned, HookFiles.entries(harness, command)));
+    }
+
+    // The document with each entry appended to its event's list in group, and a version where the harness needs one.
+    private static Map<string, Any?> added(Map<string, Any?> document, HooksKey group, bool versioned, List<[string, Map<string, Any?>]> entries)
+    {
+        Map<string, Any?> result = [:];
+        for (const key of document.keys()) {
+            result.set(key, document.get(key));
+        }
+        if (versioned && !document.keys().any((string key) => HooksKey.tryFrom(key) == HooksKey.Version)) {
+            result.set(HookFiles.keyOf(HooksKey.Version), 1);
+        }
+        const name = HookFiles.keyOf(group);
+        Map<string, Any?> hooks = [:];
+        const existing = document.get(name) as Map<string, Any?> ?? [:];
+        for (const key of existing.keys()) {
+            hooks.set(key, existing.get(key));
+        }
+        for (const entry of entries) {
+            hooks.set(entry[0], [...hooks.get(entry[0]) as List<Any?> ?? [], entry[1]]);
+        }
+        result.set(name, hooks);
+
+        return result;
+    }
+
+    // A key of a hooks file, as the text a JSON object names it by.
+    private static string keyOf(HooksKey key) => key.value;
+
+    private static List<[string, Map<string, Any?>]> entries(Harness harness, Function<string(string)> command)
+    {
+        const tool = HookFiles.TOOL_SECONDS;
+        const stop = HookFiles.STOP_SECONDS;
+        const record = HookFiles.RECORD_SECONDS;
+        const nested = (string @event, int seconds) => ["hooks": [["type": "command", "command": command(@event), "timeout": seconds]]];
+
+        return match (harness) {
+            Harness.Claude => [
+                ["PreToolUse", nested("PreToolUse", tool)],
+                ["PostToolUse", nested("PostToolUse", record)],
+                ["PostToolUseFailure", nested("PostToolUseFailure", record)],
+                ["Stop", nested("Stop", stop)],
+            ],
+            Harness.Codex => [
+                ["PreToolUse", nested("PreToolUse", tool)],
+                ["PostToolUse", nested("PostToolUse", record)],
+                ["Stop", nested("Stop", stop)],
+            ],
+            Harness.Cursor => [
+                ["beforeShellExecution", ["command": command("beforeShellExecution"), "timeout": tool, "failClosed": true]],
+                ["afterShellExecution", ["command": command("afterShellExecution"), "timeout": record, "failClosed": false]],
+                ["preToolUse", ["command": command("preToolUse"), "timeout": tool, "failClosed": true]],
+                ["postToolUse", ["command": command("postToolUse"), "timeout": record, "failClosed": false]],
+                ["stop", ["command": command("stop"), "timeout": stop, "failClosed": false]],
+            ],
+            Harness.Gemini => [
+                ["BeforeTool", ["matcher": ".*", "hooks": [["name": "rulebook-before-tool", "type": "command", "command": command("BeforeTool"), "timeout": tool * 1000]]]],
+                ["AfterTool", ["matcher": ".*", "hooks": [["name": "rulebook-after-tool", "type": "command", "command": command("AfterTool"), "timeout": record * 1000]]]],
+                ["AfterAgent", ["matcher": "*", "hooks": [["name": "rulebook-after-agent", "type": "command", "command": command("AfterAgent"), "timeout": stop * 1000]]]],
+            ],
+            Harness.Copilot => [
+                ["preToolUse", ["type": "command", "bash": command("preToolUse"), "timeoutSec": tool]],
+                ["postToolUse", ["type": "command", "bash": command("postToolUse"), "timeoutSec": record]],
+                ["agentStop", ["type": "command", "bash": command("agentStop"), "timeoutSec": stop]],
+            ],
+            Harness.Windsurf => [
+                ["pre_run_command", ["command": command("pre_run_command"), "show_output": true]],
+                ["post_run_command", ["command": command("post_run_command"), "show_output": false]],
+                ["pre_write_code", ["command": command("pre_write_code"), "show_output": true]],
+                ["post_write_code", ["command": command("post_write_code"), "show_output": false]],
+            ],
+            Harness.Antigravity => [
+                ["PreToolUse", ["matcher": ".*", "hooks": [["type": "command", "command": command("PreToolUse"), "timeout": tool]]]],
+                ["Stop", ["command": command("Stop"), "timeout": stop]],
+            ],
+            Harness.Amp => [],
+            Harness.Opencode => [],
+        };
+    }
+
+    // Amp and OpenCode load a plugin in place of a hooks file, which runs rulebook hook for each call.
+    private static string plugin(Harness harness, string program, bool shared)
+    {
+        const missing = shared ? "    if ((run.error as NodeJS.ErrnoException).code === 'ENOENT') return null\n" : "";
+        const run = [
+            HookFiles.GENERATED,
+            "import { spawnSync } from 'node:child_process'",
+            "",
+            `const RULEBOOK = ${Json.encode(program)}`,
+            "",
+            "function rulebook(event: string, payload: unknown): Record<string, unknown> | null {",
+            `  const run = spawnSync(RULEBOOK, ['hook', event, '--harness', '${harness.value}'], { input: JSON.stringify(payload), encoding: 'utf8', cwd: process.cwd(), timeout: ${HookFiles.TOOL_SECONDS * 1000} })`,
+            "  if (run.error !== undefined) {",
+            `${missing}    console.error(\`rulebook did not check this: \${run.error.message}\`)`,
+            "    return null",
+            "  }",
+            "  if (run.stderr.trim() !== '') console.error(run.stderr.trim())",
+            "  if (run.stdout.trim() === '') return null",
+            "  const answer: unknown = JSON.parse(run.stdout)",
+            "  return typeof answer === 'object' && answer !== null ? (answer as Record<string, unknown>) : null",
+            "}",
+            "",
+        ].join("\n");
+        if (harness == Harness.Amp) {
+            return [
+                run,
+                "export default function (amp: any) {",
+                "  amp.on('tool.call', (event: any) => {",
+                "    const answer = rulebook('tool.call', { thread: event?.thread, toolUseID: event?.toolUseID, tool: event?.tool, input: event?.input, cwd: process.cwd() })",
+                "    return answer?.action === 'reject-and-continue' ? answer : { action: 'allow' }",
+                "  })",
+                "  amp.on('tool.result', (event: any) => {",
+                "    rulebook('tool.result', { thread: event?.thread, toolUseID: event?.toolUseID, tool: event?.tool, input: event?.input, status: event?.status, error: event?.error, output: event?.output, cwd: process.cwd() })",
+                "  })",
+                "  amp.on('agent.end', (event: any) => {",
+                "    if (event?.status && event.status !== 'done') return",
+                "    const answer = rulebook('agent.end', { thread: event?.thread, status: event?.status, message: event?.message, cwd: process.cwd() })",
+                "    if (answer?.action === 'continue') return answer",
+                "  })",
+                "}",
+                "",
+            ].join("\n");
+        }
+
+        return [
+            run,
+            "export const RulebookPlugin = async () => ({",
+            "  'tool.execute.before': async (input: any, output: any) => {",
+            "    const answer = rulebook('tool.execute.before', { sessionID: input?.sessionID ?? '', tool: input?.tool ?? '', args: output?.args ?? input?.args ?? {}, cwd: process.cwd() })",
+            "    if (answer?.decision === 'deny' && typeof answer.reason === 'string') throw new Error(answer.reason)",
+            "  },",
+            "  'tool.execute.after': async (input: any, output: any) => {",
+            "    rulebook('tool.execute.after', { sessionID: input?.sessionID ?? '', tool: input?.tool ?? '', args: input?.args ?? {}, output: output?.output ?? '', metadata: output?.metadata ?? {}, cwd: process.cwd() })",
+            "  },",
+            "})",
+            "",
+            "export default RulebookPlugin",
+            "",
+        ].join("\n");
+    }
+
+    // Adds or removes the path in the git exclude block rulebook keeps, so a hooks file only this checkout uses stays out of commits.
+    private async void excluded(string root, string path, bool add)
+    {
+        const found = await this.process.run("git", ["-C", root, "rev-parse", "--git-path", "info/exclude"]);
+        if (!found.successful) {
+            return;
+        }
+        const given = found.output.trim();
+        const file = given.startsWith("/") ? given : Path.join(root, given);
+        const existing = await this.files.read(file) ?? "";
+        const inside = HookFiles.blockLines(existing);
+        const line = `/${path}`;
+        const paths = add ? (inside.contains(line) ? inside : [...inside, line]) : inside.filter((string known) => known != line);
+        const kept = HookFiles.withoutBlock(existing);
+        const text = paths.count() == 0 ? kept : `${kept.length() == 0 || kept.endsWith("\n") ? kept : `${kept}\n`}${HookFiles.BLOCK_START}\n${paths.join("\n")}\n${HookFiles.BLOCK_END}\n`;
+        if (text != existing) {
+            await this.files.createDirectory(Path.directory(file));
+            await this.files.write(file, text);
+        }
+    }
+
+    private static List<string> blockLines(string text)
+    {
+        let inside = false;
+        List<string> lines = [];
+        for (const line of text.split("\n")) {
+            if (line.startsWith(HookFiles.BLOCK_START)) {
+                inside = true;
+            } else if (line.startsWith(HookFiles.BLOCK_END)) {
+                inside = false;
+            } else if (inside && line.length() > 0) {
+                lines.add(line);
+            }
+        }
+
+        return lines;
+    }
+
+    private static string withoutBlock(string text)
+    {
+        let inside = false;
+        List<string> kept = [];
+        for (const line of text.split("\n")) {
+            if (line.startsWith(HookFiles.BLOCK_START)) {
+                inside = true;
+            } else if (line.startsWith(HookFiles.BLOCK_END)) {
+                inside = false;
+            } else if (!inside) {
+                kept.add(line);
+            }
+        }
+
+        return kept.join("\n");
+    }
+
+    // The file's JSON object, or null when it holds no object, which rulebook then leaves alone.
+    private static Map<string, Any?>? document(string text)
+    {
+        const value = Json.parse<JsonValue>(text).ok()?.value;
+
+        const map = value as Map<string, Any?>;
+        if (map is not null) {
+            return map;
+        }
+
+        return (value as List<Any?>)?.count() == 0 ? [:] : null;
+    }
+
+    private static bool isOurs(Any? value)
+    {
+        if (value is string text) {
+            return text.contains("rulebook") && text.contains(" hook ") && text.contains("--harness");
+        }
+        const items = value as List<Any?>;
+        if (items is not null) {
+            return items.any((Any? item) => HookFiles.isOurs(item));
+        }
+        const fields = value as Map<string, Any?>;
+        if (fields is not null) {
+            return fields.any((Any? item) => HookFiles.isOurs(item));
+        }
+
+        return false;
+    }
+
+    // The document without rulebook's entries, and without a hooks object they leave empty.
+    private static Map<string, Any?> stripped(Map<string, Any?> document)
+    {
+        Map<string, Any?> kept = [:];
+        for (const key of document.keys()) {
+            if (HooksKey.tryFrom(key) == HooksKey.Rulebook) {
+                continue;
+            }
+            const hooks = HooksKey.tryFrom(key) == HooksKey.Hooks ? document.get(key) as Map<string, Any?> : null;
+            if (hooks is null) {
+                kept.set(key, document.get(key));
+                continue;
+            }
+            Map<string, Any?> left = [:];
+            for (const @event of hooks.keys()) {
+                const list = hooks.get(@event) as List<Any?>;
+                const theirs = list is null ? null : list.filter((Any? entry) => !HookFiles.isOurs(entry));
+                if (theirs is null) {
+                    left.set(@event, hooks.get(@event));
+                } else if (theirs.count() > 0) {
+                    left.set(@event, theirs);
+                }
+            }
+            if (left.count() > 0) {
+                kept.set(key, left);
+            }
+        }
+
+        return kept;
+    }
+
+    private static string encoded(Map<string, Any?> document) => `${Json.encode(document, indent: 2, escapeHtml: false)}\n`;
+}

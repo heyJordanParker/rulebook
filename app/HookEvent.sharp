@@ -1,0 +1,53 @@
+namespace Rulebook;
+
+// Each event name a harness's hook fires with, lowercased without its dashes, underscores, and dots.
+internal enum HookEvent : string
+{
+    case PreToolUse = "pretooluse";
+    case BeforeTool = "beforetool";
+    case BeforeShellExecution = "beforeshellexecution";
+    case PreRunCommand = "preruncommand";
+    case PreWriteCode = "prewritecode";
+    case ToolCall = "toolcall";
+    case ToolExecuteBefore = "toolexecutebefore";
+    case PostToolUse = "posttooluse";
+    case PostToolUseFailure = "posttoolusefailure";
+    case AfterTool = "aftertool";
+    case AfterShellExecution = "aftershellexecution";
+    case PostRunCommand = "postruncommand";
+    case PostWriteCode = "postwritecode";
+    case ToolResult = "toolresult";
+    case ToolExecuteAfter = "toolexecuteafter";
+    case Stop = "stop";
+    case AfterAgent = "afteragent";
+    case AgentStop = "agentstop";
+    case AgentEnd = "agentend";
+
+    internal static HookEvent? named(string name) => HookEvent.tryFrom(name.replace("-", "").replace("_", "").replace(".", "").lowercase());
+
+    internal HookPhase phase() => match (this) {
+        HookEvent.PreToolUse => HookPhase.Before,
+        HookEvent.BeforeTool => HookPhase.Before,
+        HookEvent.BeforeShellExecution => HookPhase.Before,
+        HookEvent.PreRunCommand => HookPhase.Before,
+        HookEvent.PreWriteCode => HookPhase.Before,
+        HookEvent.ToolCall => HookPhase.Before,
+        HookEvent.ToolExecuteBefore => HookPhase.Before,
+        HookEvent.Stop => HookPhase.Stop,
+        HookEvent.AfterAgent => HookPhase.Stop,
+        HookEvent.AgentStop => HookPhase.Stop,
+        HookEvent.AgentEnd => HookPhase.Stop,
+        HookEvent.PostToolUse => HookPhase.After,
+        HookEvent.PostToolUseFailure => HookPhase.After,
+        HookEvent.AfterTool => HookPhase.After,
+        HookEvent.AfterShellExecution => HookPhase.After,
+        HookEvent.PostRunCommand => HookPhase.After,
+        HookEvent.PostWriteCode => HookPhase.After,
+        HookEvent.ToolResult => HookPhase.After,
+        HookEvent.ToolExecuteAfter => HookPhase.After,
+    };
+
+    // Whether the event is Cursor's or Windsurf's own event for a shell command, whose payload holds only the command.
+    internal bool isShell() => this == HookEvent.BeforeShellExecution || this == HookEvent.AfterShellExecution
+        || this == HookEvent.PreRunCommand || this == HookEvent.PostRunCommand;
+}

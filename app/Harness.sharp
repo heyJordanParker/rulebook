@@ -1,0 +1,53 @@
+namespace Rulebook;
+
+// An agent harness whose own hooks run rulebook hook, each by the name --harness takes.
+public enum Harness : string
+{
+    case Claude = "claude";
+    case Codex = "codex";
+    case Cursor = "cursor";
+    case Gemini = "gemini";
+    case Copilot = "copilot";
+    case Windsurf = "windsurf";
+    case Amp = "amp";
+    case Opencode = "opencode";
+    case Antigravity = "antigravity";
+
+    public string title() => match (this) {
+        Harness.Claude => "Claude Code",
+        Harness.Codex => "Codex",
+        Harness.Cursor => "Cursor",
+        Harness.Gemini => "Gemini CLI",
+        Harness.Copilot => "GitHub Copilot CLI",
+        Harness.Windsurf => "Windsurf",
+        Harness.Amp => "Amp",
+        Harness.Opencode => "OpenCode",
+        Harness.Antigravity => "Antigravity",
+    };
+
+    // The file that holds the harness's hooks, relative to the project. A shared Claude Code hook goes to the settings a team commits.
+    public string hooksFile(bool shared) => match (this) {
+        Harness.Claude => shared ? ".claude/settings.json" : ".claude/settings.local.json",
+        Harness.Codex => ".codex/hooks.json",
+        Harness.Cursor => ".cursor/hooks.json",
+        Harness.Gemini => ".gemini/settings.json",
+        Harness.Copilot => ".github/hooks/rulebook.json",
+        Harness.Windsurf => ".windsurf/hooks.json",
+        Harness.Amp => ".amp/plugins/rulebook.ts",
+        Harness.Opencode => ".opencode/plugins/rulebook.ts",
+        Harness.Antigravity => ".agents/hooks.json",
+    };
+
+    // The files whose presence shows that a project uses the harness.
+    public List<string> signals() => match (this) {
+        Harness.Claude => [".claude", "CLAUDE.md"],
+        Harness.Codex => [".codex", "AGENTS.md"],
+        Harness.Cursor => [".cursor", ".cursorrules"],
+        Harness.Gemini => [".gemini", "GEMINI.md"],
+        Harness.Copilot => [".github/copilot-instructions.md", ".github/instructions", ".github/hooks"],
+        Harness.Windsurf => [".windsurf", ".windsurfrules"],
+        Harness.Amp => [".amp"],
+        Harness.Opencode => [".opencode", "opencode.json"],
+        Harness.Antigravity => [".agents"],
+    };
+}

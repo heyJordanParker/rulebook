@@ -2,6 +2,7 @@ namespace Tests;
 
 import Rulebook.Standalone;
 import Sharp.System.ExitCode;
+import Sharp.System.ProcessResult;
 import Sharp.Testing.Expect;
 import Sharp.Testing.FakeConsole;
 import Sharp.Testing.FakeEnvironment;
@@ -11,6 +12,9 @@ import Sharp.Testing.Test;
 
 public class StandaloneTests
 {
+    // A folder outside git, which keeps no exclude file.
+    private static ProcessResult noGit = new ProcessResult(128, "", "fatal: not a git repository");
+
     [Test]
     public async void initWritesTheConfigOnce()
     {
@@ -38,6 +42,23 @@ public class StandaloneTests
         Expect.that(all.written.count() == 2);
     }
 
-    private static ExitCode run(FakeConsole console, FakeFiles files, List<string> words)
-        => new Standalone(new FakeEnvironment(["rulebook", ...words], ["RULEBOOK_STATE_DIR": "/state"], "/p"), console, files, new FakeProcess()).run();
+    [Test]
+    public async void syncWritesHooksBesideTheirsAndUninstallLeavesTheirs()
+    {
+        const theirs = "{\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"echo mine\"\n          }\n        ]\n      }\n    ]\n  }\n}\n";
+        const files = new FakeFiles(["/p/.codex/hooks.json": theirs], ["/p", "/p/.codex"]);
+        const synced = new FakeConsole();
+        StandaloneTests.run(synced, files, ["sync", "--shared"], [StandaloneTests.noGit]);
+        Expect.that(synced.written == [".codex/hooks.json: runs rulebook hook on every Codex tool call and reply.\n"]);
+        const written = await files.read("/p/.codex/hooks.json") ?? "";
+        Expect.that(written.contains("echo mine") && written.contains("if command -v rulebook >/dev/null 2>&1; then rulebook hook PreToolUse --harness codex; fi"));
+        const again = new FakeConsole();
+        StandaloneTests.run(again, files, ["sync", "--shared"]);
+        Expect.that(again.written == ["Every harness's hooks already run rulebook.\n"]);
+        StandaloneTests.run(new FakeConsole(), files, ["uninstall"], [StandaloneTests.noGit]);
+        Expect.that(await files.read("/p/.codex/hooks.json") == theirs);
+    }
+
+    private static ExitCode run(FakeConsole console, FakeFiles files, List<string> words, List<ProcessResult> results = [])
+        => new Standalone(new FakeEnvironment(["rulebook", ...words], ["RULEBOOK_STATE_DIR": "/state"], "/p"), console, files, new FakeProcess(results)).run();
 }

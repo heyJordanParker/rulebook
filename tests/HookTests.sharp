@@ -1,0 +1,102 @@
+namespace Tests;
+
+import Rulebook.Cli;
+import Rulebook.Config;
+import Rulebook.Plugin;
+import Rulebook.Setting;
+import Rulebook.Severity;
+import Sharp.Testing.Expect;
+import Sharp.Testing.FakeClock;
+import Sharp.Testing.FakeConsole;
+import Sharp.Testing.FakeEnvironment;
+import Sharp.Testing.FakeFiles;
+import Sharp.Testing.FakeProcess;
+import Sharp.Testing.Test;
+import Sharp.Time.Instant;
+
+public class HookTests
+{
+    private const string NO_TODO = "message: Write no TODO.\nfiles: ['**/*.md']\nregex: 'TODO'\n";
+
+    private const string NO_RESET = "message: Don't run git reset.\ncommand: ['git reset']\n";
+
+    private const string TESTED = "message: Run the tests.\nfinish:\n  run: bun test\n  after: ['src/**']\n";
+
+    [Test]
+    public async void refusesACodexPatchForAFileItAddsBesideOneItUpdates()
+    {
+        const patch = "*** Begin Patch\\n*** Update File: a.md\\n@@\\n hello\\n-world\\n+there\\n*** Add File: b.md\\n+a TODO\\n*** End Patch";
+        const [console, code] = await HookTests.hook("codex", "PreToolUse", `{"tool_name":"apply_patch","tool_input":{"command":"${patch}"},"cwd":"/p"}`);
+        Expect.that(code == 2);
+        Expect.that(console.writtenErrors.join("") == "Edit to b.md refused. Fix every error, then edit again.\n  1  error  p/no-todo  Write no TODO.\n     > a TODO\n");
+    }
+
+    [Test]
+    public async void checksACodexPatchAgainstTheWholeFileItUpdates()
+    {
+        const patch = "*** Begin Patch\\n*** Update File: a.md\\n@@\\n hello\\n-world\\n+TODO world\\n*** End Patch";
+        const [console, code] = await HookTests.hook("codex", "PreToolUse", `{"tool_name":"apply_patch","tool_input":{"command":"${patch}"},"cwd":"/p"}`);
+        Expect.that(code == 2);
+        Expect.that(console.writtenErrors.join("").contains("  2  error  p/no-todo  Write no TODO.\n     > TODO world"));
+    }
+
+    [Test]
+    public async void refusesAnAntigravityWriteAndEditByTheirOwnFieldNames()
+    {
+        const written = (await HookTests.hook("antigravity", "PreToolUse", "{\"cwd\":\"/p\",\"toolCall\":{\"name\":\"write_file\",\"args\":{\"Path\":\"c.md\",\"Content\":\"a TODO\"}}}"))[0];
+        Expect.that(written.written.join("").startsWith("{\"decision\":\"deny\",\"reason\":\"Edit to c.md refused."));
+        const edited = (await HookTests.hook("antigravity", "PreToolUse", "{\"cwd\":\"/p\",\"toolCall\":{\"name\":\"edit_file\",\"args\":{\"Path\":\"a.md\",\"Target\":\"world\",\"Replacement\":\"TODO\"}}}"))[0];
+        Expect.that(edited.written.join("").startsWith("{\"decision\":\"deny\",\"reason\":\"Edit to a.md refused."));
+        const fine = (await HookTests.hook("antigravity", "PreToolUse", "{\"cwd\":\"/p\",\"toolCall\":{\"name\":\"edit_file\",\"args\":{\"Path\":\"a.md\",\"Target\":\"world\",\"Replacement\":\"there\"}}}"))[0];
+        Expect.that(fine.written == []);
+    }
+
+    [Test]
+    public async void checksACommandForTheRolesTheCallNames()
+    {
+        const call = (string roles) => `{"tool_name":"Bash","tool_input":{"command":"git reset --hard"},"cwd":"/p","roles":${roles}}`;
+        const builder = (await HookTests.hook("claude", "PreToolUse", call("[\"builder\"]")))[0];
+        Expect.that(builder.written.join("").contains("\"permissionDecision\":\"deny\""));
+        const reviewer = (await HookTests.hook("claude", "PreToolUse", call("[\"reviewer\"]")))[0];
+        Expect.that(reviewer.written == []);
+    }
+
+    [Test]
+    public async void holdsACallItCouldNotRead()
+    {
+        const [console, code] = await HookTests.hook("claude", "PreToolUse", "not json");
+        Expect.that(code == 0);
+        Expect.that(console.written.join("").contains("\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"rulebook could not check this: the hook's input is not a JSON object.\""));
+    }
+
+    [Test]
+    public async void refusesATurnEndOnceAfterAnEditNoTestRanAfter()
+    {
+        const files = HookTests.project();
+        await HookTests.hook("claude", "PostToolUse", "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/p/src/x.ts\",\"content\":\"x\"},\"tool_response\":{},\"cwd\":\"/p\",\"session_id\":\"s\"}", files);
+        const first = (await HookTests.hook("claude", "Stop", "{\"last_assistant_message\":\"Done.\",\"cwd\":\"/p\",\"session_id\":\"s\"}", files))[0];
+        Expect.that(first.written.join("") == "{\"decision\":\"block\",\"reason\":\"Finish refused. Fix every error, then send it again.\\n  1  error  p/tested  Run the tests.\"}\n");
+        const again = (await HookTests.hook("claude", "Stop", "{\"last_assistant_message\":\"Done.\",\"cwd\":\"/p\",\"session_id\":\"s\",\"stop_hook_active\":true}", files))[0];
+        Expect.that(again.written.join("").startsWith("{\"systemMessage\":\"rulebook still refuses this"));
+        await HookTests.hook("codex", "PostToolUse", "{\"tool_name\":\"shell\",\"tool_input\":{\"command\":[\"bun\",\"test\"]},\"tool_response\":{\"stdout\":\"3 pass\"},\"cwd\":\"/p\",\"session_id\":\"s\"}", files);
+        const tested = (await HookTests.hook("claude", "Stop", "{\"last_assistant_message\":\"Done.\",\"cwd\":\"/p\",\"session_id\":\"s\"}", files))[0];
+        Expect.that(tested.written == []);
+    }
+
+    private static FakeFiles project() => new FakeFiles(
+        ["/p/rules/no-todo.yml": HookTests.NO_TODO, "/p/rules/no-reset.yml": HookTests.NO_RESET, "/p/rules/tested.yml": HookTests.TESTED, "/p/a.md": "hello\nworld\n"],
+        ["/p", "/p/rules", "/p/src", "/state"],
+    );
+
+    private static async [FakeConsole, int] hook(string harness, string @event, string payload, FakeFiles? given = null)
+    {
+        const files = given ?? HookTests.project();
+        await files.write("/stdin", payload);
+        const console = new FakeConsole();
+        const environment = new FakeEnvironment(["rulebook", "hook", @event, "--harness", harness], ["RULEBOOK_STDIN": "/stdin", "RULEBOOK_STATE_DIR": "/state"], "/p");
+        const config = new Config(plugins: [new Plugin("p", "rules")], rules: [new Setting("p/no-reset", Severity.Error, ["builder"])]).at("/p");
+        const code = new Cli(environment, console, files, new FakeProcess(), [config], new FakeClock(Instant.ofEpochMilliseconds(0))).run();
+
+        return [console, code.code];
+    }
+}

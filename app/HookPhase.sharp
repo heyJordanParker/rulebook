@@ -1,0 +1,10 @@
+namespace Rulebook;
+
+// The point of an agent's run a harness's hook fires at.
+internal enum HookPhase
+{
+    case Before;
+    case After;
+    case Stop;
+    case Other;
+}

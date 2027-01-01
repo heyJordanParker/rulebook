@@ -1,0 +1,12 @@
+namespace Rulebook;
+
+import Sharp.System.Argument;
+
+internal struct HookOptions
+{
+    public HookOptions(
+        [Argument]
+        public string @event { get; },
+        public string harness { get; } = "",
+    ) {}
+}

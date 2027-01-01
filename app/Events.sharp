@@ -15,7 +15,7 @@ public class Events
 
     public async void record(Event happened)
     {
-        const folder = this.folder();
+        const folder = Events.folder(this.environment);
         await this.files.createDirectory(folder);
         await this.files.append(Path.join(folder, "events.jsonl"), `${Json.encode(happened)}\n`);
     }
@@ -23,7 +23,7 @@ public class Events
     public async List<Event> read()
     {
         List<Event> events = [];
-        for (const line of await this.files.readLines(Path.join(this.folder(), "events.jsonl")) ?? []) {
+        for (const line of await this.files.readLines(Path.join(Events.folder(this.environment), "events.jsonl")) ?? []) {
             const happened = Json.parse<Event>(line).ok();
             if (happened is not null) {
                 events.add(happened);
@@ -33,14 +33,15 @@ public class Events
         return events;
     }
 
-    private string folder()
+    // rulebook's state folder, which holds every session's events and traces.
+    internal static string folder(Environment environment)
     {
-        const state = this.environment.variable("RULEBOOK_STATE_DIR");
+        const state = environment.variable("RULEBOOK_STATE_DIR");
         if (state is not null && state.length() > 0) {
             return state;
         }
-        const xdg = this.environment.variable("XDG_STATE_HOME");
+        const xdg = environment.variable("XDG_STATE_HOME");
 
-        return Path.join(xdg is not null && xdg.length() > 0 ? xdg : Path.join(this.environment.variable("HOME") ?? "/tmp", ".local/state"), "rulebook");
+        return Path.join(xdg is not null && xdg.length() > 0 ? xdg : Path.join(environment.variable("HOME") ?? "/tmp", ".local/state"), "rulebook");
     }
 }

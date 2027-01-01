@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+// The value of the RULEBOOK environment variable, whose "0" turns every check off for the session.
+internal enum Toggle : string
+{
+    case Off = "0";
+    case On = "1";
+}

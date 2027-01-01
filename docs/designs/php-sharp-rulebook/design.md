@@ -130,11 +130,13 @@ project/
   - `rulebook/guard`: blocks edits to active `rulebook.config.sharp` and plugin rule folders for the `roles` configured on the rule (e.g. `roles: ['builder']`), so designated maintainer roles and humans can still fix broken rules.
 - **Bounded refusal payloads:** Keeps denials crisp (`<= 600B` per tool denial, `<= 1500B` per stop block) to protect agent context windows.
 
-### CLI (`bin/rulebook`)
+### CLI (`app/Commands.sharp`)
 
 ```text
 rulebook
 ├── check                            # scope: all (files, --staged, --ci, --stdin-file-path, --command, --skip, --strict, --format text|json|github|sarif)
+├── hook <event> --harness <name>    # thin standalone translation layer (stdin JSON -> canonical Request -> stdout JSON; zero rule logic)
+├── sync [--shared]                  # write/refresh standalone harness hooks (--shared degrades cleanly if binary is absent)
 ├── try                              # dry-run a command, write, read, or message without executing
 ├── inspect [id]                     # list active rules, or print one rule whole (source, matcher, fix, examples, recent hits)
 ├── baseline [--prune]               # record existing warnings in .rulebook/baseline.json without line numbers; --prune drops fixed ones
@@ -145,6 +147,14 @@ rulebook
 ├── doctor                           # verify setup
 └── completions                      # shell completions
 ```
+
+- **Thin standalone `hook` translation layer (isolated from `Rulebook::evaluate()`):**
+  - Core `Rulebook::evaluate()` stays 100% harness-agnostic; Infinity calls it directly in-process and never calls `rulebook hook`.
+  - `rulebook hook` translates standalone harness payloads into canonical `Request` (`Scope.Edit`), preserving `roles` and failing closed on `Unavailable`:
+    - **Codex:** expands multi-file `apply_patch` into `targets[]` with full `before` and `after` text for every added, updated, moved, or deleted file.
+    - **Antigravity:** reads `write_file(Path, Content)` and `edit_file(Path, Target, Replacement)` alongside standard field names.
+    - **Other harnesses:** Claude Code, Cursor, Gemini, Copilot, Windsurf, Amp, OpenCode.
+- **TypeScript `bun check` threads:** `bun lint` and `bun check` run on two threads, and `bun check` takes `--no-follow-imports`, because four threads cost Dent's `App.tsx` a third more processor time than two (`#th_622gsgur5j22-ak2spj`, built in 05df483).
 
 ## Caller & Harness Boundary
 
@@ -219,6 +229,7 @@ error: sharp/require-rustfmt was ended at its limit of 1.0s (1.0s of work, 0.0s 
 
 ## Revisions
 
+5. Added thin, isolated standalone `rulebook hook` translation layer (Codex multi-file `apply_patch`, Antigravity `write_file(Path, Content)` / `edit_file(Path, Target, Replacement)`, plus Claude Code, Cursor, Gemini, Copilot, Windsurf, Amp, OpenCode) and `rulebook sync --shared` (approved on `#th_knmgncrj2qt3-aqxkpj`), while keeping `Rulebook::evaluate()` 100% harness-agnostic for Infinity in-process calls; recorded `bun check` on two threads with `--no-follow-imports` (`#th_622gsgur5j22-ak3npj`).
 4. Aligned paths and mechanisms with PHP# 0.24.255 (`app/` + `app/Commands.sharp`, hash-keyed compilation of checkout `.sharp` rules into PHP# cache, `ast-grep` invoked only when a `.yml` AST rule covers the target file, and `Sharp.Diagnostics` wired once `#th_lcg5wjx3idae` lands).
 3. Added sliced Plan, Verification, and Done when backed by local machine audit (7 configs, 189 `.ts` rules, 22 `.yml` rules).
 2. Folded in approved additions (`kind: read`, `rulebook try`, `rulebook inspect [id]`, `--format github|sarif`, `.rulebook/baseline.json` with `--prune`, `Shell` AST on `@command` with OS sandbox for subprocess security, `finish.before` + conservative piped/masked test output verification, bounded refusal payloads). Made core harness-agnostic (`AGENTS.md` / `SKILL.md` + `@file` imports, zero Antigravity/Claude hardcoding), specified the 3-layer config cascade and opt-in model, and scoped `rulebook/guard` by `roles`.

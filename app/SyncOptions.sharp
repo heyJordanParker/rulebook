@@ -1,0 +1,8 @@
+namespace Rulebook;
+
+internal struct SyncOptions
+{
+    public SyncOptions(
+        public bool shared { get; } = false,
+    ) {}
+}

@@ -1,0 +1,51 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+import Sharp.Encoding.JsonValue;
+
+// One JSON object of a harness's hook payload, read by the keys each harness names a field with.
+internal class HookFields
+{
+    internal HookFields(private Map<string, Any?> values) {}
+
+    internal static HookFields? read(string json)
+    {
+        const value = Json.parse<JsonValue>(json).ok()?.value;
+        const map = value as Map<string, Any?>;
+
+        return map is null ? null : new HookFields(map);
+    }
+
+    internal static HookFields of(Any? value) => new HookFields(value as Map<string, Any?> ?? [:]);
+
+    // The first of keys that holds a text other than "".
+    internal string? text(List<string> keys)
+    {
+        for (const key of keys) {
+            if (this.values.get(key) is string found && found.length() > 0) {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    internal HookFields? fields(string key)
+    {
+        const map = this.values.get(key) as Map<string, Any?>;
+
+        return map is null ? null : new HookFields(map);
+    }
+
+    internal List<Any?>? list(string key) => this.values.get(key) as List<Any?>;
+
+    internal List<string> texts(string key) => (this.list(key) ?? []).filter((Any? item) => item is string).map((Any? item) => item as string ?? "");
+
+    internal bool flag(string key) => this.values.get(key) is bool set && set;
+
+    internal int? number(string key) => this.values.get(key) is int found ? found : null;
+
+    internal bool has(string key) => this.values.has(key) && this.values.get(key) is not null;
+
+    internal Any? value(string key) => this.values.get(key);
+}

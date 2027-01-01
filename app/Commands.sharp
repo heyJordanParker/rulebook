@@ -34,6 +34,10 @@ public class Commands
 
             return new ExitCode(2);
         }
+        const hook = this.hookOf();
+        if (layers.count() == 0 && hook is not null) {
+            return this.answer(HookReply.quiet(hook));
+        }
         if (layers.count() == 0) {
             this.console.writeError(`rulebook found no ${Commands.CONFIG} in ${root} or ~/.config/rulebook.\n`);
 
@@ -44,6 +48,9 @@ public class Commands
         const cache = Path.join(this.home(), ".cache/rulebook", await this.hashOf([...layers, ...baseLayers?.layers ?? []], sources));
         if (!await this.files.exists(Path.join(cache, "run/.sharp/autoload.php"))) {
             const built = await this.build(cache, layers, sources, root, baseLayers);
+            if (built is string && hook is not null) {
+                return this.answer(HookEvent.named(this.environment.arguments().getOrNull(2) ?? "")?.phase() != HookPhase.Before ? HookReply.quiet(hook) : HookReply.before(hook, `rulebook could not check this, so it holds the call until it can: its configs do not compile.\n${built}`, null));
+            }
             if (built is string) {
                 this.console.writeError(`rulebook could not compile its configs:\n${built}\n`);
 
@@ -261,6 +268,31 @@ public class Commands
         }
 
         return new ExitCode(code);
+    }
+
+    // The harness of a rulebook hook call, which answers a project with no rules, or rules that do not compile, in that harness's own form.
+    private Harness? hookOf()
+    {
+        const words = this.environment.arguments();
+        if (Subcommand.tryFrom(words.getOrNull(1) ?? "") != Subcommand.Hook) {
+            return null;
+        }
+        const at = words.indexOfFirst((string word) => word.startsWith("--harness"));
+        const flag = this.argument("--harness=") ?? (at is int place ? words.getOrNull(place + 1) : null) ?? "";
+
+        return Harness.tryFrom(flag);
+    }
+
+    private ExitCode answer(HookReply reply)
+    {
+        if (reply.stdout.length() > 0) {
+            this.console.writeLine(reply.stdout);
+        }
+        if (reply.stderr.length() > 0) {
+            this.console.writeError(reply.stderr);
+        }
+
+        return new ExitCode(reply.code);
     }
 
     private async void write(string path, string text)

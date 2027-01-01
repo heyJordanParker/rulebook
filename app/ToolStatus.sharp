@@ -1,0 +1,9 @@
+namespace Rulebook;
+
+// The status a harness gives a finished call or an ended turn.
+internal enum ToolStatus : string
+{
+    case Done = "done";
+    case Error = "error";
+    case Failed = "failed";
+}

@@ -1,0 +1,7 @@
+namespace Rulebook;
+
+// The command of a rulebook call that Commands answers before its configs compile.
+internal enum Subcommand : string
+{
+    case Hook = "hook";
+}

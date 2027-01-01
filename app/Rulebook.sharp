@@ -378,6 +378,6 @@ public class Rulebook
     public static string relativeFolder(string root, string folder)
         => folder.removeSuffix("/") == root.removeSuffix("/") ? "" : Rulebook.relative(root, folder);
 
-    private static string relative(string root, string path)
+    internal static string relative(string root, string path)
         => path.startsWith(`${root.removeSuffix("/")}/`) ? path.substring(root.removeSuffix("/").length() + 1) : path;
 }

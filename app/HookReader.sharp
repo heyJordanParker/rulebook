@@ -1,0 +1,242 @@
+namespace Rulebook;
+
+import Sharp.IO.Files;
+import Sharp.IO.Path;
+
+// Reads each harness's hook payload into one HookMoment, so every harness's calls reach the same targets.
+internal static class HookReader
+{
+    private const List<string> SHELL_TOOLS = ["Bash", "bash", "shell", "Shell", "sh", "shell_command", "exec_command", "run_shell_command", "run_terminal_cmd", "run_terminal_command", "run_command", "terminal"];
+
+    private const List<string> WRITE_TOOLS = ["Write", "Edit", "MultiEdit", "NotebookEdit", "write", "edit", "write_file", "edit_file", "create_file", "replace", "str_replace", "str_replace_editor", "search_replace", "write_to_file", "replace_file_content", "multi_replace_file_content", "create", "patch"];
+
+    private const List<string> PATCH_TOOLS = ["apply_patch", "ApplyPatch"];
+
+    private const List<string> PATH_KEYS = ["file_path", "filePath", "path", "target_file", "TargetFile", "Path", "AbsolutePath", "notebook_path"];
+
+    private const List<string> CONTENT_KEYS = ["content", "contents", "file_text", "CodeContent", "Content", "text"];
+
+    private const List<string> OLD_KEYS = ["old_string", "old_str", "oldString", "oldText", "TargetContent", "Target"];
+
+    private const List<string> NEW_KEYS = ["new_string", "new_str", "newString", "newText", "ReplacementContent", "Replacement"];
+
+    private const List<string> SESSION_KEYS = ["session_id", "sessionId", "conversation_id", "conversationId", "trajectory_id", "sessionID", "thread_id"];
+
+    // The last 64 KiB of a finished command's output, which holds its summary.
+    private const int OUTPUT = 65536;
+
+    internal static async HookMoment read(Harness harness, HookEvent? @event, HookFields payload, string fallback, Files files)
+    {
+        const cwd = payload.text(["cwd"]) ?? HookReader.first(payload, "workspacePaths") ?? HookReader.first(payload, "workspace_roots") ?? payload.fields("tool_info")?.text(["cwd"]) ?? fallback;
+        const session = payload.text(HookReader.SESSION_KEYS) ?? payload.fields("thread")?.text(["id"]) ?? "";
+        const roles = payload.texts("roles");
+        if (@event is null) {
+            return new HookMoment(HookPhase.Other, cwd, session, roles);
+        }
+        const phase = @event.phase();
+        if (phase == HookPhase.Before) {
+            const call = HookReader.call(harness, @event, payload);
+            if (call is null) {
+                return new HookMoment(HookPhase.Other);
+            }
+
+            return new HookMoment(HookPhase.Before, cwd, session, roles, await HookReader.targets(call[0], call[1], cwd, files));
+        }
+        if (phase == HookPhase.After) {
+            const call = HookReader.call(harness, @event, payload);
+            if (call is null) {
+                return new HookMoment(HookPhase.After, cwd, session, roles);
+            }
+            // A failed write changed no file, and a failed run still counts, as the run that did not pass.
+            const passed = HookReader.succeeded(@event, payload);
+            const code = passed ? 0 : HookReader.exitCode(payload) ?? 1;
+            const steps = (await HookReader.written(call[0], call[1], cwd, files))
+                .filter((Target target) => passed || Message.tryFrom(target.path) == Message.Command)
+                .map((Target target) => Message.tryFrom(target.path) == Message.Command
+                    ? new TraceStep(TraceKind.Run, target.after, code, HookReader.output(payload))
+                    : new TraceStep(TraceKind.Edit, target.path));
+
+            return new HookMoment(HookPhase.After, cwd, session, roles, [], steps);
+        }
+        const reply = payload.text(["last_assistant_message", "prompt_response", "message"]);
+        const again = payload.flag("stop_hook_active")
+            || (payload.number("executionNum") ?? 0) > 0
+            || (payload.number("continuationCount") ?? 0) > 0
+            || (payload.number("loop_count") ?? 0) > 0
+            || harness == Harness.Amp && (ToolStatus.tryFrom(payload.text(["status"]) ?? "") ?? ToolStatus.Done) != ToolStatus.Done;
+        List<Target> targets = [new Target(TargetKind.Message, Message.Finish.value, "")];
+        if (reply is string said && said.trim().length() > 0) {
+            targets = [new Target(TargetKind.Message, Message.Reply.value, said), ...targets];
+        }
+
+        return new HookMoment(HookPhase.Stop, cwd, session, roles, targets, [], again);
+    }
+
+    // The call's tool and input, in the names Claude Code gives them, or null when the payload names no tool.
+    private static [string, HookFields]? call(Harness harness, HookEvent @event, HookFields payload)
+    {
+        if (harness == Harness.Cursor && @event.isShell()) {
+            const command = payload.text(["command"]);
+
+            return command is null ? null : ["Bash", new HookFields(["command": command])];
+        }
+        if (harness == Harness.Windsurf) {
+            const info = payload.fields("tool_info");
+            if (info is null) {
+                return null;
+            }
+            if (@event.isShell()) {
+                const line = info.text(["command_line"]);
+
+                return line is null ? null : ["Bash", new HookFields(["command": line])];
+            }
+            const path = info.text(["file_path"]);
+
+            return path is null ? null : ["MultiEdit", new HookFields(["file_path": path, "edits": info.value("edits")])];
+        }
+        if (harness == Harness.Antigravity) {
+            const call = payload.fields("toolCall");
+            const tool = call?.text(["name"]);
+
+            return call is null || tool is null ? null : [tool, HookFields.of(call.value("args"))];
+        }
+        if (harness == Harness.Copilot) {
+            const tool = payload.text(["toolName", "tool_name"]);
+            const args = payload.value("toolArgs") ?? payload.value("tool_input");
+            const input = args is string encoded ? HookFields.read(encoded) ?? new HookFields([:]) : HookFields.of(args);
+
+            return tool is null ? null : [tool, input];
+        }
+        const tool = harness == Harness.Amp || harness == Harness.Opencode ? payload.text(["tool"]) : payload.text(["tool_name"]);
+        const input = harness == Harness.Amp ? payload.value("input") : harness == Harness.Opencode ? payload.value("args") : payload.value("tool_input");
+
+        return tool is null ? null : [tool, HookFields.of(input)];
+    }
+
+    // What the call is about to write or run, each as the target a rule checks.
+    private static async List<Target> targets(string tool, HookFields input, string cwd, Files files)
+    {
+        if (HookReader.SHELL_TOOLS.contains(tool)) {
+            const words = input.list("command");
+            const line = words is not null
+                ? words.map((Any? word) => HookReader.quoted(word as string ?? "")).join(" ")
+                : input.text(["command", "cmd", "CommandLine", "command_line"]) ?? "";
+
+            return line.length() == 0 ? [] : [new Target(TargetKind.Message, Message.Command.value, line)];
+        }
+        const patch = input.text(["command", "input", "patch"]) ?? (input.list("command") ?? []).map((Any? word) => word as string ?? "").firstOrNull((string word) => Patch.isPatch(word));
+        if (HookReader.PATCH_TOOLS.contains(tool) || patch is string text && Patch.isPatch(text) && !HookReader.WRITE_TOOLS.contains(tool)) {
+            return patch is null ? [] : await Patch.targets(patch, cwd, files) ?? [];
+        }
+        const given = input.text(HookReader.PATH_KEYS);
+        if (given is null || !HookReader.WRITE_TOOLS.contains(tool) && !tool.contains("write") && !tool.contains("edit")) {
+            return [];
+        }
+        const path = given.startsWith("/") ? given : Path.join(cwd, given);
+        const before = await files.read(path);
+        const content = input.text(HookReader.CONTENT_KEYS) ?? (input.has("content") || input.has("Content") ? "" : null);
+        if (content is string whole) {
+            return [new Target(before is null ? TargetKind.Add : TargetKind.Edit, path, whole, before ?? "")];
+        }
+        if (before is null) {
+            return [];
+        }
+        const old = input.text(HookReader.OLD_KEYS);
+        const updated = input.value(HookReader.NEW_KEYS.firstOrNull((string key) => input.has(key)) ?? "");
+        if (old is string from && updated is string to) {
+            const all = input.flag("replace_all") || input.flag("replaceAll");
+            const after = HookReader.replaced(before, [[from, to, all]]);
+
+            return after is null ? [] : [new Target(TargetKind.Edit, path, after, before)];
+        }
+        const edits = input.list("edits");
+        if (edits is not null) {
+            List<[string, string, bool]> replacements = [];
+            for (const item of edits) {
+                const edit = HookFields.of(item);
+                const from = edit.text(HookReader.OLD_KEYS);
+                const to = edit.value(HookReader.NEW_KEYS.firstOrNull((string key) => edit.has(key)) ?? "");
+                if (from is null || !(to is string replacement)) {
+                    return [];
+                }
+                replacements.add([from, replacement, edit.flag("replace_all") || edit.flag("replaceAll")]);
+            }
+            const after = HookReader.replaced(before, replacements);
+
+            return after is null ? [] : [new Target(TargetKind.Edit, path, after, before)];
+        }
+
+        return [];
+    }
+
+    // The command a finished call ran, or the files it wrote, whose text is on disk by now.
+    private static async List<Target> written(string tool, HookFields input, string cwd, Files files)
+    {
+        if (HookReader.SHELL_TOOLS.contains(tool)) {
+            return await HookReader.targets(tool, input, cwd, files);
+        }
+        const patch = input.text(["command", "input", "patch"]);
+        if (HookReader.PATCH_TOOLS.contains(tool) || patch is string text && Patch.isPatch(text) && !HookReader.WRITE_TOOLS.contains(tool)) {
+            return Patch.paths(patch ?? "", cwd).map((string path) => new Target(TargetKind.Edit, path, ""));
+        }
+        const given = input.text(HookReader.PATH_KEYS);
+        if (given is null || !HookReader.WRITE_TOOLS.contains(tool) && !tool.contains("write") && !tool.contains("edit")) {
+            return [];
+        }
+
+        return [new Target(TargetKind.Edit, given.startsWith("/") ? given : Path.join(cwd, given), "")];
+    }
+
+    private static string? replaced(string text, List<[string, string, bool]> replacements)
+    {
+        let result = text;
+        for (const replacement of replacements) {
+            if (!result.contains(replacement[0])) {
+                return null;
+            }
+            result = replacement[2] ? result.replace(replacement[0], replacement[1]) : result.replace(replacement[0], replacement[1], 1);
+        }
+
+        return result;
+    }
+
+    private static bool succeeded(HookEvent @event, HookFields payload)
+    {
+        const response = payload.fields("tool_response");
+        const status = ToolStatus.tryFrom(payload.text(["status"]) ?? "");
+        const error = payload.value("error") ?? response?.value("error");
+        const errored = error is not null && error != "" && error != false;
+
+        return @event != HookEvent.PostToolUseFailure && (HookReader.exitCode(payload) ?? 0) == 0 && status != ToolStatus.Error && status != ToolStatus.Failed && !errored;
+    }
+
+    private static int? exitCode(HookFields payload)
+    {
+        for (const fields of [payload, payload.fields("tool_info"), payload.fields("tool_response")]) {
+            const code = fields?.number("exit_code") ?? fields?.number("exitCode");
+            if (code is int found) {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private static string output(HookFields payload)
+    {
+        const response = payload.fields("tool_response");
+        List<string> parts = [];
+        for (const part of [response?.value("stdout"), response?.value("stderr"), response?.value("output"), payload.value("output"), payload.value("tool_output"), payload.fields("tool_info")?.value("output"), payload.value("error"), payload.value("tool_response")]) {
+            if (part is string text) {
+                parts.add(text);
+            }
+        }
+        const joined = parts.join("\n");
+
+        return joined.length() > HookReader.OUTPUT ? joined.substring(joined.length() - HookReader.OUTPUT) : joined;
+    }
+
+    private static string? first(HookFields payload, string key) => payload.texts(key).firstOrNull((string root) => root.length() > 0);
+
+    private static string quoted(string word) => word.length() > 0 && !word.contains(" ") && !word.contains("'") && !word.contains("\"") ? word : `'${word.replace("'", "'\\''")}'`;
+}

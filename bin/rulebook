@@ -1,9 +1,11 @@
 #!/bin/sh
 # PHP# reads a file whole and stdin only by line, so a text to check goes to a file first, its last newline included.
 root=$PWD
+RULEBOOK_PROGRAM=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+export RULEBOOK_PROGRAM
 for argument in "$@"; do
   case $argument in
-    --stdin-file-path|--stdin-file-path=*|--write|--write=*|--message|--message=*)
+    hook|--stdin-file-path|--stdin-file-path=*|--write|--write=*|--message|--message=*)
       RULEBOOK_STDIN=$(mktemp "${TMPDIR:-/tmp}/rulebook-stdin.XXXXXX") || exit 2
       export RULEBOOK_STDIN
       trap 'rm -f "$RULEBOOK_STDIN"' EXIT

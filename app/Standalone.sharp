@@ -11,7 +11,7 @@ import Sharp.System.Process;
 // The commands that run without a project's config: setting rulebook up, and reading what it refused.
 public class Standalone
 {
-    public const List<string> NAMES = ["init", "uninstall", "doctor", "status", "log", "completions"];
+    public const List<string> NAMES = ["init", "sync", "uninstall", "doctor", "status", "log", "completions"];
 
     private const string CONFIG = "rulebook.config.sharp";
 
@@ -27,7 +27,8 @@ public class Standalone
     public ExitCode run()
         => new CommandLine(this.environment, this.console)
             .add("init", "Writes the project's config, and with --git-hook the commit hook.", this.init)
-            .add("uninstall", "Removes the commit hook rulebook init wrote. The config and the rules stay.", this.uninstall)
+            .add("sync", "Writes the hooks of each agent harness the project uses, so each runs rulebook hook. --shared writes the ones a team commits.", this.sync)
+            .add("uninstall", "Removes the hooks rulebook wrote. The config and the rules stay.", this.uninstall)
             .add("doctor", "Checks each part rulebook needs, and names the command that fixes each broken one.", this.doctor)
             .add("status", "Shows the project, and how often rules refused and warned.", this.status)
             .add("log", "Lists each call a rule refused or warned on, the newest last.", this.log)
@@ -40,7 +41,8 @@ public class Standalone
         const config = Path.join(root, Standalone.CONFIG);
         const hook = Path.join(root, ".git/hooks/pre-commit");
         const hasHook = (await this.files.read(hook) ?? "").contains(Standalone.MARK);
-        if (await this.files.exists(config) && (!options.gitHook || hasHook)) {
+        const synced = await this.synced(root, false);
+        if (await this.files.exists(config) && (!options.gitHook || hasHook) && synced == 0) {
             this.console.writeLine("rulebook is already set up here.");
 
             return ExitCode.success;
@@ -65,13 +67,55 @@ public class Standalone
         return ExitCode.success;
     }
 
+    private async ExitCode sync(SyncOptions options)
+    {
+        if (await this.synced(this.root(), options.shared) == 0) {
+            this.console.writeLine("Every harness's hooks already run rulebook.");
+        }
+
+        return ExitCode.success;
+    }
+
+    // Writes the hooks of each harness the project uses, prints each file that changed, and gives their count.
+    private async int synced(string root, bool shared)
+    {
+        const hooks = new HookFiles(this.files, this.process);
+        const program = this.environment.variable("RULEBOOK_PROGRAM") ?? "rulebook";
+        let changed = 0;
+        for (const harness of await hooks.detected(root)) {
+            // One checkout runs one set of hooks, so the set of the other kind goes where it stands in another file.
+            if (harness.hooksFile(shared) != harness.hooksFile(!shared)) {
+                await hooks.remove(root, harness, !shared);
+            }
+            if (await hooks.write(root, harness, program, shared)) {
+                changed = changed + 1;
+                this.console.writeLine(`${harness.hooksFile(shared)}: runs rulebook hook on every ${harness.title()} tool call and reply.`);
+            }
+        }
+
+        return changed;
+    }
+
     private async ExitCode uninstall(NoOptions options)
     {
-        const hook = Path.join(this.root(), ".git/hooks/pre-commit");
+        const root = this.root();
+        const hooks = new HookFiles(this.files, this.process);
+        let removed = 0;
+        for (const harness of Harness.cases()) {
+            for (const shared of [false, true]) {
+                if (await hooks.remove(root, harness, shared)) {
+                    removed = removed + 1;
+                    this.console.writeLine(`${harness.hooksFile(shared)}: no longer runs rulebook for ${harness.title()}.`);
+                }
+            }
+        }
+        const hook = Path.join(root, ".git/hooks/pre-commit");
         if ((await this.files.read(hook) ?? "").contains(Standalone.MARK)) {
             await this.files.delete(hook);
+            removed = removed + 1;
             this.console.writeLine(".git/hooks/pre-commit: deleted.");
-        } else {
+        }
+        if (removed == 0) {
             this.console.writeLine("rulebook wrote nothing here to remove. Your config and rules stay.");
         }
 
@@ -91,6 +135,10 @@ public class Standalone
         if (hasConfig && sharp.successful) {
             const compiled = await this.process.run("/bin/sh", ["-c", "cd \"$1\" && rulebook check --command=true >/dev/null", "sh", root]);
             parts.add(["the project's rules compile", compiled.exitCode == 2 ? "rulebook check --command=true, and fix each error it prints" : null]);
+        }
+        const hooks = new HookFiles(this.files, this.process);
+        for (const harness of await hooks.detected(root)) {
+            parts.add([`${harness.title()}'s hooks`, await hooks.installed(root, harness) ? null : "rulebook sync"]);
         }
         if (await this.files.isDirectory(Path.join(root, ".git"))) {
             const hook = await this.files.read(Path.join(root, ".git/hooks/pre-commit")) ?? "";
@@ -150,7 +198,7 @@ public class Standalone
 
     private ExitCode completions(CompletionsOptions options)
     {
-        const commands = ["check", "try", "inspect", "baseline", ...Standalone.NAMES].join(" ");
+        const commands = ["check", "try", "inspect", "hook", "baseline", ...Standalone.NAMES].join(" ");
         const shell = CompletionShell.tryFrom(options.shell);
         const script = shell is null ? null : match (shell) {
             CompletionShell.Bash => `complete -W "${commands}" rulebook`,

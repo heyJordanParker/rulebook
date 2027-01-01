@@ -1,0 +1,148 @@
+namespace Rulebook;
+
+import Sharp.IO.Files;
+import Sharp.IO.Path;
+
+// Codex's apply_patch text, read into the files it adds, updates, moves, and deletes, each with its whole text before and after.
+internal static class Patch
+{
+    private const string ADD = "*** Add File: ";
+    private const string DELETE = "*** Delete File: ";
+    private const string UPDATE = "*** Update File: ";
+    private const string MOVE = "*** Move to: ";
+
+    internal static bool isPatch(string text) => text.contains("*** Begin Patch") || text.contains(Patch.UPDATE) || text.contains(Patch.ADD) || text.contains(Patch.DELETE);
+
+    // The path of each file the patch adds, updates, moves to, or deletes.
+    internal static List<string> paths(string text, string cwd) => text.split("\n")
+        .map((string line) => line.removeSuffix("\r"))
+        .filter((string line) => [Patch.ADD, Patch.DELETE, Patch.UPDATE, Patch.MOVE].any((string head) => line.startsWith(head)))
+        .map((string line) => Patch.absolute(cwd, line.substring(line.indexOf(": ") ?? 0).removePrefix(": ").trim()));
+
+    // The patch's targets, or null when a hunk matches no lines of its file, since the harness then refuses the patch itself.
+    internal static async List<Target>? targets(string text, string cwd, Files files)
+    {
+        List<Target> targets = [];
+        const lines = text.split("\n").map((string line) => line.removeSuffix("\r"));
+        let at = 0;
+        while (at < lines.count()) {
+            const line = lines[at];
+            if (line.startsWith(Patch.ADD)) {
+                const path = Patch.absolute(cwd, line.removePrefix(Patch.ADD).trim());
+                List<string> added = [];
+                at = at + 1;
+                while (at < lines.count() && !lines[at].startsWith("*** ")) {
+                    added.add(lines[at].removePrefix("+"));
+                    at = at + 1;
+                }
+                targets.add(new Target(TargetKind.Add, path, added.count() == 0 ? "" : `${added.join("\n")}\n`));
+            } else if (line.startsWith(Patch.DELETE)) {
+                const path = Patch.absolute(cwd, line.removePrefix(Patch.DELETE).trim());
+                targets.add(new Target(TargetKind.Delete, path, "", await files.read(path) ?? ""));
+                at = at + 1;
+            } else if (line.startsWith(Patch.UPDATE)) {
+                const path = Patch.absolute(cwd, line.removePrefix(Patch.UPDATE).trim());
+                at = at + 1;
+                string? moved = null;
+                if (at < lines.count() && lines[at].startsWith(Patch.MOVE)) {
+                    moved = Patch.absolute(cwd, lines[at].removePrefix(Patch.MOVE).trim());
+                    at = at + 1;
+                }
+                List<string> body = [];
+                while (at < lines.count() && !(lines[at].startsWith("*** ") && !lines[at].startsWith("*** End of File"))) {
+                    body.add(lines[at]);
+                    at = at + 1;
+                }
+                const before = await files.read(path) ?? "";
+                const after = Patch.applied(before, body);
+                if (after is null) {
+                    return null;
+                }
+                targets.add(moved is string to ? new Target(TargetKind.Move, to, after, before) : new Target(TargetKind.Edit, path, after, before));
+            } else {
+                at = at + 1;
+            }
+        }
+
+        return targets;
+    }
+
+    // The file's text after the update's hunks, each found in order after the one before it.
+    private static string? applied(string before, List<string> body)
+    {
+        const ends = before.endsWith("\n");
+        List<string> lines = before.length() == 0 ? [] : (ends ? before.substring(0, before.length() - 1) : before).split("\n");
+        let cursor = 0;
+        List<List<string>> hunks = [];
+        List<string> headers = [];
+        for (const line of body) {
+            if (line.startsWith("@@")) {
+                hunks.add([]);
+                headers.add(line.removePrefix("@@").trim());
+            } else if (!line.startsWith("*** End of File")) {
+                if (hunks.count() == 0) {
+                    hunks.add([]);
+                    headers.add("");
+                }
+                hunks[hunks.count() - 1].add(line);
+            }
+        }
+        for (let index = 0; index < hunks.count(); index++) {
+            const header = headers[index];
+            if (header.length() > 0) {
+                const found = Patch.find(lines, [header], cursor);
+                if (found is int place) {
+                    cursor = place + 1;
+                }
+            }
+            List<string> old = [];
+            List<string> updated = [];
+            for (const line of hunks[index]) {
+                const text = line.length() == 0 ? "" : line.substring(1);
+                if (line.startsWith("-")) {
+                    old.add(text);
+                } else if (line.startsWith("+")) {
+                    updated.add(text);
+                } else {
+                    old.add(text);
+                    updated.add(text);
+                }
+            }
+            if (old.count() == 0) {
+                lines = [...lines.slice(0, cursor), ...updated, ...lines.slice(cursor)];
+                cursor = cursor + updated.count();
+                continue;
+            }
+            const start = Patch.find(lines, old, cursor) ?? Patch.find(lines, old.map((string line) => line.trimEnd()), cursor, true);
+            if (start is null) {
+                return null;
+            }
+            lines = [...lines.slice(0, start), ...updated, ...lines.slice(start + old.count())];
+            cursor = start + updated.count();
+        }
+        const text = lines.join("\n");
+
+        return ends || lines.count() > 0 && before.length() == 0 ? `${text}\n` : text;
+    }
+
+    private static int? find(List<string> lines, List<string> wanted, int from, bool loose = false)
+    {
+        for (let start = from; start + wanted.count() <= lines.count(); start++) {
+            let all = true;
+            for (let offset = 0; offset < wanted.count(); offset++) {
+                const line = loose ? lines[start + offset].trimEnd() : lines[start + offset];
+                if (line != wanted[offset]) {
+                    all = false;
+                    break;
+                }
+            }
+            if (all) {
+                return start;
+            }
+        }
+
+        return null;
+    }
+
+    private static string absolute(string cwd, string path) => path.startsWith("/") ? path : Path.join(cwd, path);
+}

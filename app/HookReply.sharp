@@ -1,0 +1,74 @@
+namespace Rulebook;
+
+import Sharp.Encoding.Json;
+
+// What rulebook hook prints for a harness: its exit code, and the JSON or text that harness reads as a refusal, a note, or nothing.
+public struct HookReply
+{
+    public HookReply(
+        public int code { get; } = 0,
+        public string stdout { get; } = "",
+        public string stderr { get; } = "",
+    ) {}
+
+    // The answer to a call about to run: refused with refuse, allowed with note, or allowed with nothing to say.
+    public static HookReply before(Harness harness, string? refuse, string? note) => match (harness) {
+        Harness.Claude => refuse is string no
+            ? HookReply.json(["hookSpecificOutput": ["hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": no]])
+            : note is string said ? HookReply.json(["hookSpecificOutput": ["hookEventName": "PreToolUse", "additionalContext": said]]) : new HookReply(),
+        Harness.Codex => refuse is string no
+            ? HookReply.blocked(no)
+            : note is string said ? HookReply.json(["hookSpecificOutput": ["hookEventName": "PreToolUse", "additionalContext": said]]) : new HookReply(),
+        Harness.Cursor => refuse is string no
+            ? HookReply.json(["permission": "deny", "user_message": no, "agent_message": no])
+            : note is string said ? HookReply.json(["permission": "allow", "agent_message": said]) : HookReply.json(["permission": "allow"]),
+        Harness.Gemini => refuse is string no
+            ? HookReply.json(["decision": "deny", "reason": no])
+            : note is string said ? HookReply.json(["decision": "allow", "systemMessage": said]) : HookReply.json([:]),
+        Harness.Opencode => refuse is string no
+            ? HookReply.json(["decision": "deny", "reason": no])
+            : note is string said ? HookReply.json(["decision": "allow", "systemMessage": said]) : HookReply.json(["decision": "allow"]),
+        Harness.Copilot => refuse is string no
+            ? HookReply.json(["permissionDecision": "deny", "permissionDecisionReason": no])
+            : note is string said ? HookReply.json(["systemMessage": said]) : new HookReply(),
+        Harness.Windsurf => refuse is string no ? HookReply.blocked(no) : new HookReply(0, note ?? ""),
+        Harness.Amp => refuse is string no
+            ? HookReply.json(["action": "reject-and-continue", "message": no])
+            : note is string said ? HookReply.json(["action": "allow", "systemMessage": said]) : HookReply.json(["action": "allow"]),
+        Harness.Antigravity => refuse is string no ? HookReply.json(["decision": "deny", "reason": no]) : new HookReply(),
+    };
+
+    // The answer at a turn's end: kept going with refuse, or ended. again means the harness ended it once already after a refusal.
+    public static HookReply stop(Harness harness, string? refuse, bool again)
+    {
+        if (refuse is null) {
+            return new HookReply();
+        }
+        if (again) {
+            return [Harness.Claude, Harness.Codex, Harness.Copilot, Harness.Gemini, Harness.Amp].contains(harness)
+                ? HookReply.json(["systemMessage": `rulebook still refuses this, and the turn ends anyway, because it refused once already.\n\n${refuse}`])
+                : new HookReply();
+        }
+
+        return match (harness) {
+            Harness.Claude => HookReply.json(["decision": "block", "reason": refuse]),
+            Harness.Codex => HookReply.json(["decision": "block", "reason": refuse]),
+            Harness.Copilot => HookReply.json(["decision": "block", "reason": refuse]),
+            Harness.Cursor => HookReply.json(["followup_message": refuse]),
+            Harness.Gemini => HookReply.json(["decision": "deny", "reason": refuse]),
+            Harness.Amp => HookReply.json(["action": "continue", "userMessage": refuse]),
+            Harness.Antigravity => HookReply.json(["decision": "continue", "reason": refuse]),
+            Harness.Windsurf => new HookReply(),
+            Harness.Opencode => new HookReply(),
+        };
+    }
+
+    // The answer to a finished call or any other event, which only some harnesses need as an empty object.
+    public static HookReply quiet(Harness harness)
+        => harness == Harness.Amp || harness == Harness.Gemini || harness == Harness.Opencode ? HookReply.json([:]) : new HookReply();
+
+    // An empty map is an empty JSON object, which Json.encode would write as a list.
+    private static HookReply json(Map<string, Map<string, string>|string> value) => new HookReply(0, value.count() == 0 ? "{}" : Json.encode(value, escapeHtml: false));
+
+    private static HookReply blocked(string text) => new HookReply(2, "", `${text}\n`);
+}
