@@ -10,7 +10,7 @@ public class ShellTests
     public void splitsCommandsAtEveryOperator()
     {
         const shell = Shell.of("cd a && git status | head -5; ls\necho done");
-        Expect.that(shell.commands.map((c) => c.argv[0]) == ["cd", "git", "head", "ls", "echo"]);
+        Expect.that(shell.commands.map((c) => c.target[0]) == ["cd", "git", "head", "ls", "echo"]);
         Expect.that(shell.commands[4].line == 2);
         Expect.that(shell.isFullyParsed);
     }
@@ -28,15 +28,15 @@ public class ShellTests
     public void unwrapsRunnersAndReadsInnerShells()
     {
         const shell = Shell.of("FOO=1 sudo -E env BAR=2 bash -c 'git reset --hard; ls'");
-        Expect.that(shell.commands.map((c) => c.argv[0]) == ["bash", "git", "ls"]);
-        Expect.that(shell.commands[1].argv == ["git", "reset", "--hard"]);
+        Expect.that(shell.commands.map((c) => c.target[0]) == ["bash", "git", "ls"]);
+        Expect.that(shell.commands[1].target == ["git", "reset", "--hard"]);
     }
 
     [Test]
     public void readsSubstitutionsAndSkipsHeredocBodies()
     {
         const shell = Shell.of("git commit -m \"$(cat <<'EOF'\ngit reset --hard\nEOF\n)\"\nrm $(ls)");
-        Expect.that(shell.commands.map((c) => c.argv[0]) == ["cat", "git", "ls", "rm"]);
+        Expect.that(shell.commands.map((c) => c.target[0]) == ["cat", "git", "ls", "rm"]);
     }
 
     [Test]
@@ -48,7 +48,64 @@ public class ShellTests
     [Test]
     public void dropsGitsOwnOptionsAndKeepsItsSettings()
     {
-        Expect.that(Shell.of("git -C x --no-pager reset --hard").commands[0].argv == ["git", "reset", "--hard"]);
-        Expect.that(Shell.of("git -c a=b stash").commands[0].argv == ["git", "-c", "a=b", "stash"]);
+        Expect.that(Shell.of("git -C x --no-pager reset --hard").commands[0].target == ["git", "reset", "--hard"]);
+        Expect.that(Shell.of("git -c a=b stash").commands[0].target == ["git", "-c", "a=b", "stash"]);
+    }
+
+    [Test]
+    public void keepsTheWrappersInArgvAndUnwrapsTheTarget()
+    {
+        const shell = Shell.of("FOO=1 sudo -E env BAR=2 bash -c 'git reset --hard; ls'");
+        Expect.that(shell.commands[0].argv == ["sudo", "-E", "env", "BAR=2", "bash", "-c", "git reset --hard; ls"]);
+        Expect.that(shell.commands[0].target == ["bash", "-c", "git reset --hard; ls"]);
+        Expect.that(shell.commands[0].input == "git reset --hard; ls");
+        Expect.that(shell.commands[0].env == ["FOO": "1"]);
+    }
+
+    [Test]
+    public void skipsTheValuesOfAWrappersFlags()
+    {
+        for (const line of ["nice -n 10 rm -rf x", "timeout 30 rm -rf x", "timeout -s KILL 30s rm -rf x", "taskpolicy -c utility rm -rf x", "ionice -c 3 nohup rm -rf x", "taskset -c 0-3 rm -rf x", "chrt -f 10 rm -rf x", "caffeinate -t 60 rm -rf x", "arch -arch arm64 rm -rf x", "setsid time -o t.txt rm -rf x", "sudo -u root -- rm -rf x"]) {
+            Expect.that(Shell.of(line).commands[0].target == ["rm", "-rf", "x"]);
+        }
+    }
+
+    [Test]
+    public void givesAHeredocToTheCommandThatReadsIt()
+    {
+        const shell = Shell.of("python3 - <<'EOF'\nfrom playwright.sync_api import sync_playwright\nprint('rm -rf /')\nEOF\nls");
+        Expect.that(shell.commands.map((c) => c.target[0]) == ["python3", "ls"]);
+        Expect.that(shell.commands[0].target == ["python3", "-"]);
+        Expect.that(shell.commands[0].input == "from playwright.sync_api import sync_playwright\nprint('rm -rf /')");
+        Expect.that(shell.commands[1].input == "");
+        Expect.that(shell.isFullyParsed);
+    }
+
+    [Test]
+    public void givesPipedAndHereStringTextToTheCommandThatReadsIt()
+    {
+        const piped = Shell.of("cat <<EOF | cmod board post\nHello\nEOF");
+        Expect.that(piped.commands[1].target == ["cmod", "board", "post"]);
+        Expect.that(piped.commands[1].input == "Hello");
+        Expect.that(Shell.of("grep a <<< 'some text'").commands[0].input == "some text");
+        Expect.that(Shell.of("a || b").commands[1].input == "");
+    }
+
+    [Test]
+    public void knowsTheVariablesALineSets()
+    {
+        const shell = Shell.of("POST='Ship it'; GONE=$(date)\ncmod board post \"$POST\" && X=1 ls");
+        Expect.that(shell.commands.map((c) => c.target[0]) == ["date", "cmod", "ls"]);
+        Expect.that(shell.commands[1].env == ["POST": "Ship it"]);
+        Expect.that(shell.commands[1].argv == ["cmod", "board", "post", "$POST"]);
+        Expect.that(shell.commands[2].env == ["POST": "Ship it", "X": "1"]);
+    }
+
+    [Test]
+    public void readsTheCommandsBesideALineItCannotParse()
+    {
+        const shell = Shell.of("rm -rf x\necho \"$(ls");
+        Expect.that(shell.commands[0].target == ["rm", "-rf", "x"]);
+        Expect.that(!shell.isFullyParsed);
     }
 }

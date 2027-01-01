@@ -91,7 +91,7 @@ internal class PatternCheck : Check
         }
         if (this.commands.count() > 0) {
             return ShellParser.read(target.after).commands
-                .filter((ShellCommand command) => this.isRefused(command.argv))
+                .filter((ShellCommand command) => this.isRefused(command.target))
                 .map((ShellCommand command) => command.line);
         }
 

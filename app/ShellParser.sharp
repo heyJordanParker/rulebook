@@ -18,7 +18,13 @@ internal class ShellParser
     private bool hasWord = false;
     private Mark? redirect = null;
     private bool skipNext = false;
-    private List<string> heredocs = [];
+    private bool hereString = false;
+    private string input = "";
+    private Map<string, string> env = [:];
+    private List<Heredoc> written = [];
+    private List<Heredoc> heredocs = [];
+    private bool isPiped = false;
+    private List<[int, int]> pipes = [];
 
     public static Shell read(string text, int firstLine = 1) => new ShellParser().run(text, firstLine);
 
@@ -30,6 +36,14 @@ internal class ShellParser
             this.step();
         }
         this.endCommand();
+        if (this.heredocs.count() > 0) {
+            this.readHeredocs();
+        }
+        for (const [from, to] of this.pipes) {
+            if (this.commands[to].input.length() == 0 && this.commands[from].input.length() > 0) {
+                this.commands.set(to, this.commands[to].withInput(this.commands[from].input));
+            }
+        }
 
         return new Shell(this.commands, this.reads, this.writes, this.isFullyParsed);
     }
@@ -64,9 +78,20 @@ internal class ShellParser
         } else if (mark == Mark.Newline) {
             this.endCommand();
             this.line++;
-            this.skipHeredocs();
-        } else if (mark == Mark.Semicolon || mark == Mark.Ampersand || mark == Mark.Pipe || mark == Mark.Open || mark == Mark.Close) {
+            this.readHeredocs();
+        } else if (mark == Mark.Pipe && next == Mark.Pipe) {
+            this.index++;
             this.endCommand();
+            this.isPiped = false;
+        } else if (mark == Mark.Pipe) {
+            if (next == Mark.Ampersand) {
+                this.index++;
+            }
+            this.endCommand();
+            this.isPiped = true;
+        } else if (mark == Mark.Semicolon || mark == Mark.Ampersand || mark == Mark.Open || mark == Mark.Close) {
+            this.endCommand();
+            this.isPiped = false;
         } else if (mark == Mark.Less && next == Mark.Less) {
             this.index++;
             this.endWord();
@@ -172,6 +197,7 @@ internal class ShellParser
     {
         if (Mark.tryFrom(this.characters.getOrNull(this.index) ?? "") == Mark.Less) {
             this.index++;
+            this.hereString = true;
 
             return;
         }
@@ -189,12 +215,13 @@ internal class ShellParser
             }
             this.index++;
         }
-        this.heredocs.add(delimiter.removePrefix("-"));
+        this.written.add(new Heredoc(delimiter.removePrefix("-"), null));
     }
 
-    private void skipHeredocs()
+    private void readHeredocs()
     {
-        for (const delimiter of this.heredocs) {
+        for (const heredoc of this.heredocs) {
+            List<string> body = [];
             let found = false;
             while (this.index < this.characters.count() && !found) {
                 let text = "";
@@ -204,10 +231,16 @@ internal class ShellParser
                 }
                 this.index++;
                 this.line++;
-                found = text.trim().equals(delimiter);
+                found = text.trim().equals(heredoc.delimiter);
+                if (!found) {
+                    body.add(text);
+                }
             }
             if (!found) {
                 this.isFullyParsed = false;
+            }
+            if (heredoc.owner is int owner) {
+                this.commands.set(owner, this.commands[owner].withInput(body.join("\n")));
             }
         }
         this.heredocs = [];
@@ -235,6 +268,9 @@ internal class ShellParser
         }
         if (this.skipNext) {
             this.skipNext = false;
+        } else if (this.hereString) {
+            this.input = this.input.length() > 0 ? `${this.input}\n${this.word}` : this.word;
+            this.hereString = false;
         } else if (this.redirect == Mark.Less) {
             this.reads.add(this.word);
         } else if (this.redirect == Mark.Greater) {
@@ -253,53 +289,78 @@ internal class ShellParser
     private void endCommand()
     {
         this.endWord();
-        if (this.redirect is not null) {
+        if (this.redirect is not null || this.hereString) {
             this.isFullyParsed = false;
             this.redirect = null;
+            this.hereString = false;
         }
-        const argv = ShellParser.withoutGitOptions(ShellParser.unwrapped(this.argv));
+        const assignment = Regex.parse("~^([A-Za-z_][A-Za-z0-9_]*)=(.*)$~s").ok();
+        Map<string, string> assigned = [:];
+        let start = 0;
+        while (start < this.argv.count() && assignment?.match(this.argv[start]) is not null) {
+            const found = assignment?.match(this.argv[start]);
+            assigned.set(found?.get(1) ?? "", found?.get(2) ?? "");
+            start++;
+        }
+        const argv = this.argv.slice(start);
+        if (argv.count() == 0) {
+            for (const name of assigned.keys()) {
+                this.env = ShellParser.known(this.env, name, assigned.get(name) ?? "");
+            }
+        }
+        Map<string, string> env = this.env;
+        for (const name of assigned.keys()) {
+            env = ShellParser.known(env, name, assigned.get(name) ?? "");
+        }
+        int? owner = null;
         if (argv.count() > 0) {
-            this.commands.add(new ShellCommand(argv, this.argvLine));
-            this.inner(argv);
+            owner = this.commands.count();
+            const target = ShellParser.withoutGitOptions(CommandWrapper.unwrap(argv));
+            this.commands.add(new ShellCommand(argv, target, this.argvLine, this.input, env));
+            if (this.isPiped && owner > 0) {
+                this.pipes.add([owner - 1, owner]);
+            }
+            this.isPiped = false;
+            this.inner(owner);
         }
+        for (const heredoc of this.written) {
+            this.heredocs.add(new Heredoc(heredoc.delimiter, owner));
+        }
+        this.written = [];
+        this.input = "";
         this.argv = [];
     }
 
-    private void inner(List<string> argv)
+    // A value that holds a substitution or a variable is known only once the line runs.
+    private static Map<string, string> known(Map<string, string> env, string name, string value)
     {
-        const runner = Runner.tryFrom(Path.fileName(argv[0]));
-        if (runner != Runner.Bash && runner != Runner.Sh && runner != Runner.Zsh) {
+        Map<string, string> changed = env;
+        if (value.contains("$")) {
+            changed.remove(name);
+        } else {
+            changed.set(name, value);
+        }
+
+        return changed;
+    }
+
+    private void inner(int index)
+    {
+        const command = this.commands[index];
+        const runner = Runner.tryFrom(Path.fileName(command.target[0]));
+        if (runner is null) {
             return;
         }
-        for (let at = 1; at < argv.count() - 1; at++) {
-            if (argv[at].startsWith("-") && !argv[at].startsWith("--") && argv[at].contains("c")) {
-                const shell = ShellParser.read(argv[at + 1], this.argvLine);
-                this.absorb(shell);
+        for (let at = 1; at < command.target.count() - 1; at++) {
+            const flag = command.target[at];
+            if (flag.startsWith("-") && !flag.startsWith("--") && flag.contains("c")) {
+                const script = command.target[at + 1];
+                this.commands.set(index, command.withInput(script));
+                this.absorb(ShellParser.read(script, this.argvLine));
 
                 return;
             }
         }
-    }
-
-    private static List<string> unwrapped(List<string> argv)
-    {
-        const assignment = Regex.parse("~^[A-Za-z_][A-Za-z0-9_]*=~").ok();
-        let start = 0;
-        while (start < argv.count()) {
-            const runner = Runner.tryFrom(Path.fileName(argv[start]));
-            if (assignment is not null && assignment.matches(argv[start])) {
-                start++;
-            } else if (runner is not null && runner != Runner.Bash && runner != Runner.Sh && runner != Runner.Zsh) {
-                start++;
-                while (start < argv.count() && argv[start].startsWith("-")) {
-                    start++;
-                }
-            } else {
-                break;
-            }
-        }
-
-        return argv.slice(start);
     }
 
     // Git's own options before its subcommand go, as cmod's parseShell drops them, and `-c` settings stay.

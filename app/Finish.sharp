@@ -57,12 +57,12 @@ internal struct Finish
     }
 
     public bool gates(string command) => ShellParser.read(command).commands
-        .any((ShellCommand c) => this.before.any((CommandPattern p) => p.matches(c.argv)));
+        .any((ShellCommand c) => this.before.any((CommandPattern p) => p.matches(c.target)));
 
     private bool passes(TraceStep step)
     {
         if (step.exitCode != 0 || !ShellParser.read(step.subject).commands
-            .any((ShellCommand c) => this.run.any((CommandPattern p) => p.matches(c.argv)))) {
+            .any((ShellCommand c) => this.run.any((CommandPattern p) => p.matches(c.target)))) {
             return false;
         }
 

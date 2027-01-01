@@ -3,7 +3,17 @@ namespace Rulebook;
 public struct ShellCommand
 {
     public ShellCommand(
+        // The program and its arguments as the line wrote them, wrappers included.
         public List<string> argv { get; },
+        // The command that runs once every wrapper and git's own options are gone.
+        public List<string> target { get; },
         public int line { get; },
+        // The text the command reads: its heredoc body, its -c script, or what is piped into it.
+        public string input { get; },
+        // The variables the line set before the command, whose values are known without running it.
+        public Map<string, string> env { get; },
     ) {}
+
+    internal ShellCommand withInput(string input)
+        => new ShellCommand(this.argv, this.target, this.line, this.input.length() > 0 ? `${this.input}\n${input}` : input, this.env);
 }

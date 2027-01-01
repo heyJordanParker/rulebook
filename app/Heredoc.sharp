@@ -1,0 +1,10 @@
+namespace Rulebook;
+
+// A heredoc whose body starts on the line after its command, and the index of the command that reads it.
+internal struct Heredoc
+{
+    public Heredoc(
+        public string delimiter { get; },
+        public int? owner { get; },
+    ) {}
+}

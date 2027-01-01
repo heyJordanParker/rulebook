@@ -1,0 +1,61 @@
+namespace Rulebook;
+
+import Sharp.IO.Path;
+import Sharp.Text.Regex;
+
+// A program that runs the command after its own flags and arguments, on POSIX, Linux, or macOS.
+internal struct CommandWrapper
+{
+    public CommandWrapper(
+        public string program { get; },
+        public List<string> valueFlags { get; },
+        public int positionalArgs { get; },
+    ) {}
+
+    private static List<CommandWrapper> specs = [
+        new CommandWrapper("sudo", ["-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-T", "-U", "-R", "--user", "--group", "--host", "--prompt", "--close-from", "--chdir", "--role", "--type", "--command-timeout", "--other-user", "--chroot"], 0),
+        new CommandWrapper("env", ["-u", "-C", "--unset", "--chdir"], 0),
+        new CommandWrapper("nice", ["-n", "--adjustment"], 0),
+        new CommandWrapper("nohup", [], 0),
+        new CommandWrapper("timeout", ["-s", "-k", "--signal", "--kill-after"], 1),
+        new CommandWrapper("time", ["-f", "-o", "--format", "--output"], 0),
+        new CommandWrapper("command", [], 0),
+        new CommandWrapper("exec", ["-a"], 0),
+        new CommandWrapper("ionice", ["-c", "-n", "--class", "--classdata"], 0),
+        new CommandWrapper("taskset", [], 1),
+        new CommandWrapper("chrt", ["-T", "-P", "-D", "--sched-runtime", "--sched-period", "--sched-deadline"], 1),
+        new CommandWrapper("setsid", [], 0),
+        new CommandWrapper("taskpolicy", ["-c", "-d", "-g", "-t", "-l", "-p"], 0),
+        new CommandWrapper("caffeinate", ["-t", "-w"], 0),
+        new CommandWrapper("arch", ["-arch", "-e", "-d"], 0),
+    ];
+
+    // The command a line runs once every wrapper before it, with its flags, their values, and its arguments, is gone.
+    public static List<string> unwrap(List<string> argv)
+    {
+        const assignment = Regex.parse("~^[A-Za-z_][A-Za-z0-9_]*=~").ok();
+        let start = 0;
+        while (start < argv.count()) {
+            const program = Path.fileName(argv[start]);
+            const wrapper = CommandWrapper.specs.firstOrNull((CommandWrapper spec) => spec.program.equals(program));
+            if (wrapper is null) {
+                break;
+            }
+            start++;
+            while (start < argv.count() && argv[start].startsWith("-") && argv[start].length() > 1) {
+                const flag = argv[start];
+                start += wrapper.valueFlags.contains(flag) ? 2 : 1;
+                if (flag.length() == 2 && flag.endsWith("-")) {
+                    break;
+                }
+            }
+            start += wrapper.positionalArgs;
+            while (start < argv.count() && assignment is not null && assignment.matches(argv[start])) {
+                start++;
+            }
+        }
+        const target = argv.slice(start);
+
+        return target.count() > 0 ? target : argv;
+    }
+}

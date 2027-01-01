@@ -122,7 +122,7 @@ project/
 
 ### Engine Details
 
-- **Shell AST (`@command`):** Exposes `{ commands, reads, writes, isFullyParsed }` so steering rules inspect parsed shell structure without bespoke flags. Hard subprocess file-access restrictions stay in the OS sandbox.
+- **Shell AST (`@command`) & Cross-OS `CommandWrapper`:** `ShellParser` is 100% OS-agnostic POSIX shell parsing (pipelines, redirects, heredocs, quoting, variable assignments) and exposes `Shell { commands, reads, writes, isFullyParsed }` (`isFullyParsed` is informational only — never refuses on its own). Each `ShellCommand` exposes `{ argv, target, line, input, env }` where `input` carries heredoc bodies, `-c` script bodies, and piped stdin, `env` carries statically known variable assignments in scope, and `target` is resolved by an encapsulated cross-OS `CommandWrapper` module (declarative `(program, valueFlags, positionalArgs)` specs covering POSIX, Linux, and macOS wrappers like `sudo`, `env`, `nice`, `nohup`, `timeout`, `ionice`, `taskset`, `chrt`, `setsid`, `taskpolicy`, `caffeinate`, `arch`). Hard subprocess OS/display restrictions stay outside Rulebook.
 - **Freshness (`@finish`):** Gates any configured command pattern (`before`) or turn end (`Stop`). When a test command's exit status is masked by a pipe or operator (`|`, `||`, `;`), strips ANSI from captured output and requires an explicit passing test summary (`>= 1` passed, `0` failed) to count as passing.
 - **Built-in self-audit & guard rules (in `BuiltinPlugin`, off by default):**
   - `rulebook/dead-globs`: in `scope: all`, warns when an active rule's `files:` glob matches 0 repo files.
@@ -229,6 +229,7 @@ error: sharp/require-rustfmt was ended at its limit of 1.0s (1.0s of work, 0.0s 
 
 ## Revisions
 
+6. Folded in approved `#th_3priydalyhuy-av5dpj` (`#th_3priydalyhuy-av62pj`): OS-agnostic POSIX `ShellParser.sharp`, encapsulated cross-OS `CommandWrapper.sharp` (flag-with-argument aware), and structured `ShellCommand(argv, target, line, input, env)` so `@command` rules never regex raw command strings.
 5. Added thin, isolated standalone `rulebook hook` translation layer (Codex multi-file `apply_patch`, Antigravity `write_file(Path, Content)` / `edit_file(Path, Target, Replacement)`, plus Claude Code, Cursor, Gemini, Copilot, Windsurf, Amp, OpenCode) and `rulebook sync --shared` (approved on `#th_knmgncrj2qt3-aqxkpj`), while keeping `Rulebook::evaluate()` 100% harness-agnostic for Infinity in-process calls; recorded `bun check` on two threads with `--no-follow-imports` (`#th_622gsgur5j22-ak3npj`).
 4. Aligned paths and mechanisms with PHP# 0.24.255 (`app/` + `app/Commands.sharp`, hash-keyed compilation of checkout `.sharp` rules into PHP# cache, `ast-grep` invoked only when a `.yml` AST rule covers the target file, and `Sharp.Diagnostics` wired once `#th_lcg5wjx3idae` lands).
 3. Added sliced Plan, Verification, and Done when backed by local machine audit (7 configs, 189 `.ts` rules, 22 `.yml` rules).

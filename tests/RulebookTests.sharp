@@ -403,6 +403,19 @@ public class RulebookTests
         ]);
     }
 
+    [Test]
+    public async void refusesWhatACommandRunsAndNeverTheTextItWrites()
+    {
+        const files = new FakeFiles(["/p/rules/no-rm.yml": "message: Don't delete.\ncommand: ['rm -rf']\n"], ["/p", "/p/rules"]);
+        const rulebook = new Rulebook(files, new FakeProcess(), [new Config(plugins: [new Plugin("p", "rules")]).at("/p")]);
+        const refused = async (string line) => (await rulebook.evaluate(new Request("/p", [new Target(TargetKind.Message, "@command", line)], Scope.Edit))).findings.count() > 0;
+        for (const line of ["nice -n 10 rm -rf x", "timeout 30 rm -rf x", "taskpolicy -c utility rm -rf x", "rm -rf x\necho \"$(ls"]) {
+            Expect.that(await refused(line));
+        }
+        Expect.that(!await refused("python3 - <<'EOF'\nfrom playwright.sync_api import sync_playwright\nos.system('rm -rf x')\nEOF"));
+        Expect.that(!await refused("POST='never rm -rf x'; cmod board post \"$POST\""));
+    }
+
     private static Rulebook rulebook()
         => new Rulebook(
             new FakeFiles(["/p/rules/no-reset.yml": RulebookTests.NO_RESET], ["/p", "/p/rules"]),

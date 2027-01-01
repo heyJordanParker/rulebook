@@ -18,7 +18,7 @@ internal struct CommandPattern
         if (commands.count() == 0) {
             return null;
         }
-        const argv = commands[0].argv;
+        const argv = commands[0].target;
         const [words, flags] = CommandPattern.split(argv.slice(1));
 
         return new CommandPattern(Path.fileName(argv[0]), words, flags, isExcluded);
