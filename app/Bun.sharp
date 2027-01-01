@@ -10,6 +10,8 @@ internal class Bun : Linter
     // `bun check` reads files from disk, so the pending text goes into a folder of links to the project,
     // and Bun follows each link by the path it stands at. A file under no tsconfig.json has no types to check.
     // Each folder's links come from one ln, because a program started per entry cost Dent 0.3 processor seconds.
+    // Only the written file's errors count, so Bun reports no imported file's, which cut Dent's App.tsx from 1.9 to 0.5 processor seconds.
+    // Bun's lint and check run on two threads, because Bun's default of one per core cost Dent's App.tsx a third more processor time.
     private const string TYPES = "rel=$1; case $rel in */*) dir=${rel%/*};; *) dir=.;; esac; found=; "
         + "while :; do [ -f \"$dir/tsconfig.json\" ] && found=1 && break; [ \"$dir\" = . ] && break; case $dir in */*) dir=${dir%/*};; *) dir=.;; esac; done; "
         + "[ -n \"$found\" ] || { cat > /dev/null; exit 0; }; "
@@ -17,7 +19,7 @@ internal class Bun : Linter
         + "mirror() { s=$1; d=$2; x=$3; set --; for e in \"$s\"/* \"$s\"/.[!.]*; do [ -e \"$e\" ] || [ -L \"$e\" ] || continue; [ \"${e##*/}\" = \"$x\" ] || set -- \"$@\" \"$e\"; done; [ $# -eq 0 ] || ln -s \"$@\" \"$d/\"; }; "
         + "while case $rest in */*) true;; *) false;; esac; do head=${rest%%/*}; rest=${rest#*/}; mirror \"$src\" \"$dst\" \"$head\"; mkdir \"$dst/$head\"; src=$src/$head; dst=$dst/$head; done; "
         + "mirror \"$src\" \"$dst\" \"$rest\"; cat > \"$dst/$rest\"; "
-        + "cd \"$t\" && env BUN_BE_BUN=1 bun check --no-pretty --noUnusedLocals false --noUnusedParameters false \"$rel\"; code=$?; rm -rf \"$t\"; exit $code";
+        + "cd \"$t\" && env BUN_BE_BUN=1 bun check --threads=2 --no-follow-imports --no-pretty --noUnusedLocals false --noUnusedParameters false \"$rel\"; code=$?; rm -rf \"$t\"; exit $code";
 
     private const List<string> SCRIPTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 
@@ -32,7 +34,7 @@ internal class Bun : Linter
     public async List<Finding>|string lint(string root, string path, string text)
     {
         const [code, output, errors] = await this.program.run(root, "env", [
-            "BUN_BE_BUN=1", "bun", "lint", "--no-script", "--no-type-aware", "--no-warn-ignored",
+            "BUN_BE_BUN=1", "bun", "lint", "--threads=2", "--no-script", "--no-type-aware", "--no-warn-ignored",
             "--stdin", `--stdin-filename=${path}`, "--format", "json",
         ], text);
         const reports = Json.parse<List<BunReport>>(output).ok();
